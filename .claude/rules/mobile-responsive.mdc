@@ -9,14 +9,14 @@ alwaysApply: false
 Architecture reality: **every dashboard template carries its own `<style nonce>` `@media` blocks** — there is no single responsive stylesheet to fix centrally. Per-page blocks (plus `app.css` globals and `landing.css`) are canonical; this file is the map, exact CSS lives in the templates. (No quarantine/build tricks here — see `frontend-build-pipeline.mdc`.)
 
 ## Breakpoint ladder in use
-`1199` (landing nav stack) · `992` (grids, app-detail tab labels) · `768` (primary mobile) · `600` (tools/application bits) · `576` (small) · `480` (back-button label hides) · `min-width:992` (features centering) · `@media print` blocks exist. Always rebuild frontend after CSS changes (`make build-frontend`).
+`1199` (landing nav stack) · `992` (grids, app-detail tab labels) · `991`/`991.98` (one-offs in dashboard index / profile setup) · `768` (primary mobile) · `600` (tools/application bits) · `576` (small) · `480` · `400` (auth pages) · `min-width:992` (features centering) · `@media print` blocks exist. Rebuild (`make build-frontend`) only matters for `ui/static/css/**` (esbuild) — per-template inline `<style>` CSS is served unbuilt.
 
 ## Navbars (4 variants — `ui/partials/`)
 | Partial | Expand | Toggler | Notes |
 |---|---|---|---|
 | `navbar_landing.html` | `navbar-expand-xl` (**never `-lg`**) | yes | 8 links (Why/Workflow/On Demand/Extension/Career Tools/CLI/Example/Pricing) + 2 CTAs; wraps at lg widths |
 | `navbar_dashboard.html` | `navbar-expand-lg` | yes | Help link is `/help?from=dashboard` (help page switches its back button on this param) |
-| `navbar_subpage.html` | `navbar-expand-lg` (inert — no toggler) | no | Help/Terms/Privacy/Settings/application-detail; back-button text hides at **480px**, shrinks at 576px |
+| `navbar_subpage.html` | `navbar-expand-lg` (inert — no toggler) | no | Help/Terms/Privacy/Settings/application-detail; back-button shrinks at 576px (the 480px rule hides `.nav-back-btn span` — but the subpage text is a bare text node, so only the badge dot hides; text stays — known mismatch) |
 | `navbar_public.html` | `navbar-expand-lg` | no | Legal/public pages: dark, fixed |
 All: `.brand-icon` + mule-mark img + `.brand-text`/`.brand-accent` structure (`asset_url('img/rolemule-icon.png')`); dashboard nav links `/dashboard`, public/auth link `/`. Shared values: padding `1rem 0`, brand-icon `36×36px/1rem`, brand-text `1.2rem` — subpage navbars must match dashboard (no custom floating back-links).
 - **Never** `margin: 0 -Xrem` on `.navbar-collapse` (clips text) — padding on `.nav-cta`/`.navbar-nav` instead (verified pattern in both collapsible navbars). Toggler SVG/CSS: copy from the partials, don't restate here.
@@ -33,7 +33,7 @@ New-application input tabs: container is `.input-method-tabs` (`.method-tabs` in
 - `.alert-container`: fixed **top-right** toast stack → moves to **bottom, full-width** on mobile (toast row too).
 - `#alertContainer`: separate **inline** alert div (`notify.ts`) — mobile bottom-move does **not** apply to it. Don't merge the two.
 - `.table-responsive-mobile` (`app.css`): use for wide tables on mobile.
-- Dashboard `.filter-bar`: horizontal-scroll pattern (`dashboard/index.html`).
+- Dashboard filter bar is `.dash-filter-bar` styled in `app.css` (no `overflow-x:auto` there); the `.filter-bar` styles in `dashboard/index.html` are **dead CSS** (no element uses the class) — don't copy that pattern.
 - Guard: `body{overflow-x:hidden}` (`base/variables.css`) — fixes stray overflow, doesn't excuse it; find the overflowing element.
 - `.is-hidden` rules: `security-middleware.mdc` / `frontend-js-strict.mdc`.
 

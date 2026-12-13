@@ -1,6 +1,6 @@
 # RoleMule — Claude Code Rules Index
 
-**Product name:** RoleMule (repo folder: `rolemule`).
+**Product name:** RoleMule (pip package `rolemule`; repo folder: `applypilot`).
 
 All detailed rules live in `.claude/rules/` (Cursor: `.cursor/rules/` symlink → same files; `.cursorrules` is only a pointer here). Read the relevant file(s) **before** working in that area. Never load all files — only pull what the task needs. **Each fact has exactly one canonical home** (named in the file that owns it); other files link, never restate. When a rule and code disagree, code wins — fix the rule in the same change.
 
@@ -52,7 +52,7 @@ All detailed rules live in `.claude/rules/` (Cursor: `.cursor/rules/` symlink �
 1. **Never bare `HTTPException`** — `APIError`/factories (`rolemule-core.mdc`).
 2. **Nested JSON mutations need `flag_modified()`**; top-level assignment auto-tracks (`database-patterns.mdc`).
 3. **Background tasks: `get_session()`** (not request-scoped `get_database()`), `report_exception` + `exc_info=True` on top-level except (`rolemule-core.mdc`).
-4. **`asyncio.wait_for()` around executor LLM calls** (provider-owned — `llm-integration.mdc`).
+4. **`asyncio.wait_for()` around non-streaming executor LLM calls** (provider-owned; streaming excepted — `llm-integration.mdc`).
 5. **Logging: `%s` + `sanitize_log_value()`**, never f-strings with dynamic data, never wrap `%d/%f` args; `logger.error` in `except` ⇒ `exc_info=True` (`logging-patterns.mdc`).
 6. **`secrets`, never `random`, for tokens/codes/state** (`auth-patterns.mdc`).
 7. **Never a JWT in a redirect URL** — exchange-code pattern; WS `?token=` is the only exception (`google-oauth.mdc`).

@@ -16,7 +16,7 @@ GET /api/v1/ws/stats                          (admin only)
 ```
 Same router also mounted at legacy `/api/ws/...` (`main.py`) — that mount is why `extract_token_from_request` (`utils/auth.py`) checks `path.startswith("/api/ws/")` for query-param tokens. WS handlers never call it: they take `?token=` and call async `verify_websocket_token()`, which accepts **JWT or PAT** (`rm_pat_*` via `authenticate_pat`). Query-param token is the **only** URL-token exception in the codebase; HTTP always requires `Authorization: Bearer`.
 - **Session ownership fail-closed:** `/ws/workflow/{session_id}` verifies `_user_owns_session()` before `connect()`; DB error → close 1008. A valid token must never subscribe to another user's session (PII).
-- Revocation checks are **asymmetric** — preserve exactly: blocklist (`_is_token_revoked(jti)`, only when `jti` present) fails **closed**; per-user invalidation (`user_invalidated_before:{user_id}` in `utils/auth.py`, only when `iat` present) fails **open** (debug-log and continue).
+- Revocation checks are **asymmetric** — preserve exactly: blocklist (`_is_token_revoked(jti)`, only when `jti` present) fails **closed**; per-user invalidation (`user_invalidated_before:{user_id}` in `utils/auth.py`, only when `iat` **and** a user id (`sub`/`user_id`/`id`) are present) fails **open** (missing client continues silently; only exceptions debug-log and continue).
 - Limits: **5/user, 3/session**; over-limit `connect()` returns `False` → close **4429**.
 
 ## Sending
@@ -34,8 +34,8 @@ Normal broadcasts: `{type, session_id, data, timestamp}`. Exceptions: initial `c
 | `gate_decision` | workflow | `match_score, recommendation, requires_confirmation` |
 | `workflow_resumed`, `document_generation_started` | `api/workflow.py` | empty |
 | `interview_prep_started/complete/error` | `api/interview_prep.py` | empty / `error` |
-| `cv_optimization_started/iteration/complete/error` | `api/cv_optimizer.py` | — / iteration+score fields / `final_score, stop_reason, iteration_count` / `error` |
-| `mock_interview_started/thinking/speak_delta/utterance/turn_scored/complete/error` | `api/mock_interview.py` | — / — / `delta, run_id` / `speak, turn_idx, run_id` / `turn_idx, scores, tip?, run_id` / `debrief, run_id` / `error` |
+| `cv_optimization_started/iteration/complete/error` | `api/cv_optimizer.py` | — / iteration, score, `strengths/gaps/action_items` / `final_score, stop_reason, iteration_count` / `error` |
+| `mock_interview_started/thinking/speak_delta/utterance/turn_scored/complete/error` | `api/mock_interview.py` | — / — / `delta, run_id` / `speak, turn_idx, run_id` / `turn_idx, scores, tip (null when omitted), run_id` / `debrief, run_id` / `error` |
 | `hiring_outreach_started/complete/error` | `api/hiring_outreach.py` | empty / empty / `error` |
 
 Feature semantics (listener filters, TTS timing, tab behavior): `mock-interview-feature.mdc`, `hiring-outreach-feature.mdc`, `cv-optimizer-feature.mdc`, `interview-prep-feature.mdc` (canonical there). Hard rules that live here: mock clients filter by session (`isMockInterviewMessageForSession`, `ui/src/mock-interview/ws-guard.ts`) because the user bus delivers other sessions' events; TTS starts only from the final HTTP speak/utterance path, never from `mock_interview_speak_delta` chunks.
@@ -44,11 +44,11 @@ Feature semantics (listener filters, TTS timing, tab behavior): `mock-interview-
 ```python
 raw = await websocket.receive_text()
 if len(raw.encode("utf-8")) > _WS_MAX_MESSAGE_BYTES:   # 64 KiB, checked BEFORE parse
-    await websocket.close(code=1009); return
+    await websocket.close(code=1009); break
 # invalid JSON → close 1008.  "ping" → reply "pong".
 try: ...
 except WebSocketDisconnect:
-    manager.disconnect(websocket)        # signature takes ONLY the socket
+    break   # disconnect happens ONLY in finally (signature takes ONLY the socket)
 except Exception as e:
     await report_exception(e, user_id=user_id)
     logger.error("WebSocket unexpected error", exc_info=True)
@@ -56,11 +56,11 @@ finally:
     manager.disconnect(websocket)
 ```
 
-## Frontend reality (no generic `window.app.getAuthToken` pattern exists)
-- Shared token: `getAuthToken()` (`ui/src/interview-prep/websocket.ts`). Persistent user socket lives in the navbar (`ui/src/pages/navbar-notifications.ts`, dispatches `rolemule:ws` bus) and the dashboard (`ui/src/pages/dashboard-home.ts`: `connectUserWs`, `_wsReconnectAttempts`, `pollProcessingApps` 5s fallback polling `/workflow/status/{session_id}`). Interview-prep is the exception: its own session socket.
+## Frontend reality
+- Shared token: `getAuthToken()` defined in `ui/src/shared/auth.ts` (itself delegating to `window.app.getAuthToken` on landing; dashboard-home delegates too). Persistent user socket lives in the navbar (`ui/src/pages/navbar-notifications.ts`, dispatches `rolemule:ws` bus) and the dashboard (`ui/src/pages/dashboard-home.ts`: `connectUserWs`, `_wsReconnectAttempts`, `pollProcessingApps` 5s fallback polling `/workflow/status/{session_id}`). **Only interview-prep** opens its own `/ws/workflow/…` session socket; other feature pages (mock, CV, hiring, application-detail) listen on the `rolemule:ws` bus — there are exactly three `new WebSocket` sites total.
 - Reconnect caps: dashboard `WS_MAX_RECONNECT=8`, navbar `=5`; **no retry** on close codes `[1000, 1008, 4001]`. A refresh is not needed for connection drops — the app self-heals; recommend refresh only for visibly frozen JS state.
 - Always `encodeURIComponent()` token and session id in WS URLs.
-- Dominant pattern is the already-open navbar `/ws/user` socket — do not teach "open WS, then trigger task" as a universal rule; session-scoped pages open their own socket before triggering.
+- Dominant pattern is the already-open navbar `/ws/user` socket — do not teach "open WS, then trigger task" as a universal rule; session-scoped pages either use the bus or (interview-prep only) their own socket before triggering.
 
 ## Stats
 `GET /api/v1/ws/stats` (admin) → `{total_users, total_connections, total_sessions}`.

@@ -14,8 +14,8 @@ Canonical: `ui/package.json` scripts + `ui/vite.entries.json` + `Dockerfile`. (T
 ## Commands (`ui/package.json`)
 - `npm run build` — full dual pipeline. `make build-frontend` is the repo-level wrapper.
 - `npm run build:watch` — **CSS only** (esbuild watch). No Vite watch exists; TS changes need a rebuild.
-- `npm run typecheck` (CI) uses **`tsconfig.ci.json`, which enumerates every page + feature dir explicitly** — a new entry/dir not added there is silently un-typechecked in CI. `typecheck:all` (full `tsconfig.json`) is the local superset. Run both types before adding pages (`ci.yml` typecheck step).
-- Tests: Vitest co-located `*.test.ts` (in `shared/` + `ui/src/toolchain.test.ts`).
+- `npm run typecheck` (CI) uses **`tsconfig.ci.json`, which enumerates every page + feature dir explicitly** — a new entry/dir not added there is silently un-typechecked in CI. `typecheck:all` (full `tsconfig.json`) is a local-only superset — **CI runs only `npm run typecheck`** (ci config), so anything not in `tsconfig.ci.json` is never typechecked anywhere in CI.
+- Tests: Vitest co-located `*.test.ts` (7 files: in `shared/`, `ui/src/toolchain.test.ts`, `ui/src/mock-interview/ws-filter.test.ts`).
 
 ## Adding a page
 1. Entry in `ui/vite.entries.json` (thin wrapper over a feature dir — see `frontend-js-strict.mdc`).
@@ -28,7 +28,7 @@ Manifest hit → `/static/dist/<hashed>`. **Manifest miss → `/static/<path>` f
 Manifest is re-read from disk per request only when `settings.debug` — in dev a rebuild + hard-refresh suffices, no restart.
 
 ## CI / Docker
-Docker stage 0 copies `tsconfig.json` + `vite.config.ts` only (not `tsconfig.ci.json`/`vitest.config.ts`) and runs `npm run build` — **no typecheck/test in the image build**. Don't claim image-verified types.
+Docker stage 0 copies `tsconfig.json` + `vite.config.ts` + `vite.entries.json` (not `tsconfig.ci.json`/`vitest.config.ts`) and runs `npm run build` — **no typecheck/test in the image build**. Don't claim image-verified types.
 
 ## Marketing site mirror
 `scripts/sync_marketing_site_assets.sh` syncs CSS/FA/`landing.js`/screenshots → `site/assets/` (deployed by `.github/workflows/pages.yml`); `site/index.html` is hand-tuned and never overwritten by the sync. Editing only `ui/index.html` desyncs GitHub Pages (`landing-page.mdc`).

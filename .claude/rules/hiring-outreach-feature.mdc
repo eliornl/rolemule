@@ -9,13 +9,13 @@ alwaysApply: false
 Tab 10 on application detail. Public-web contact finder + **copy-only** drafts (no sending, no invented personal emails — prompt prohibition). Shared mechanics: two-phase background → `agent-patterns.mdc`; WS → `websocket-patterns.mdc`; cache keys are `CACHE_VERSION`-prefixed (`caching-redis.mdc` — `v1:` in existing text is just the current default).
 
 ## Endpoints & guard order (`api/hiring_outreach.py`)
-`GET …/{session_id}` ownership-first (before cache) · `POST …/{session_id}/generate`: **exists-no-op before rate-limit** → prerequisite = non-null `job_analysis` (any workflow status with it passes — not "completed") → 5/hr → CFG gate → NX lock → 409 `RESOURCE_CONFLICT` if held (10min TTL), cleared in `finally`. Result TTL 7d. `report_exception` + guarded (`if user_id`) error broadcast.
+`GET …/{session_id}` ownership-first (before cache) · `POST …/{session_id}/generate`: prerequisite = non-null `job_analysis` **first** (any workflow status with it passes — not "completed") → exists-no-op (before rate-limit) → 5/hr → CFG gate → NX lock → 409 `RESOURCE_CONFLICT` if held (10min TTL), cleared in `finally`. Result TTL 7d. `report_exception` + guarded (`if user_id`) error broadcast.
 
 ## Agent output schema (corrected — old field names were wrong) (`agents/hiring_outreach.py`)
 Contact: `name` (nullable), `role_type`, `likely_title`, `why_them`, `confidence`, `evidence` (≤500 chars), `source_hint`, `short_message` (≤300), `subject_line`, `email_body` (≤4000). There is **no `title` or `email_draft`** field.
 Filtered/parse-error fallback: `{used, reason, subject_line, email_body, short_message}` (unused variant has `used=False`) — built from generic templates with distinct reasons; unknown-employer path uses `"Unknown employer"`/`"the open role"` and prepends a degraded note to the summary.
 Output normalization is code, not prompt hope: confidence aliases (`h|strong|very high`…), role-type substring mapping, source-hint enum, placeholder-shaped bracket stripping that **preserves legitimate brackets** (`[C++]`, `[85/100]`).
-Network-profile handling: only `linkedin.com|lnkd.in` URLs are regex-stripped from job text; other sites rely on prompt prohibition — don't claim a blanket strip.
+Network-profile handling: `linkedin.com|lnkd.in` URLs are regex-stripped from **output** strings (`_sanitize_string_field`; regex requires a scheme) — job-text input is **not** stripped; other sites rely on prompt prohibition. Don't claim a blanket input strip.
 
 ## Grounding
 Disabled for ollama/deepseek/meta/kimi/huggingface **and glm** — unlike Company Research where GLM is grounded (`llm-integration.mdc` matrix). Failover gated by `should_retry_without_grounding`. Sanitization happens in agent **and** API layers (both) — keep both.

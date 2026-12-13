@@ -6,7 +6,7 @@ alwaysApply: false
 
 # E2E Testing (Playwright)
 
-Suite: `@playwright/test ^1.62` (`e2e/package.json`). **No frozen counts** — truth: `npx playwright test --list` (last audit: 1,461 chromium tests / 30 files incl. setup; `--grep @smoke` = 34). Spec inventory: `ls e2e/tests/` (29 specs). Old "~46 smoke" and tier-table inventories were wrong/rotting — deleted.
+Suite: `@playwright/test ^1.66.0` (`e2e/package.json`). **No frozen counts** — truth: `npx playwright test --list` (all projects: 7,341 tests / 30 files at last audit; `--project=chromium` only: 1,461 incl. setup; bare `--grep @smoke` all-projects = 171, chromium smoke tests = 34 excl. setup). Spec inventory: `ls e2e/tests/` (29 specs). Old "~46 smoke" and tier-table inventories were wrong/rotting — deleted.
 Projects (`playwright.config.ts`): `setup` (storageState), `chromium`, `firefox`, `webkit`, `mobile-chrome/safari`, `extension` (no server/setup deps). Page objects `e2e/pages/`, fixtures `e2e/fixtures/`, mocks `e2e/utils/api-mocks.ts`.
 
 ## How to run
@@ -18,13 +18,13 @@ Projects (`playwright.config.ts`): `setup` (storageState), `chromium`, `firefox`
 ## Auth & mock setup (`e2e/utils/api-mocks.ts` — canonical)
 - **Auth before `goto`, routes before `goto`** — always. Mocked mode: `MOCK_JWT` must be a valid **3-part JWT** (`header.payload.sig`; clients check `split('.').length === 3`); cookie-consent init script must include `version: '1.0'` or the banner overlays and eats clicks.
 - **Live mode branches:** `isMockedE2E` false ⇒ `setupAuth` injects the **real** token from storageState, and `setupAllMocks` mocks only workflow/tools endpoints. "`setupAuth` always uses MOCK_JWT" is mocked-mode only.
-- `setupAuth` also installs WebSocket/profile/minimal-dashboard mocks. **Load-bearing:** `setupAllMocks` registers a LIFO `**/api/v1/**` 404 guard — **never `route.continue()`** past it; unmocked API calls must 404 loudly.
-- Typing: `page.route` contextual typing satisfies strict TS — `(route: any)` is used inconsistently in-tree (157× vs 29 bare); neither is mandated. `count() > 0` attached checks are house style (old "Playwright 1.40 lacks isAttached" rationale is dead at 1.62).
+- Mocked mode only: `setupAuth` also installs WebSocket/profile/minimal-dashboard mocks, and `setupAllMocks` registers a LIFO `**/api/v1/**` 404 guard — **never `route.continue()`** past it; unmocked API calls must 404 loudly. (Live mode: `setupAuth` returns early after the real token; `setupAllMocks` mocks only workflow/tools and registers **no** 404 guard.)
+- Typing: `page.route` contextual typing satisfies strict TS — `(route: any)` is used inconsistently in-tree (157× in `e2e/tests/` vs 69 bare `(route) =>` handlers tree-wide: 43 in `api-mocks.ts` + 26 in tests); neither is mandated. `count() > 0` attached checks are house style (`isAttached` has 0 usages at Playwright 1.66).
 - Mock payloads: array-typed fields (`what_to_bring`, `pre_interview_checklist`, `confidence_boosters`, `virtual_interview_tips`, `three_key_selling_points`, …) must be real arrays — a string/stringified object throws inside render `try/catch` → `showError()` → content permanently hidden.
 
 ## Core patterns
-- SPA waits: `waitForMainContent` / visibility waits, never fixed sleeps. Redirect chains: assert flexibly (any of the valid landings). Async URL+content races: `Promise.all([waitForURL.catch(…), …])` pattern.
-- Multi-step forms (profile setup): fill **all** steps before Next (validate-all-first UX — `frontend-js-strict.mdc`); section prefixes A–P in describe names (verified convention).
+- SPA waits: prefer visibility waits (`waitForMainContent` is a **file-local** helper in `interview-prep.spec.ts` only; `e2e/pages/BasePage.ts` offers different helpers). Fixed sleeps exist widely in-tree (258 `waitForTimeout` calls) — descriptive "never" is false; don't add new ones without reason. Redirect chains: assert flexibly (any of the valid landings). Async URL+content races: `Promise.all([waitForURL.catch(…), …])` pattern.
+- Multi-step forms (profile setup): fill **all** steps before Next (validate-all-first UX — `frontend-js-strict.mdc`); section prefixes in describe names — profile-setup specs run A–M only; the full A–P run is in `interview-prep.spec.ts`.
 - `/dashboard/history` specs assert 404/removal — keep asserting absence, never resurrect the route in tests.
 
 ## Onboarding specs
