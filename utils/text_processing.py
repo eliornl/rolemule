@@ -7,6 +7,7 @@ and other text analysis operations used across RoleMule.
 
 from difflib import SequenceMatcher
 import re
+from typing import Any, Dict, List, Optional
 
 MAX_LENGTH: int = 10000
 
@@ -82,3 +83,120 @@ def calculate_similarity(text1: str, text2: str) -> float:
     except Exception:
         # Fallback to basic comparison if SequenceMatcher fails
         return 1.0 if text1.strip().lower() == text2.strip().lower() else 0.0
+
+
+# =============================================================================
+# DEFENSIVE COERCION HELPERS FOR LLM/UPSTREAM JSON
+# =============================================================================
+#
+# Stored workflow/agent JSON is not always well-typed (LLMs emit strings where
+# lists were requested, None where strings were requested, dict items inside
+# string lists). Prompt formatters use these so malformed shapes degrade to
+# text instead of crashing the whole agent before its fallback can run.
+
+_TEXT_KEYS = ("qualification", "requirement", "skill", "name", "text", "description")
+
+
+def as_dict(value: Any) -> Dict[str, Any]:
+    """
+    Return value if it is a dict, else an empty dict.
+
+    Args:
+        value: Arbitrary upstream JSON value
+
+    Returns:
+        The dict itself, or ``{}``
+    """
+    return value if isinstance(value, dict) else {}
+
+
+def item_text(item: Any) -> str:
+    """
+    Coerce a single list item to display text.
+
+    Args:
+        item: String, dict (e.g. ``{"qualification": ...}``), number, or None
+
+    Returns:
+        Text form of the item (``""`` for None/empty)
+    """
+    if item is None:
+        return ""
+    if isinstance(item, str):
+        return item.strip()
+    if isinstance(item, dict):
+        for key in _TEXT_KEYS:
+            raw = item.get(key)
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip()
+        return str(item)
+    return str(item)
+
+
+def join_strs(value: Any, limit: Optional[int] = None) -> str:
+    """
+    Join a value that may be a string or a list of arbitrary items.
+
+    A plain string is returned as-is (never char-split); dict items without
+    a text field are skipped.
+
+    Args:
+        value: String, list of items, or anything else
+        limit: Optional maximum number of items to include
+
+    Returns:
+        Comma-joined text (``""`` for non-list/non-string input)
+    """
+    if isinstance(value, str):
+        return value
+    if not isinstance(value, list):
+        return ""
+    parts: List[str] = []
+    for item in value:
+        if limit is not None and len(parts) >= limit:
+            break
+        text = item_text(item) if not isinstance(item, dict) else ""
+        if isinstance(item, dict):
+            for key in _TEXT_KEYS:
+                raw = item.get(key)
+                if isinstance(raw, str) and raw.strip():
+                    text = raw.strip()
+                    break
+        if text:
+            parts.append(text)
+    return ", ".join(parts)
+
+
+def safe_float(value: Any, default: float = 0.0) -> float:
+    """
+    Coerce a value to float, falling back to default.
+
+    Args:
+        value: Arbitrary upstream JSON value
+        default: Returned when coercion fails (including bool/None)
+
+    Returns:
+        Float value or default
+    """
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def text_or(value: Any, default: str = "") -> str:
+    """
+    Coerce a scalar to text, using default for None/empty.
+
+    Args:
+        value: Arbitrary upstream JSON value
+        default: Returned for None or empty-string values
+
+    Returns:
+        String form of value, or default
+    """
+    if value is None or value == "":
+        return default
+    return str(value)

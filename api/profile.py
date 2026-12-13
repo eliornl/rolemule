@@ -3,6 +3,7 @@ Profile API endpoints for comprehensive user profile management.
 Provides 4-step profile setup with validation, completion tracking, and comprehensive data management.
 """
 
+import asyncio
 import logging
 import re
 import uuid
@@ -21,7 +22,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from utils.auth import get_current_user, invalidate_all_user_tokens
 from utils.database import get_database
 from config.settings import get_settings
-from utils.json_utils import serialize_object_for_json
+from utils.json_utils import isoformat_utc, serialize_object_for_json
 from utils.resume_parser import parse_resume_from_file, SUPPORTED_EXTENSIONS
 from utils.user_resume_storage import delete_resume_file, resume_absolute_path, save_resume_bytes
 from utils.cache import (
@@ -945,7 +946,7 @@ async def _upsert_user_resume_asset(
 ) -> None:
     """Write bytes to disk and upsert ``user_resume_assets`` (one row per user)."""
     base_dir = settings.user_resume_storage_dir
-    rel, sha_hex, _ext = save_resume_bytes(base_dir, user_id, content, filename)
+    rel, _sha_hex, _ext = save_resume_bytes(base_dir, user_id, content, filename)
     mime = _MIME_BY_RESUME_EXT.get(file_extension, "application/octet-stream")
     res = await db.execute(select(UserResumeAsset).where(UserResumeAsset.user_id == user_id))
     row = res.scalar_one_or_none()
@@ -956,18 +957,15 @@ async def _upsert_user_resume_asset(
         row.original_filename = safe_name
         row.mime_type = mime[:100]
         row.byte_size = len(content)
-        row.sha256_hex = sha_hex
         row.updated_at = datetime.now(timezone.utc)
     else:
         db.add(
             UserResumeAsset(
-                id=uuid.uuid4(),
                 user_id=user_id,
                 storage_relative_path=rel,
                 original_filename=safe_name,
                 mime_type=mime[:100],
                 byte_size=len(content),
-                sha256_hex=sha_hex,
             )
         )
 
@@ -1001,7 +999,9 @@ async def parse_resume_endpoint(
         if file_extension not in SUPPORTED_EXTENSIONS:
             raise validation_error(f"Unsupported file format. Supported formats: {', '.join(SUPPORTED_EXTENSIONS)}")
 
-        content = await resume.read()
+        # Bound the read at limit+1 so an oversized upload is rejected
+        # without materializing the whole body in memory first.
+        content = await resume.read(MAX_RESUME_SIZE_BYTES + 1)
 
         if not content:
             raise validation_error("Uploaded file is empty")
@@ -1170,7 +1170,6 @@ async def get_profile_data(
             )
             # Create empty profile
             user_profile = UserProfileModel(
-                id=uuid.uuid4(),
                 user_id=user_id,
             )
             db.add(user_profile)
@@ -1257,7 +1256,6 @@ async def update_basic_info(
         else:
             # Create new profile
             user_profile = UserProfileModel(
-                id=uuid.uuid4(),
                 user_id=user_id,
                 city=basic_info.city,
                 state=basic_info.state,
@@ -1282,6 +1280,8 @@ async def update_basic_info(
 
         return {"message": "Basic information updated successfully"}
 
+    except HTTPException:
+        raise
     except Exception as e:
         await db.rollback()
         logger.error("Failed to update basic info: %s", sanitize_log_value(str(e)), exc_info=True)
@@ -1313,7 +1313,6 @@ async def update_work_experience(
             user_profile.updated_at = datetime.now(timezone.utc)
         else:
             user_profile = UserProfileModel(
-                id=uuid.uuid4(),
                 user_id=user_id,
                 work_experience=work_experience,
             )
@@ -1372,7 +1371,6 @@ async def update_education(
             user_profile.updated_at = datetime.now(timezone.utc)
         else:
             user_profile = UserProfileModel(
-                id=uuid.uuid4(),
                 user_id=user_id,
                 education=education,
             )
@@ -1425,7 +1423,6 @@ async def update_skills_qualifications(
             user_profile.updated_at = datetime.now(timezone.utc)
         else:
             user_profile = UserProfileModel(
-                id=uuid.uuid4(),
                 user_id=user_id,
                 skills=skills_data.skills,
             )
@@ -1440,6 +1437,8 @@ async def update_skills_qualifications(
 
         return {"message": "Skills and qualifications updated successfully"}
 
+    except HTTPException:
+        raise
     except Exception as e:
         await db.rollback()
         logger.error("Failed to update skills and qualifications: %s", sanitize_log_value(str(e)), exc_info=True)
@@ -1483,7 +1482,6 @@ async def update_career_preferences(
                 flag_modified(user_profile, _f)
         else:
             user_profile = UserProfileModel(
-                id=uuid.uuid4(),
                 user_id=user_id,
                 desired_salary_range=preferences.desired_salary_range,
                 job_types=job_types,
@@ -1506,6 +1504,8 @@ async def update_career_preferences(
 
         return {"message": "Career preferences updated successfully"}
 
+    except HTTPException:
+        raise
     except Exception as e:
         await db.rollback()
         logger.error("Failed to update career preferences: %s", sanitize_log_value(str(e)), exc_info=True)
@@ -1576,7 +1576,6 @@ async def complete_profile(
             .where(User.id == user_id)
             .values(
                 profile_completed=True,
-                profile_completion_percentage=100,
                 updated_at=datetime.now(timezone.utc),
             )
         )
@@ -1617,7 +1616,7 @@ class ApiKeyRequest(BaseModel):
     )
     provider: Optional[str] = Field(
         None,
-        description="LLM provider: gemini | openai | anthropic (defaults to gemini)",
+        description="LLM provider: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface (defaults to gemini)",
     )
 
 
@@ -1685,16 +1684,21 @@ def _mask_key_preview(decrypted_key: str) -> str:
 
 def _normalize_key_provider(raw: Optional[str]) -> str:
     """Normalize API-key provider; default gemini for backward compatibility."""
-    from utils.llm.constants import VALID_LLM_PROVIDERS
+    from utils.llm.errors import LLMError
     from utils.llm.registry import normalize_provider_name
 
     if not raw or not str(raw).strip():
         return "gemini"
-    name = normalize_provider_name(str(raw))
+    try:
+        name = normalize_provider_name(str(raw))
+    except LLMError:
+        # normalize_provider_name raises for names outside the allowlist;
+        # at this API boundary that's a client error (422), not a 500.
+        raise validation_error(f"Unsupported provider: {raw}")
     if name == "ollama":
         raise validation_error("Ollama does not use an API key")
-    if name not in VALID_LLM_PROVIDERS:
-        raise validation_error(f"Unsupported provider: {raw}")
+    # normalize_provider_name already rejects names outside the allowlist
+    # (with LLMError, translated above), so no second check is needed here.
     return name
 
 
@@ -1731,7 +1735,17 @@ async def get_api_key_status(
         use_vertex_ai = bool(getattr(settings, "use_vertex_ai", False))
 
         providers_status: Dict[str, ProviderKeyStatus] = {}
-        for pname in ("gemini", "openai", "anthropic", "ollama"):
+        for pname in (
+            "gemini",
+            "openai",
+            "anthropic",
+            "deepseek",
+            "glm",
+            "meta",
+            "kimi",
+            "huggingface",
+            "ollama",
+        ):
             if pname == "ollama":
                 providers_status[pname] = ProviderKeyStatus(has_key=True, key_preview=None)
                 continue
@@ -1810,6 +1824,30 @@ async def set_api_key(
                 raise validation_error(
                     "Invalid API key format. Anthropic keys usually start with sk-ant-."
                 )
+        elif provider == "deepseek":
+            # DeepSeek keys are sk-<hex>, same loose shape as OpenAI keys.
+            if not validate_openai_api_key(key):
+                raise validation_error(
+                    "Invalid API key format. DeepSeek keys usually start with sk-."
+                )
+        elif provider == "glm":
+            # Z.ai keys are dotted id.secret pairs; live validation will verify.
+            if len(key) < 8:
+                raise validation_error("Invalid API key format. Please check your GLM API key.")
+        elif provider == "kimi":
+            # Moonshot keys are sk-… like OpenAI keys.
+            if not validate_openai_api_key(key):
+                raise validation_error(
+                    "Invalid API key format. Kimi keys usually start with sk-."
+                )
+        elif provider == "huggingface":
+            if not key.startswith("hf_"):
+                raise validation_error(
+                    "Invalid API key format. Hugging Face tokens usually start with hf_."
+                )
+        elif provider == "meta":
+            if len(key) < 8:
+                raise validation_error("Invalid API key format. Please check your Meta API key.")
 
         encrypted_key = encrypt_api_key(key)
         attr = encrypted_key_attr_for_provider(provider)
@@ -1842,7 +1880,6 @@ async def set_api_key(
             if prefs_row.preferred_provider != provider:
                 prefs_row.preferred_model = None
             prefs_row.preferred_provider = provider
-            prefs_row.updated_at = datetime.now(timezone.utc)
 
         await db.commit()
 
@@ -1949,11 +1986,14 @@ async def validate_api_key_endpoint(
 
             client = google_genai.Client(api_key=key)
             try:
-                models = list(client.models.list())
+                # Sync SDK network call — keep it off the event loop.
+                models = await asyncio.to_thread(lambda: list(client.models.list()))
                 if not models:
                     raise validation_error(
                         "API key appears valid but returned no models"
                     )
+            except HTTPException:
+                raise
             except Exception as api_error:
                 logger.warning(
                     "API key validation failed: %s",
@@ -2033,7 +2073,62 @@ async def validate_api_key_endpoint(
                 "provider": provider,
             }
 
-        raise validation_error(f"Unsupported provider: {provider}")
+        _compat_models_urls = {
+            "deepseek": "https://api.deepseek.com/models",
+            "glm": "https://api.z.ai/api/paas/v4/models",
+            "meta": "https://api.meta.ai/v1/models",
+            "kimi": "https://api.moonshot.ai/v1/models",
+            "huggingface": "https://router.huggingface.co/v1/models",
+        }
+        if provider in _compat_models_urls:
+            if provider in ("deepseek", "kimi") and not validate_openai_api_key(key):
+                raise validation_error("Invalid API key format")
+            if provider == "huggingface" and not key.startswith("hf_"):
+                raise validation_error("Invalid API key format")
+            _labels = {
+                "deepseek": "DeepSeek",
+                "glm": "GLM",
+                "meta": "Meta",
+                "kimi": "Kimi",
+                "huggingface": "Hugging Face",
+            }
+            label = _labels[provider]
+            models_url = _compat_models_urls[provider]
+            try:
+                timeout = httpx.Timeout(15.0, connect=HTTP_CONNECT_TIMEOUT)
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    resp = await client.get(
+                        models_url,
+                        headers={"Authorization": f"Bearer {key}"},
+                    )
+                if resp.status_code >= 400:
+                    raise validation_error(
+                        f"API key validation failed. Please check your {label} key."
+                    )
+            except HTTPException:
+                raise
+            except Exception as api_error:
+                logger.warning(
+                    "%s key validation failed: %s",
+                    sanitize_log_value(label),
+                    sanitize_log_value(str(api_error)),
+                )
+                raise validation_error(
+                    f"API key validation failed. Please check your {label} key."
+                )
+            return {
+                "valid": True,
+                "message": "API key is valid",
+                "provider": provider,
+            }
+
+        # Unreachable in production: _normalize_key_provider only returns
+        # handled providers. Kept as a safe fallback for future providers.
+        return {
+            "valid": False,
+            "message": f"Unsupported provider: {provider}",
+            "provider": provider,
+        }
 
     except HTTPException:
         raise
@@ -2083,6 +2178,8 @@ async def get_profile_status(
             next_step=next_step,
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Failed to get profile status: %s", sanitize_log_value(str(e)), exc_info=True)
         raise internal_error("Failed to get profile status")
@@ -2113,17 +2210,24 @@ async def get_profile_completion_status(
     total_sections = 5
     completion_percentage = int((completed_sections / total_sections) * 100)
 
-    # Update user document with completion status
-    await db.execute(
-        update(User)
-        .where(User.id == user_id)
-        .values(
-            profile_completed=completion_percentage == 100,
-            profile_completion_percentage=completion_percentage,
-            updated_at=datetime.now(timezone.utc),
+    # Sync the stored profile_completed gate flag (the percentage itself is
+    # derived live above and returned, never stored). Only write when the
+    # flag actually changes — this helper runs inside GET handlers, and an
+    # unconditional UPDATE+commit on every cache miss is wasted I/O.
+    desired_completed = completion_percentage == 100
+    current_completed = (
+        await db.execute(select(User.profile_completed).where(User.id == user_id))
+    ).scalar_one_or_none()
+    if current_completed is not None and bool(current_completed) != desired_completed:
+        await db.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(
+                profile_completed=desired_completed,
+                updated_at=datetime.now(timezone.utc),
+            )
         )
-    )
-    await db.commit()
+        await db.commit()
 
     return {
         "basic_info": basic_info_complete,
@@ -2271,7 +2375,7 @@ class ApplicationPreferencesRequest(BaseModel):
     )
     preferred_provider: Optional[str] = Field(
         None,
-        description="LLM provider: gemini | openai | anthropic | ollama. Required before AI features work.",
+        description="LLM provider: gemini | openai | anthropic | ollama | deepseek | glm | meta | kimi | huggingface. Required before AI features work.",
     )
 
 
@@ -2351,7 +2455,6 @@ async def update_application_preferences(
             try:
                 async with db.begin_nested():
                     prefs_row = UserWorkflowPreferences(
-                        id=uuid.uuid4(),
                         user_id=user_id,
                         workflow_gate_threshold=_PREFERENCE_DEFAULTS["workflow_gate_threshold"],
                         auto_generate_documents=_PREFERENCE_DEFAULTS["auto_generate_documents"],
@@ -2536,11 +2639,10 @@ async def export_user_data(
                 "full_name": user.full_name,
                 "auth_method": user.auth_method,
                 "profile_completed": user.profile_completed,
-                "profile_completion_percentage": user.profile_completion_percentage,
                 "has_google_linked": user.google_id is not None,
-                "created_at": user.created_at.isoformat() if user.created_at else None,
-                "updated_at": user.updated_at.isoformat() if user.updated_at else None,
-                "last_login": user.last_login.isoformat() if user.last_login else None,
+                "created_at": isoformat_utc(user.created_at),
+                "updated_at": isoformat_utc(user.updated_at),
+                "last_login": isoformat_utc(user.last_login),
             },
             "profile": user_profile.to_dict() if user_profile else None,
             "applications": [app.to_dict() for app in applications],
@@ -2597,6 +2699,7 @@ async def delete_user_account(
     THIS ACTION CANNOT BE UNDONE. Recommend users export their data first.
     """
     from models.database import (
+        PersonalAccessToken,
         User,
         UserProfile as UserProfileModel,
         UserResumeAsset,
@@ -2670,17 +2773,31 @@ async def delete_user_account(
             select(UserResumeAsset).where(UserResumeAsset.user_id == user_id)
         )
         resume_asset = resume_row_result.scalar_one_or_none()
-        if resume_asset:
-            delete_resume_file(settings.user_resume_storage_dir, resume_asset.storage_relative_path)
+        # Capture the path now; delete the file only after a successful
+        # commit so a rollback cannot leave the DB pointing at a gone file.
+        resume_rel_path = resume_asset.storage_relative_path if resume_asset else None
 
-        # Bulk-delete in child-to-parent order to respect FK constraints
+        # Bulk-delete in child-to-parent order to respect FK constraints.
+        # Every table is explicit (no reliance on FK cascade firing).
         await db.execute(sa_delete(JobApplication).where(JobApplication.user_id == user_id))
         await db.execute(sa_delete(WorkflowSession).where(WorkflowSession.user_id == user_id))
         await db.execute(sa_delete(UserWorkflowPreferences).where(UserWorkflowPreferences.user_id == user_id))
         await db.execute(sa_delete(UserProfileModel).where(UserProfileModel.user_id == user_id))
+        await db.execute(sa_delete(UserResumeAsset).where(UserResumeAsset.user_id == user_id))
+        await db.execute(sa_delete(PersonalAccessToken).where(PersonalAccessToken.user_id == user_id))
         await db.execute(sa_delete(User).where(User.id == user_id))
 
         await db.commit()
+
+        if resume_rel_path:
+            try:
+                delete_resume_file(settings.user_resume_storage_dir, resume_rel_path)
+            except Exception as file_err:
+                logger.warning(
+                    "Failed to delete resume file after account deletion: %s",
+                    sanitize_log_value(file_err),
+                    exc_info=True,
+                )
 
         # Invalidate all cached data for this user (best-effort, post-commit)
         try:

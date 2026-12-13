@@ -37,14 +37,12 @@ async def _create_complete_user(
                 auth_method=AuthMethod.LOCAL.value,
                 full_name="Apps Test User",
                 profile_completed=profile_completed,
-                profile_completion_percentage=100 if profile_completed else 0,
                 email_verified=True,
             )
         )
         if profile_completed:
             session.add(
                 UserProfile(
-                    id=uuid.uuid4(),
                     user_id=uid,
                     professional_title="Engineer",
                     years_experience=3,

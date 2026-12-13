@@ -156,7 +156,7 @@ Return ONLY this JSON structure. No explanations, no markdown, just the JSON:
 
 def extract_text_from_pdf(content: bytes) -> str:
     """
-    Extract text from PDF file bytes using PyMuPDF.
+    Extract text from PDF file bytes using pypdf (pure-python).
 
     Args:
         content: PDF file content as bytes
@@ -168,21 +168,15 @@ def extract_text_from_pdf(content: bytes) -> str:
         ValueError: If PDF processing fails
     """
     try:
-        import fitz  # PyMuPDF
+        from pypdf import PdfReader
     except ImportError:
         raise ValueError(
-            "PDF processing requires PyMuPDF. Install with: pip install pymupdf"
+            "PDF processing requires pypdf. Install with: pip install pypdf"
         )
 
     try:
-        doc = fitz.open(stream=content, filetype="pdf")
-        pages_text = []
-
-        for page in doc:
-            text = page.get_text()
-            pages_text.append(text)
-
-        doc.close()
+        reader = PdfReader(io.BytesIO(content))
+        pages_text = [(page.extract_text() or "") for page in reader.pages]
         return "\n\n".join(pages_text)
 
     except Exception as e:
@@ -259,16 +253,12 @@ def extract_text_from_file(
         return extract_text_from_pdf(content)
     elif extension == DOCX_EXTENSION:
         return extract_text_from_docx(content)
-    elif extension == TXT_EXTENSION:
-        # Try UTF-8 first, then fallback encodings
-        for encoding in ["utf-8", "latin-1", "cp1252", "iso-8859-1"]:
-            try:
-                return content.decode(encoding)
-            except UnicodeDecodeError:
-                continue
-        raise ValueError("Unable to decode text file. Please use UTF-8 encoding.")
-    else:
-        raise ValueError(f"Unsupported file format: .{extension}")
+    else:  # TXT — the only remaining supported extension (validated above)
+        # UTF-8 first; latin-1 maps every byte value so it never fails.
+        try:
+            return content.decode("utf-8")
+        except UnicodeDecodeError:
+            return content.decode("latin-1")
 
 
 # =============================================================================

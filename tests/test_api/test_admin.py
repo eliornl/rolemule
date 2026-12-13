@@ -1,16 +1,14 @@
 """
-Integration tests for api/admin.py — maintenance, metrics, scheduler cleanup.
+Integration tests for api/admin.py — maintenance and metrics.
 """
 
 import uuid
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
 
-from config.settings import get_settings
 from main import app
 from models.database import JobApplication, User, WorkflowSession
 from tests.test_api.conftest import _NullSessionLocal
@@ -153,7 +151,6 @@ class TestAdminMetrics:
             )
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=str(uuid.uuid4()),
                     user_id=uid,
                     workflow_status="completed",
@@ -182,121 +179,6 @@ class TestAdminMetrics:
                 from sqlalchemy import delete
 
                 await db.execute(delete(JobApplication).where(JobApplication.user_id == uid))
-                await db.execute(delete(WorkflowSession).where(WorkflowSession.user_id == uid))
-                await db.execute(delete(User).where(User.id == uid))
-                await db.commit()
-
-
-class TestSchedulerCleanup:
-    """POST /admin/internal/cleanup/orphaned-sessions"""
-
-    @pytest.mark.asyncio
-    async def test_cleanup_unauthorized_without_secret(self, api_client):
-        resp = await api_client.post(f"{BASE}/internal/cleanup/orphaned-sessions")
-        assert resp.status_code == 401
-
-    @pytest.mark.asyncio
-    async def test_cleanup_wrong_secret(self, api_client):
-        settings = get_settings()
-        with patch.object(settings, "cloud_scheduler_secret", "expected-secret"):
-            resp = await api_client.post(
-                f"{BASE}/internal/cleanup/orphaned-sessions",
-                headers={"X-Scheduler-Secret": "wrong"},
-            )
-        assert resp.status_code == 401
-
-    @pytest.mark.asyncio
-    async def test_cleanup_success(self, api_client):
-        settings = get_settings()
-        secret = "test-scheduler-secret"
-        mock_db = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.fetchall.return_value = []
-        mock_db.execute = AsyncMock(return_value=mock_result)
-        mock_db.commit = AsyncMock()
-
-        @asynccontextmanager
-        async def _fake_session():
-            yield mock_db
-
-        with (
-            patch.object(settings, "cloud_scheduler_secret", secret),
-            patch("api.admin.get_session", _fake_session),
-        ):
-            resp = await api_client.post(
-                f"{BASE}/internal/cleanup/orphaned-sessions",
-                headers={"X-Scheduler-Secret": secret},
-            )
-        assert resp.status_code == 204
-
-    @pytest.mark.asyncio
-    async def test_cleanup_db_failure_returns_500(self, api_client):
-        settings = get_settings()
-        secret = "test-scheduler-secret-fail"
-
-        @asynccontextmanager
-        async def _failing_session():
-            raise RuntimeError("db unavailable")
-            yield  # pragma: no cover
-
-        with (
-            patch.object(settings, "cloud_scheduler_secret", secret),
-            patch("api.admin.get_session", _failing_session),
-        ):
-            resp = await api_client.post(
-                f"{BASE}/internal/cleanup/orphaned-sessions",
-                headers={"X-Scheduler-Secret": secret},
-            )
-        assert resp.status_code == 500
-        assert resp.json().get("error_code") == "INT_9001"
-
-    @pytest.mark.asyncio
-    async def test_cleanup_resets_orphaned_sessions(self, api_client):
-        settings = get_settings()
-        secret = "test-scheduler-secret-rows"
-        uid = uuid.uuid4()
-        stale_sid = str(uuid.uuid4())
-        async with _NullSessionLocal() as db:
-            db.add(
-                User(
-                    id=uid,
-                    email=f"orphan_{uid.hex[:8]}@example.com",
-                    password_hash="$2b$12$placeholder",
-                    auth_method="local",
-                    full_name="Orphan User",
-                )
-            )
-            db.add(
-                WorkflowSession(
-                    id=uuid.uuid4(),
-                    session_id=stale_sid,
-                    user_id=uid,
-                    workflow_status="in_progress",
-                    processing_start_time=datetime.now(timezone.utc) - timedelta(hours=3),
-                )
-            )
-            await db.commit()
-
-        try:
-            with patch.object(settings, "cloud_scheduler_secret", secret):
-                resp = await api_client.post(
-                    f"{BASE}/internal/cleanup/orphaned-sessions",
-                    headers={"X-Scheduler-Secret": secret},
-                )
-            assert resp.status_code == 204
-            async with _NullSessionLocal() as db:
-                from sqlalchemy import select
-
-                row = await db.execute(
-                    select(WorkflowSession).where(WorkflowSession.session_id == stale_sid)
-                )
-                ws = row.scalar_one()
-                assert ws.workflow_status == "failed"
-                assert ws.error_messages
-        finally:
-            async with _NullSessionLocal() as db:
-                from sqlalchemy import delete
-
                 await db.execute(delete(WorkflowSession).where(WorkflowSession.user_id == uid))
                 await db.execute(delete(User).where(User.id == uid))
                 await db.commit()
@@ -351,7 +233,6 @@ class TestAdminMetricsExtended:
             for status in ("completed", "failed", "in_progress", "initialized"):
                 db.add(
                     WorkflowSession(
-                        id=uuid.uuid4(),
                         session_id=str(uuid.uuid4()),
                         user_id=uid,
                         workflow_status=status,

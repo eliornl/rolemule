@@ -4,8 +4,22 @@ JSON utilities for handling UUID serialization and other custom types.
 
 import json
 import uuid
-from datetime import datetime
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+
+def isoformat_utc(value: Optional[datetime]) -> Optional[str]:
+    """ISO-format a datetime, treating naive values as UTC.
+
+    SQLite drops tzinfo on load, so DB datetimes come back naive; emitting
+    them offset-less makes JS parse them as local time. Attaching UTC keeps
+    the wire format identical to the old PostgreSQL timestamptz output.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
 
 
 class CustomJSONEncoder(json.JSONEncoder):
@@ -17,7 +31,7 @@ class CustomJSONEncoder(json.JSONEncoder):
         if isinstance(obj, uuid.UUID):
             return str(obj)  # Convert UUID to string
         if isinstance(obj, datetime):
-            return obj.isoformat()  # Convert datetime to ISO format string
+            return isoformat_utc(obj)  # Convert datetime to ISO format string
         return super().default(obj)
 
 
@@ -38,7 +52,7 @@ def serialize_object_for_json(obj: Any, _seen: set | None = None, _depth: int = 
     if isinstance(obj, uuid.UUID):
         return str(obj)
     elif isinstance(obj, datetime):
-        return obj.isoformat()
+        return isoformat_utc(obj)
     elif isinstance(obj, bytes):
         return obj.decode("utf-8", errors="replace")
     elif isinstance(obj, dict):

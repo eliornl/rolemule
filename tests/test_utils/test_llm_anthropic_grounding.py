@@ -10,7 +10,7 @@ from utils.llm.providers.anthropic import AnthropicProvider
 def _settings(**overrides):
     base = dict(
         anthropic_api_key="sk-ant-test",
-        anthropic_model="claude-sonnet-5",
+        anthropic_model="claude-sonnet-5-5",
     )
     base.update(overrides)
     return MagicMock(**base)

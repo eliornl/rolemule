@@ -59,7 +59,7 @@ from utils.logging_config import sanitize_log_value
 from utils.security import sanitize_llm_output
 from utils.cv_html_normalize import normalize_cv_export_html
 from utils.cv_docx_export import markdown_cv_to_docx_bytes
-from utils.cv_odt_export import html_cv_to_odt_bytes, markdown_cv_to_odt_bytes
+from utils.cv_odt_export import markdown_cv_to_odt_bytes
 from utils.error_reporting import report_exception
 from utils.error_responses import (
     APIError,
@@ -346,8 +346,11 @@ async def _export_optimized_cv_file(
         Tuple of (file bytes, MIME type, filename)
 
     Priority:
-        1. LLM HTML + LibreOffice → ``.odt`` (Docker / production)
-        2. Structured Word export → ``.docx`` (local dev without LibreOffice)
+        1. LLM HTML + LibreOffice → ``.odt`` (when soffice is installed)
+        2. Built-in markdown→ODT converter (odfpy, no LLM call) → ``.odt``
+           (the self-hosted Docker image has no LibreOffice, so this is the
+           usual path there — the download is still an .odt as the UI promises)
+        3. Structured Word export → ``.docx`` (last resort)
     """
     loop = asyncio.get_event_loop()
     soffice_path = _resolve_soffice_path()
@@ -369,54 +372,29 @@ async def _export_optimized_cv_file(
         except Exception as exc:
             if is_llm_quota_or_rate_limit_exception(exc):
                 raise
-            logger.warning('LibreOffice ODT path failed (%s) — using DOCX export', sanitize_log_value(exc))
+            logger.warning('LibreOffice ODT path failed (%s) — trying built-in ODT export', sanitize_log_value(exc))
 
-    docx_bytes = await loop.run_in_executor(
-        None, lambda: markdown_cv_to_docx_bytes(cv_markdown)
+    try:
+        odt_bytes = await asyncio.wait_for(
+            loop.run_in_executor(None, lambda: markdown_cv_to_odt_bytes(cv_markdown)),
+            timeout=ODT_LIBREOFFICE_TIMEOUT_SECONDS,
+        )
+        return (
+            odt_bytes,
+            "application/vnd.oasis.opendocument.text",
+            "optimized-cv.odt",
+        )
+    except Exception as exc:
+        logger.warning('Built-in ODT export failed (%s) — using DOCX export', sanitize_log_value(exc), exc_info=True)
+
+    docx_bytes = await asyncio.wait_for(
+        loop.run_in_executor(None, lambda: markdown_cv_to_docx_bytes(cv_markdown)),
+        timeout=ODT_LIBREOFFICE_TIMEOUT_SECONDS,
     )
     return (
         docx_bytes,
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "optimized-cv.docx",
-    )
-
-
-async def _markdown_cv_to_odt(
-    cv_markdown: str,
-    user_api_key: Optional[str],
-    llm_provider: Optional[str] = None,
-) -> bytes:
-    """
-    Legacy helper — prefer ``_export_optimized_cv_file`` for new code.
-
-    Converts a markdown CV to ODT bytes (LibreOffice or HTML→ODT fallback).
-    """
-    loop = asyncio.get_event_loop()
-    soffice_path = _resolve_soffice_path()
-
-    if soffice_path:
-        try:
-            return await _markdown_cv_to_odt_via_libreoffice(
-                cv_markdown,
-                user_api_key,
-                soffice_path,
-                llm_provider=llm_provider,
-            )
-        except ValueError as exc:
-            logger.warning('LibreOffice ODT path failed (%s) — trying HTML→ODT fallback', sanitize_log_value(exc))
-
-    try:
-        html_content = await _generate_cv_html_from_markdown(
-            cv_markdown, user_api_key, llm_provider=llm_provider
-        )
-        return await loop.run_in_executor(
-            None, lambda: html_cv_to_odt_bytes(html_content)
-        )
-    except Exception as exc:
-        logger.warning('HTML→ODT export failed (%s) — using markdown fallback', sanitize_log_value(exc), exc_info=True)
-
-    return await loop.run_in_executor(
-        None, lambda: markdown_cv_to_odt_bytes(cv_markdown)
     )
 
 
@@ -804,26 +782,6 @@ async def download_optimized_cv_odt(
     try:
         user_id = _get_user_uuid(current_user)
 
-        is_allowed, _ = await check_rate_limit(
-            identifier=f"{user_id}:cv_optimizer_download",
-            limit=RATE_LIMIT_CV_OPTIMIZER_DOWNLOAD,
-            window_seconds=RATE_LIMIT_WINDOW_SECONDS,
-        )
-        if not is_allowed:
-            raise rate_limit_error(
-                f"Rate limit exceeded. Maximum {RATE_LIMIT_CV_OPTIMIZER_DOWNLOAD} CV downloads per hour."
-            )
-
-        from utils.llm_context import require_user_llm_context
-        from utils.llm_preferences import load_preferred_model
-
-        _u, llm_ctx, _p = await require_user_llm_context(db, user_id)
-        user_api_key = llm_ctx.user_api_key
-        llm_provider = llm_ctx.provider
-        preferred_model = await load_preferred_model(
-            db, user_id, user_api_key, has_credentials=True
-        )
-
         # Verify ownership first, then serve optimization data from cache
         result = await db.execute(
             select(WorkflowSession).where(
@@ -848,6 +806,34 @@ async def download_optimized_cv_odt(
         cv_markdown = optimization.get("optimized_cv") or ""
         if not cv_markdown:
             raise not_found_error("Optimized CV text not found in result")
+
+        is_allowed, _ = await check_rate_limit(
+            identifier=f"{user_id}:cv_optimizer_download",
+            limit=RATE_LIMIT_CV_OPTIMIZER_DOWNLOAD,
+            window_seconds=RATE_LIMIT_WINDOW_SECONDS,
+        )
+        if not is_allowed:
+            raise rate_limit_error(
+                f"Rate limit exceeded. Maximum {RATE_LIMIT_CV_OPTIMIZER_DOWNLOAD} CV downloads per hour."
+            )
+
+        # LLM context is only needed for the LibreOffice path (LLM HTML →
+        # ODT). The built-in ODT/DOCX converters need no LLM, so requiring
+        # CFG_6001 there would block downloads in exactly the self-hosted
+        # (no-LibreOffice) deployment where the LLM is unused.
+        user_api_key = None
+        llm_provider = None
+        preferred_model = None
+        if _resolve_soffice_path():
+            from utils.llm_context import require_user_llm_context
+            from utils.llm_preferences import load_preferred_model
+
+            _u, llm_ctx, _p = await require_user_llm_context(db, user_id)
+            user_api_key = llm_ctx.user_api_key
+            llm_provider = llm_ctx.provider
+            preferred_model = await load_preferred_model(
+                db, user_id, user_api_key, has_credentials=True
+            )
 
         file_bytes, media_type, filename = await _export_optimized_cv_file(
             cv_markdown,

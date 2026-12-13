@@ -6,11 +6,12 @@
 
 <p align="center"><a href="https://eliornl.github.io/rolemule/">https://eliornl.github.io/rolemule/</a></p>
 
+<p align="center"><sub>AI assistants: summary at <a href="https://eliornl.github.io/rolemule/llms.txt">eliornl.github.io/rolemule/llms.txt</a></sub></p>
+
 [![Python](https://img.shields.io/badge/Python-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-green.svg)](https://fastapi.tiangolo.com/)
 [![LangGraph](https://img.shields.io/badge/LangGraph-orange.svg)](https://langchain-ai.github.io/langgraph/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192.svg)](https://www.postgresql.org/)
-[![Redis](https://img.shields.io/badge/Redis-DC382D.svg)](https://redis.io/)
+[![SQLite](https://img.shields.io/badge/SQLite-003B57.svg)](https://www.sqlite.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6.svg)](https://www.typescriptlang.org/)
 [![Chrome Extension](https://img.shields.io/badge/Chrome-Extension-4285F4.svg)](https://developer.chrome.com/docs/extensions/)
 [![Gemini](https://img.shields.io/badge/Gemini-4285F4.svg)](https://ai.google.dev/gemini-api)
@@ -37,7 +38,7 @@ Paste a job description, upload a PDF / TXT / DOCX, or pull the posting from any
 
 Also includes a dashboard to track every application. And tools for everything around it: interview prep, timed mock sessions, hiring outreach drafts, salary negotiation, job comparison, follow-ups, thank you notes, and references.
 
-Runs on your machine. No subscriptions — each user picks Gemini, OpenAI, Anthropic, or local Ollama in **Settings → AI Setup** and brings their own key (Ollama needs none).
+Runs on your machine. No subscriptions — each user picks Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama in **Settings → AI Setup** and brings their own key (Ollama needs none).
 
 *Here's what a completed application looks like:*
 
@@ -66,7 +67,7 @@ Four more agents run **on demand** from the application detail page (after the w
 | Agent | What it produces |
 |-------|-----------------|
 | **Interview Prep** | Role-specific questions, model answers, STAR frameworks, and process tips (static guide on the Interview tab) |
-| **CV Optimizer** | Iterative evaluate→revise loop: AI hiring manager scores your CV, AI applicant rewrites it, repeats until score threshold or max iterations. Outputs an optimized CV, cover letter, and **Download CV** (`.odt` via LibreOffice + HTML normalizer on server when available, else `.docx`; see [USER_GUIDE.md](USER_GUIDE.md#cv-optimization)). |
+| **CV Optimizer** | Iterative evaluate→revise loop: AI hiring manager scores your CV, AI applicant rewrites it, repeats until score threshold or max iterations. Outputs an optimized CV, cover letter, and **Download CV** (`.odt` via the built-in HTML→ODT export, else `.docx`; see [USER_GUIDE.md](USER_GUIDE.md#cv-optimization)). |
 | **Mock Session** | Timed conversational mock session (HR / Pro / Manager; 10/15/20 min) with browser voice or typed answers and a scored debrief — see [USER_GUIDE.md](USER_GUIDE.md#mock-session) |
 | **Hiring Outreach** | Public web contact suggestions and copy-ready outreach drafts on the Outreach tab (you send them yourself — no send integration) — see [USER_GUIDE.md](USER_GUIDE.md#hiring-outreach) |
 
@@ -85,151 +86,51 @@ Standalone tools you can use any time — no job application needed:
 
 ## Quick Start
 
-Three ways to run it — pick the one that suits you:
+One process. Data is a SQLite file in `./data`. No PostgreSQL, Redis, or PostHog.
 
-| | Docker (all platforms) | No Docker (macOS) | Manual |
-|--|------------------------|-------------------|--------|
-| **Command** | `make start` | `make start-local` | `make dev` |
-| **Requires** | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | macOS only | PostgreSQL + Redis running yourself |
-| **First run** | ~2 min (builds Docker image) | ~3 min (installs Postgres + Redis) | Depends on your setup |
-| **Subsequent runs** | ~5 sec | ~5 sec | ~5 sec |
+**Docker** (any OS — needs [Docker Desktop](https://www.docker.com/products/docker-desktop/)). No clone, no `.env`:
 
-### Option A — Docker (macOS, Linux, Windows)
+```bash
+docker run -d --name rolemule -p 127.0.0.1:8000:8000 \
+  -v rolemule-data:/app/data ghcr.io/eliornl/rolemule:latest
+# …or, from a checkout: docker compose up -d
+```
 
-**What you need:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running (installs WSL2 automatically on Windows). `make start` will tell you if it isn't running.
+See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for updates, backups, and LAN/server access.
 
-**macOS / Linux** — `make` is pre-installed:
+**Python** (no Docker, no Node — needs [Python 3.11+](https://www.python.org/downloads/)):
+
+```bash
+uvx rolemule serve        # or: pipx install rolemule && rolemule serve
+```
+
+Same zero-config start (data in `./data`, **http://localhost:8000**). The Chrome extension still comes from the repo — clone it or download the `extension/` folder (see [Chrome Extension](#chrome-extension)).
+
+**From a clone** (Python 3 + Node.js):
 
 ```bash
 git clone https://github.com/eliornl/rolemule.git
 cd rolemule
-make start
+make start-local    # Windows: just setup && just migrate && just dev
 ```
 
-**Windows** — install [just](https://just.systems) (`winget install Casey.Just`) instead of `make`. It works natively in PowerShell and cmd — no WSL2 needed, and **no Git for Windows / `cygpath` required** for `just start` (only Docker Desktop + `just`).
+First start auto-generates secrets into the data directory (`secrets.json`, mode `0600`), creates the SQLite database, and serves **http://localhost:8000** — no `.env` file needed.
 
-```powershell
-git clone https://github.com/eliornl/rolemule.git
-cd rolemule
-just start
-```
-
-Both commands do the same thing on first run:
-- Copies `.env.local.example` → `.env` and fills in strong random secrets automatically
-- Builds the Docker image (takes ~2 min, only on the first run)
-- Starts PostgreSQL, Redis, and the app at **http://localhost:8000**
-- Applies database migrations automatically when the app container starts (then starts the web server)
-
-**After `git pull`:** Run **`make start`** / **`just start`** again — it rebuilds the app Docker image when needed (including the frontend bundle inside the image), then migrations run automatically when the app container starts.
+Then create an account, finish profile setup, and add an AI key in **Settings → AI Setup**.
 
 ```bash
-make start-d      / just start-d       # run in background
-make docker-logs  / just docker-logs   # watch the log
-make docker-down  / just docker-down   # stop everything (data preserved)
-make docker-reset / just docker-reset  # stop and wipe all data
+make docker-down    # stop Docker
+make docker-reset   # stop Docker and wipe ./data volume
+make db-reset       # delete local SQLite files
 ```
-
----
-
-### Option B — No Docker (macOS)
-
-**What you need:** macOS. No Docker, no manual installs — `make start-local` installs everything it needs (Homebrew, Python 3, Node.js, PostgreSQL, Redis) automatically on the first run. If Homebrew isn't installed yet, you'll be prompted for your **sudo password** once in the terminal — this is normal and required to install Homebrew.
-
-```bash
-git clone https://github.com/eliornl/rolemule.git
-cd rolemule
-make start-local
-```
-
-`make start-local` handles everything on the first run:
-- Installs Homebrew, Python 3, and Node.js if not already present
-- Creates venv, installs Python and Node dependencies, **installs the `rolemule` CLI**, builds the frontend
-- Copies `.env.local.example` → `.env` and fills in strong random secrets automatically
-- Installs PostgreSQL 17 and Redis via Homebrew (first run only)
-- Creates the database and user (`applypilot` / `applypilot`), runs migrations
-- Starts the app at **http://localhost:8000**
-
-**After `git pull`:** Run **`make start-local`** again — it rebuilds the frontend, applies migrations, and starts the app.
-
-```bash
-make start-local    # start everything
-make stop-local     # stop PostgreSQL and Redis when done
-make dev            # restart just the app (when services are already running)
-```
-
----
-
-### Option C — Manual (you run PostgreSQL and Redis yourself)
-
-Use this if you already have PostgreSQL and Redis running (any platform, any setup). If you're on macOS and don't have them, use **Option B** instead — it installs everything for you.
-
-**Step 1 — Clone and set up the project**
-
-macOS / Linux:
-
-```bash
-git clone https://github.com/eliornl/rolemule.git
-cd rolemule
-make setup          # creates venv, installs deps + CLI, builds frontend, generates .env
-```
-
-Windows — install [just](https://just.systems) (`winget install Casey.Just`) first:
-
-```powershell
-git clone https://github.com/eliornl/rolemule.git
-cd rolemule
-just setup
-```
-
-**Step 2 — Create the database user and database**
-
-Connect to PostgreSQL as a superuser (usually `postgres`) and run:
-
-```sql
-CREATE USER applypilot WITH PASSWORD 'applypilot';
-CREATE DATABASE applypilot OWNER applypilot;
-```
-
-You can run these with `psql -U postgres` or any PostgreSQL client (pgAdmin, TablePlus, etc.).
-
-> **Tip:** Using `applypilot` as the password matches the default Postgres credentials in `.env.local.example` — you can skip Step 3 entirely. If you choose a different password, update `DATABASE_URL` in Step 3.
-
-**Step 3 — Edit `.env` with your connection strings** _(skip if you used the default password above)_
-
-Open `.env` and update `DATABASE_URL` to match the password you chose:
-
-```bash
-DATABASE_URL=postgresql+asyncpg://applypilot:yourpassword@localhost:5432/applypilot
-REDIS_URL=redis://localhost:6379/0
-```
-
-**Step 4 — Run migrations and start the app**
-
-```bash
-make migrate  / just migrate   # creates all database tables
-make dev      / just dev       # start the app at http://localhost:8000
-```
-
-**After `git pull`:** Run **`make migrate`** / **`just migrate`**, then **`make dev`** / **`just dev`** (`make dev` rebuilds the frontend before starting uvicorn). If **`requirements.txt`** or **`ui/package.json`** changed, run **`make setup`** / **`just setup`** first, then migrate and dev again.
-
-From then on, as long as PostgreSQL and Redis are running and you are not pulling new upstream changes, `make dev` / `just dev` is all you need.
-
----
-
-### You're running when you see:
-
-```
-INFO:     Application startup complete.
-```
-
-Open **http://localhost:8000** in your browser and create your account.
-Complete profile setup (basic info, work experience, education, skills, career preferences). Add your AI provider in **Settings → AI Setup** (Gemini / OpenAI / Anthropic / Ollama) before starting an analysis — cloud providers need your own API key; Ollama needs none.
 
 ---
 
 ## CLI
 
 Terminal client for the same API — useful for scripting, AI assistants (Cursor, Claude Code, Codex), and automation.
+
+**Server too:** with the pip package, `rolemule serve` starts the bundled web server — see [Quick Start](#quick-start).
 
 **Installed automatically** by `make setup`, `make start-local`, and `just setup`. The command lives in the venv:
 
@@ -271,11 +172,11 @@ Full command reference: **[docs/cli-reference.md](docs/cli-reference.md)** (shel
 
 ## AI Provider / API Key
 
-Each user **must** pick an AI provider in **Settings → AI Setup** (`gemini`, `openai`, `anthropic`, or `ollama`) and add a BYOK API key for cloud providers. Ollama needs no key. Model is optional (system default or pick from the provider list).
+Each user **must** pick an AI provider in **Settings → AI Setup** (`gemini`, `openai`, `anthropic`, `deepseek`, `glm`, `meta`, `kimi`, `huggingface`, or `ollama`) and add a BYOK API key for cloud providers. Ollama needs no key. Model is optional (system default or pick from the provider list).
 
 1. Open **Settings → AI Setup**
 2. Select a provider
-3. Paste your API key (Gemini / OpenAI / Anthropic) — or choose Ollama for local inference
+3. Paste your API key (Gemini / OpenAI / Anthropic / DeepSeek / GLM / Meta / Kimi / Hugging Face) — or choose Ollama for local inference
 4. Optionally pick a preferred model
 
 **Vertex AI (self-hosted admins):** set `USE_VERTEX_AI=true` so users do not need a personal key (Gemini path).
@@ -301,13 +202,13 @@ The extension appears in your Chrome toolbar. Browse jobs naturally. When you fi
 
 ## Highlights
 
-- **Local-first** — PostgreSQL, Redis, and the app all run on your machine. One command to start. AI calls use your BYOK provider (or local Ollama); optional Google OAuth / SMTP / PostHog if you enable them.
+- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Google OAuth / SMTP / PostHog are optional.
 - **Full profile system** — work experience, education, skills, career preferences (plus work authorization / resume for extension autofill); agents use your profile in every output.
 - **BYOK AI keys** — each user picks a provider and adds their own key via Settings (or uses Ollama / Vertex admin mode).
 - **Google OAuth** — optional "Continue with Google" alongside standard email/password.
 - **Multi-user ready** — JWT auth, personal access tokens for the CLI, encrypted key storage, rate limiting per user, soft delete.
 - **No analytics by default** — PostHog is disabled unless you explicitly enable it in `.env`.
-- **Data ownership** — everything lives in your local PostgreSQL database. Delete the volume and it's gone.
+- **Data ownership** — everything lives in `./data/rolemule.db`. Delete that file and it's gone.
 
 ---
 
@@ -369,10 +270,10 @@ Requires [Application Default Credentials](https://cloud.google.com/docs/authent
 
 ## Developer Setup
 
-**macOS (no Docker)** — see [Option B](#option-b--no-docker-macos) in Quick Start. After the first run, restarting the app is just:
+**No Docker** — `make start-local` once, then:
 
 ```bash
-make dev            # restart the FastAPI server (Postgres + Redis already running)
+make dev            # restart the FastAPI server (SQLite in ./data)
 ```
 
 **Frontend changes** — after editing any TypeScript or CSS under `ui/`, rebuild assets and hard-refresh:
@@ -382,14 +283,14 @@ make build-frontend    # rebuilds dist/ and updates manifest.json
 # Then Cmd+Shift+R in the browser (no server restart needed in dev mode)
 ```
 
-**Linux / custom setup** — see [Option C](#option-c--manual-you-run-postgresql-and-redis-yourself) in Quick Start.
+**Linux / Windows without Docker** — `make setup` then `make migrate` then `make dev` (or `just` on Windows).
 
 ### All make commands
 
 | Command | What it does |
 |---------|-------------|
-| `make start-local` | No Docker: install services + setup + migrate + start app (macOS) |
-| `make stop-local` | Stop PostgreSQL and Redis Homebrew services |
+| `make start-local` | No Docker: setup + SQLite schema + start app |
+| `make stop-local` | Reminder only — stop the app with Ctrl+C |
 | `make start` / `just start` | Docker: generate `.env` + start all services (foreground) |
 | `make start-d` / `just start-d` | Docker: generate `.env` + start all services (background) |
 | `make docker-down` / `just docker-down` | Stop Docker services, keep data |
@@ -397,7 +298,7 @@ make build-frontend    # rebuilds dist/ and updates manifest.json
 | `make docker-logs` / `just docker-logs` | Tail the Docker app log |
 | `make setup` / `just setup` | Dev setup: venv + Python/Node deps + **CLI** + frontend build |
 | `make dev` / `just dev` | Start FastAPI dev server with auto-reload (services must be running) |
-| `make migrate` / `just migrate` | Run Alembic database migrations |
+| `make migrate` / `just migrate` | Create/upgrade the SQLite schema (`scripts/init_db.py`) |
 | `make build-frontend` / `just build-frontend` | Compile and content-hash JS/CSS assets |
 | `make test` / `just test` | Run the test suite |
 | `make cli-test` / `just cli-test` | Run CLI tests (`tests/test_cli/`) |
@@ -408,28 +309,33 @@ make build-frontend    # rebuilds dist/ and updates manifest.json
 
 ## Environment Variables
 
-`.env` is created and populated automatically by `make start`, `make start-local`, or `make setup`. You normally don't need to touch it.
+No `.env` file is required: secrets are auto-generated into `<data>/secrets.json` on first start. Copy `.env.local.example` to `.env` only to override a default. There is no Redis/PostgreSQL configuration — SQLite and the in-process cache are the only backend.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `JWT_SECRET` | Auto-generated | Signs auth tokens |
 | `ENCRYPTION_KEY` | Auto-generated | Encrypts stored API keys |
-| `DATABASE_URL` | Set automatically | PostgreSQL connection (user/db name stays `applypilot`) |
-| `REDIS_URL` | Set automatically | Redis connection |
+| `ROLEMULE_DATA_DIR` | `./data` (`/app/data` in Docker) | Where the SQLite DB, secrets, resumes, and backups live |
+| `ROLEMULE_MODE` | `local` | `local` (loopback HTTP) or `server` (behind an HTTPS proxy) |
 | `LLM_PROVIDER` | `gemini` | Health/admin fallback provider only (`gemini` \| `openai` \| `anthropic` \| `ollama`) — users pick via **Settings → AI Setup** |
 | `GEMINI_API_KEY` | _(empty)_ | Server Gemini key for health/admin; users add BYOK in Settings |
-| `GEMINI_MODEL` | `gemini-3.5-flash` | Default Gemini model (overridable per user when BYOK) |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | Default Gemini model (overridable per user when BYOK) |
 | `OPENAI_API_KEY` | _(empty)_ | Server OpenAI key for health/admin; users add BYOK in Settings |
-| `OPENAI_MODEL` | `gpt-5.6-luna` | Default OpenAI model |
+| `OPENAI_MODEL` | `gpt-6-luna` | Default OpenAI model |
 | `ANTHROPIC_API_KEY` | _(empty)_ | Server Anthropic key for health/admin; users add BYOK in Settings |
-| `ANTHROPIC_MODEL` | `claude-sonnet-5` | Default Anthropic model |
+| `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Default Anthropic model |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama host when user selects Ollama |
-| `OLLAMA_MODEL` | `qwen3.6` | Default Ollama model |
+| `OLLAMA_MODEL` | `gemma4` | Default Ollama model |
+| `DEEPSEEK_MODEL` | `deepseek-flash` | Default DeepSeek model |
+| `GLM_MODEL` | `glm-5.3-flash` | Default GLM (Z.ai) model |
+| `META_MODEL` | `muse-spark-1.3` | Default Meta (Muse Spark) model |
+| `KIMI_MODEL` | `kimi-k3.1-pro` | Default Kimi (Moonshot) model; key via `KIMI_API_KEY` or `MOONSHOT_API_KEY` |
+| `HUGGINGFACE_MODEL` | `deepseek-ai/DeepSeek-V4.1-Flash` | Default Hugging Face Inference Providers model; key via `HUGGINGFACE_API_KEY` or `HF_TOKEN` |
 | `BASE_URL` | `http://localhost:8000` | Used in password-reset and verification email links |
 | `DISABLE_EMAIL_VERIFICATION` | `true` | Set `false` when SMTP is configured |
 | `GOOGLE_CLIENT_ID` | _(empty)_ | Enables "Continue with Google" |
 | `SMTP_HOST` | _(empty)_ | Enables password-reset emails |
-| `DEBUG` | `true` | Set `false` in any shared or public environment |
+| `DEBUG` | `false` | Set `true` only for local development |
 | `USE_VERTEX_AI` | `false` | Server-admin: use Google Cloud Vertex AI instead of a direct API key |
 
 Full reference with comments: [`.env.local.example`](.env.local.example)
@@ -447,8 +353,8 @@ Browser / Chrome Extension
 │    uvicorn · port 8000       │
 └──────────┬───────────────────┘
            │
-           ├── PostgreSQL   users, profiles, job applications, workflow sessions, agent outputs
-           ├── Redis         caching, rate limiting, auth state, background task locks
+           ├── SQLite file   users, profiles, job applications, workflow sessions, agent outputs
+           ├── In-process    caching, rate limiting, auth state, background task locks
            │
            └── Five-Agent Pipeline (`get_llm_client()` + LangGraph)
                   Job Analyzer
@@ -483,8 +389,8 @@ rolemule/                   # GitHub: eliornl/rolemule (local folder may still b
 ├── api/                    # FastAPI route handlers (/api/v1/...)
 ├── config/                 # Settings (Pydantic BaseSettings + .env)
 ├── models/                 # SQLAlchemy ORM models and database setup
-├── utils/                  # Auth, email, Redis, encryption, multi-provider LLM (`utils/llm/`)
-├── alembic/                # Database migrations
+├── utils/                  # Auth, email, cache, encryption, multi-provider LLM (`utils/llm/`)
+├── models/schema_version.py     # SQLite schema versioning (PRAGMA user_version)
 ├── extension/              # Chrome Extension (Manifest V3)
 ├── ui/                     # HTML templates + TypeScript frontend + CSS
 │   ├── src/                # TypeScript page entries + shared modules (Vite)
@@ -501,7 +407,7 @@ rolemule/                   # GitHub: eliornl/rolemule (local folder may still b
 │   └── test_cli_integration/  # CLI against ASGITransport
 ├── e2e/                    # Playwright end-to-end tests
 ├── docs/                   # Demo GIF, logo, CLI reference, rebrand plan
-├── docker-compose.yml      # Local: postgres + redis + app (DB user/name: applypilot)
+├── docker-compose.yml      # Single app container + ./data volume (SQLite)
 ├── Dockerfile              # Multi-stage build: Node (frontend) → Python 3.13
 ├── Makefile                # Dev workflow shortcuts (macOS / Linux)
 ├── Justfile                # Same shortcuts for Windows (just)

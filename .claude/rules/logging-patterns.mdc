@@ -1,210 +1,55 @@
 ---
-description: Structured logging — StructuredLogger helpers, request context, workflow context, sensitive data redaction
+description: Structured logging — StructuredLogger, request context, redaction, exc_info, duplicate-log prevention
 globs: **/*.py
 alwaysApply: false
 ---
 
 # Logging Patterns
 
-## Logger Setup
+Canonical implementations: `utils/logging_config.py`. Exact formatter output lives there — this file states only the invariants an editor must preserve.
+
+## Setup (once, in `main.py`)
 ```python
-import logging
-from utils.logging_config import get_structured_logger
-
-logger = logging.getLogger(__name__)           # standard logger
-slog   = get_structured_logger(__name__)       # structured logger with helpers
+from utils.logging_config import get_structured_logger, setup_logging, log_request
+logger = logging.getLogger(__name__)            # standard
+slog   = get_structured_logger(__name__)        # structured, masks/sanitizes internally
 ```
+`setup_logging(service_name=..., service_version=settings.app_version, environment=...)` embeds aggregator fields (`service/version/environment/host`) in every JSON line. Call sites pass `"server"`/`"local"` (see `main.py`) — match the existing call, don't invent `"production"`/`"development"`. Use `log_request()` for the standard HTTP log shape; `log_startup_info()` redacts DB-URL credentials.
 
-## Structured Logger Helpers
-```python
-# Agent lifecycle
-slog.log_agent_start("job_analyzer", workflow_id)
-slog.log_agent_complete("job_analyzer", workflow_id, duration_ms=1234.5)
-slog.log_agent_error("job_analyzer", workflow_id, error, duration_ms=500.0)
+## StructuredLogger helpers (`slog`)
+Verified subset — full signatures in the class (`utils/logging_config.py`); do not copy this list into new docs:
+`log_agent_start/complete/error`, `log_external_api_call`, `log_db_operation`, `log_cache_hit/miss`, `log_login_success/failure`, `log_account_lockout`, `log_registration`, `log_password_reset_request/complete`, `log_password_change`, `log_token_refresh`, `log_oauth_login`.
+Auth/cache helpers mask and sanitize internally — manual `mask_email()` is required only on raw `logger.*` calls. `@log_execution_time(...)` supports async and sync functions.
 
-# External API
-slog.log_external_api_call(service="gemini", operation="generate", duration_ms=500.0, success=True)
-
-# Database
-slog.log_db_operation("SELECT", "users", duration_ms=5.0, rows_affected=1)
-
-# Cache
-slog.log_cache_hit("job_analysis", cache_key)
-slog.log_cache_miss("user_profile", user_id)
-
-# Auth / security events
-slog.log_login_success(email, auth_method="local")
-slog.log_login_failure(email, reason="invalid_password", attempts_remaining=3)
-slog.log_account_lockout(email, duration_seconds=900)
-slog.log_registration(email, auth_method="local")
-slog.log_password_reset_request(email)
-slog.log_password_reset_complete(email)
-slog.log_password_change(email)
-slog.log_token_refresh(email)
-slog.log_oauth_login(email, provider="google", is_new_user=True)
-```
-
-## Performance Decorator
-```python
-from utils.logging_config import log_execution_time
-
-@log_execution_time(message="Job analysis took {duration_ms}ms")
-async def analyze_job(self, state): ...
-```
-
-## Request Context Correlation
+## Request / workflow context — always try/finally
 ```python
 from utils.logging_config import set_request_context, clear_request_context
-
-tokens = set_request_context(request_id="abc123", user_id="uuid", session_id="uuid")
+tokens = set_request_context(request_id="abc", user_id="uuid", session_id="uuid")
 try:
-    # all logger.info/error calls here include request_id, user_id automatically
-    logger.info("Processing request")
+    ...  # all log calls inherit context automatically
 finally:
-    clear_request_context(tokens)
+    clear_request_context(tokens)   # must run even on exception
 ```
+`set_request_context` silently ignores falsy values — empty-string ids never set.
 
-## Workflow Context Pattern (always use try/finally)
+## Sensitive data
+- **Emails are NOT auto-redacted** — wrap with `mask_email()` on every raw-logger call, even DEBUG: `logger.debug("Login: %s", mask_email(email))` (`mask_email("user@example.com")` → `"use***@***"`).
+- Formatter regex redaction (`SENSITIVE_PATTERNS`) covers keys matching `passwd, secret, apikey, credential, private_key, access_key, cookie, session, auth` (+ `password, authorization, jwt, bearer, token`-family). Note `auth`/`session` substrings redact any dict key containing them. In free text, redaction requires `key[:=]value` shape — a prose mention of "password" is **not** redacted. Canonical entry point: `redact_sensitive_data()`.
+- Both formatters re-run `sanitize_log_value` + regex redaction on **every** message (defense in depth) — caller-side `%s` + `sanitize_log_value()` is still mandatory (CodeQL `py/log-injection`): non-email dynamic values via `sanitize_log_value(str(x))`; **never wrap `%d`/`%f` args** (returns `str`). Full rule + query-filters: `codeql-security-scanning.mdc` (canonical).
+
+## `exc_info=True` — every `logger.error` in an `except` block
+Without it the traceback is lost in production. The message itself still follows the `%s` rule:
 ```python
-context_tokens = set_request_context(session_id=session_id, user_id=str(user_id))
-try:
-    final_state = await self.workflow.ainvoke(initial_state)
-    return self._state_to_dict(final_state)
-finally:
-    clear_request_context(context_tokens)  # must run even on exception
-```
-
-## Sensitive Data
-Passwords, tokens, API keys, `authorization`, `jwt`, `bearer` are automatically redacted by the logging config.
-
-**Email addresses are NOT auto-redacted** — you must wrap them manually with `mask_email()` before logging, even at DEBUG level:
-
-```python
-from utils.logging_config import get_structured_logger, mask_email, sanitize_log_value
-
-# ✅ Correct — GDPR-safe
-logger.debug("Login attempt for: %s", mask_email(user_data.email))
-logger.warning("Account locked: %s", mask_email(email))
-
-# ❌ Wrong — raw email ends up in production logs
-logger.debug(f"Login attempt for: {user_data.email}")
-```
-
-`mask_email("user@example.com")` → `"use***@***"`
-
-## Log Injection Prevention — `sanitize_log_value()`
-
-Use **`%s` placeholder logging** with `sanitize_log_value()` for every dynamic non-email value (session IDs, paths, exception text, user IDs):
-
-```python
-# ✅ Correct — CodeQL-safe
-logger.warning("Session %s failed: %s", sanitize_log_value(session_id), sanitize_log_value(str(exc)))
-
-# ❌ Wrong — f-string with dynamic data
-logger.warning(f"Session {session_id} failed: {exc}")
-```
-
-**Do not wrap numeric `%d` / `%f` / `%.Nf` args** — `sanitize_log_value()` returns `str`:
-
-```python
-logger.info("Uploaded %d bytes for user %s", file_size, sanitize_log_value(user_id))  # ✅
-```
-
-Canonical implementation: `utils/logging_config.py` (`sanitize_log_value`, `mask_email`).  
-CodeQL details and query-filters: `codeql-security-scanning.mdc`.
-
-This applies everywhere: login, registration, lockout, OAuth callback, password reset, email verification, and any other flow that handles an email address.
-
-## setup_logging() — Service Metadata (call once at startup)
-`setup_logging()` accepts service identity params that are embedded in **every JSON log line**
-(required by log aggregation platforms):
-```python
-setup_logging(
-    log_level=settings.log_level,
-    log_format="json",          # "text" for dev, "json" for prod
-    service_name="rolemule",
-    service_version=settings.app_version,
-    environment="production",   # or "development"
-)
-```
-This populates `service`, `version`, `environment`, `host` in every JSON record automatically.
-
-## Dev Log Format
-Development (`LOG_FORMAT=text`) outputs clean, fixed-width columns:
-```
-HH:MM:SS.mmm  LEVEL     module_name               [trace_id]  message
-13:24:05.100  INFO      llm_client                [a3f9b2c1]  [LLM] Vertex AI  model=gemini-3.5-flash  prompt=8,432 chars
-13:24:08.890  INFO      llm_client                [a3f9b2c1]  [LLM] Done  3790ms  response=4,211 chars
-13:24:05.012  INFO      request_middleware        [a3f9b2c1]  POST /api/v1/workflow/start -> 202  (5ms)
-```
-
-## Production JSON Format (one line per event)
-Every record includes standard aggregator fields:
-```json
-{
-  "timestamp": "2026-02-23T13:24:05.123Z",
-  "level": "INFO",
-  "message": "POST /api/v1/workflow/start -> 202  (5ms)",
-  "service": "rolemule",
-  "version": "1.0.0",
-  "environment": "production",
-  "host": "server-hostname",
-  "trace_id": "a3f9b2c1d4e5f6a7",
-  "status_code": 202,
-  "duration_ms": 5.1
-}
-```
-
-## `exc_info=True` — Required on All `logger.error()` Inside `except` Blocks
-
-**Every `logger.error(...)` call inside an `except` block that references an exception variable must include `exc_info=True`.**
-Without it, the full stack trace is lost in production logs and debugging becomes guesswork.
-
-```python
-# ✅ Correct — full traceback captured
-try:
-    await db.execute(stmt)
-except Exception as e:
-    logger.error(f"Failed to update user {user_id}: {e}", exc_info=True)
+except Exception as exc:
+    logger.error("Failed to update user %s: %s", sanitize_log_value(user_id), sanitize_log_value(str(exc)), exc_info=True)
     raise internal_error("Failed to update user")
-
-# ❌ Wrong — message only, no stack trace
-except Exception as e:
-    logger.error(f"Failed to update user {user_id}: {e}")
 ```
+`logger.warning` in graceful-degradation paths does not require it. Background-task top-level handlers additionally call `report_exception` — see `rolemule-core.mdc`.
 
-`logger.warning()` does not require `exc_info=True` (graceful degradation paths are intentionally less verbose), but you may add it for high-importance warnings.
-
-## Bulk Script Safety — Always Validate Python Syntax After
-
-When running any script that does bulk search-and-replace on Python files (e.g., adding `exc_info=True` to many `logger.error` calls), **always validate syntax afterwards**:
-
-```python
-import ast, os
-
-for root, dirs, files in os.walk('.'):
-    dirs[:] = [d for d in dirs if d not in ('venv', '__pycache__', '.git')]
-    for fn in files:
-        if fn.endswith('.py'):
-            fp = os.path.join(root, fn)
-            try:
-                with open(fp) as f:
-                    ast.parse(f.read())
-            except SyntaxError as e:
-                print(f"SYNTAX ERROR {fp}: {e.lineno}: {e.msg}")
-```
-
-Also grep for the double-quote artifact that a naive regex can introduce:
-```bash
-# Flags f"...{e}"", exc_info — the artifact from a bad bulk replacement
-grep -rn '}"", exc_info' --include='*.py' .
-```
-
-## Duplicate Log Prevention — Non-Negotiables
-- **`echo=False`** on SQLAlchemy `create_async_engine` — never set `echo=True`; it adds SA's own handler causing every SQL line to appear twice.
-- **`access_log=False`** in `uvicorn.run()` — `RequestLoggingMiddleware` already logs every request.
-- **`log_config=None`** in `uvicorn.run()` — prevents uvicorn from resetting the root logger config on startup.
-- Third-party loggers (`uvicorn`, `google.*`, `grpc`, `langchain`, `httpx`) are silenced at WARNING with `propagate=False` inside `LoggingConfig.configure()`.
+## Duplicate-log prevention (non-negotiables)
+- `echo=False` on the SQLAlchemy engine (`utils/database.py`) — never `echo=True`.
+- `access_log=False` and `log_config=None` in `uvicorn.run()` (`main.py`) — `RequestLoggingMiddleware` already logs requests.
+- Third-party loggers silenced inside config (exact list in `utils/logging_config.py`): `uvicorn*, httpx, httpcore*, google.auth*, google.api_core, google.cloud, google.genai, models, grpc, langgraph, langchain*` at WARNING + `propagate=False`; `sqlalchemy.engine` at INFO-if-DEBUG else WARNING with `propagate=True`. There is no literal `google.*` entry — update the code list, not this file, when adding entries.
 
 ## Trace ID
-`generate_request_id()` produces a 16-char hex string (64-bit entropy). Safe past 4 billion requests before birthday collision. Do not shorten it.
+`generate_request_id()` = `uuid4().hex[:16]` (16 hex chars). Do not shorten it; use the collision figures in its docstring, not folklore.

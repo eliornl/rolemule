@@ -3,7 +3,7 @@ Utility modules for RoleMule.
 
 Core:
 - auth: JWT token validation and user authentication
-- database: PostgreSQL async database connection
+- database: SQLite async database connection
 - redis_client: Redis connection management
 
 Security:

@@ -32,7 +32,6 @@ async def _create_user() -> uuid.UUID:
                 auth_method=AuthMethod.LOCAL.value,
                 full_name="PAT Utils User",
                 profile_completed=False,
-                profile_completion_percentage=0,
             )
         )
         await session.commit()
@@ -158,7 +157,11 @@ async def test_authenticate_pat_expired_and_create_caps() -> None:
             )
             assert row.name == "CLI token"
             assert row.expires_at is not None
-            assert row.expires_at <= datetime.now(timezone.utc) + timedelta(days=MAX_PAT_EXPIRE_DAYS + 1)
+            # SQLite reloads datetimes naive; normalize to aware UTC first.
+            expires_at = row.expires_at
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            assert expires_at <= datetime.now(timezone.utc) + timedelta(days=MAX_PAT_EXPIRE_DAYS + 1)
             row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
             await session.commit()
 

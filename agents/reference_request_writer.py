@@ -3,24 +3,19 @@ Reference Request Writer Agent.
 Generates professional emails requesting someone to be a job reference.
 """
 
-import logging
-from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 
+from agents._career_tool_base import CareerToolAgent, list_field, str_field
 from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
-from utils.llm_parsing import parse_json_from_llm_response
-from utils.logging_config import get_structured_logger, sanitize_log_value
+from utils.text_processing import join_strs
 
 # =============================================================================
 # CONSTANTS AND CONFIGURATION
 # =============================================================================
 
-logger = logging.getLogger(__name__)
-structured_logger = get_structured_logger(__name__)
-
 # LLM Configuration
 LLM_TEMPERATURE = 0.7
-LLM_MAX_TOKENS = 16000  # Unified agent output cap
+LLM_MAX_TOKENS = 2048  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 
 # =============================================================================
 # PROMPT TEMPLATES
@@ -71,18 +66,17 @@ Return your response as JSON with this exact structure:
 # =============================================================================
 
 
-class ReferenceRequestWriterAgent:
+class ReferenceRequestWriterAgent(CareerToolAgent):
     """
     Agent for generating professional reference request emails.
-    
-    Creates thoughtful, respectful requests that maintain professional 
+
+    Creates thoughtful, respectful requests that maintain professional
     relationships while effectively asking for support in the job search.
     """
 
-    def __init__(self):
-        """Initialize the ReferenceRequestWriterAgent."""
-        self.gemini_client = None
-        self._current_user_api_key: Optional[str] = None
+    agent_name = "reference_request_writer"
+    system = SYSTEM_CONTEXT
+    temperature = LLM_TEMPERATURE
 
     async def generate(
         self,
@@ -119,96 +113,49 @@ class ReferenceRequestWriterAgent:
             Dict containing subject_line, email_body, talking_points,
             follow_up_timeline, tips
         """
-        self._current_user_api_key = user_api_key
-        self._current_llm_provider = llm_provider
-        self._current_user_model = model
-        
-        try:
-            # Initialize Gemini client
-            self.gemini_client = await get_gemini_client()
-            
-            # Format optional inputs
-            reference_company_str = reference_company if reference_company else "Not specified"
-            target_job_str = target_job_title if target_job_title else "Not specified"
-            target_company_str = target_company if target_company else "Not specified"
-            accomplishments_str = (
-                ", ".join(key_accomplishments) 
-                if key_accomplishments 
-                else "Not specified"
-            )
-            time_since_str = time_since_contact if time_since_contact else "Not specified"
-            user_name_str = user_name if user_name else "the applicant"
-            
-            # Build prompt
-            prompt = REFERENCE_REQUEST_PROMPT.format(
-                reference_name=reference_name,
-                reference_relationship=reference_relationship,
-                reference_company=reference_company_str,
-                target_job_title=target_job_str,
-                target_company=target_company_str,
-                key_accomplishments=accomplishments_str,
-                time_since_contact=time_since_str,
-                user_name=user_name_str,
-            )
-            
-            structured_logger.log_agent_start("reference_request_writer", None)
-            start_time = datetime.now(timezone.utc)
-            
-            # Generate response
-            response = await self.gemini_client.generate(
-                prompt=prompt,
-                system=SYSTEM_CONTEXT,
-                temperature=LLM_TEMPERATURE,
-                max_tokens=LLM_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
-                provider=getattr(self, "_current_llm_provider", None),
-            )
-            
-            duration_ms = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
-            
-            # Check for filtered content
-            if response.get("filtered"):
-                structured_logger.log_agent_complete("reference_request_writer", None, duration_ms)
-                return self._create_filtered_result(response.get("response", ""), target_job_str)
-            
-            response_text = response.get("response", "")
-            
-            # Parse JSON response
-            parsed = parse_json_from_llm_response(response_text)
-            
-            if not parsed:
-                logger.error(
-                    "Failed to parse reference request response: %s",
-                    sanitize_log_value(response_text[:200]),
-                )
-                structured_logger.log_agent_error(
-                    "reference_request_writer", None,
-                    Exception("JSON parse failed"), duration_ms
-                )
-                return self._create_parse_error_result(response_text, target_job_str)
-            
-            structured_logger.log_agent_complete("reference_request_writer", None, duration_ms)
-            
-            return {
-                "subject_line": parsed.get(
-                    "subject_line",
-                    f"Reference Request - {target_job_str}"
+        # Format optional inputs
+        reference_company_str = reference_company if reference_company else "Not specified"
+        target_job_str = target_job_title if target_job_title else "Not specified"
+        target_company_str = target_company if target_company else "Not specified"
+        accomplishments_str = join_strs(key_accomplishments) or "Not specified"
+        time_since_str = time_since_contact if time_since_contact else "Not specified"
+        user_name_str = user_name if user_name else "the applicant"
+
+        # Build prompt
+        prompt = REFERENCE_REQUEST_PROMPT.format(
+            reference_name=reference_name,
+            reference_relationship=reference_relationship,
+            reference_company=reference_company_str,
+            target_job_title=target_job_str,
+            target_company=target_company_str,
+            key_accomplishments=accomplishments_str,
+            time_since_contact=time_since_str,
+            user_name=user_name_str,
+        )
+        if years_worked_together is not None:
+            prompt += f"\nYears working together: {years_worked_together}"
+
+        return await self._run(
+            prompt,
+            client_getter=get_gemini_client,
+            user_api_key=user_api_key,
+            model=model,
+            llm_provider=llm_provider,
+            max_tokens=LLM_MAX_TOKENS,
+            normalize=lambda parsed: {
+                "subject_line": str_field(
+                    parsed, "subject_line", f"Reference Request - {target_job_str}"
                 ),
-                "email_body": parsed.get("email_body", ""),
-                "talking_points": parsed.get("talking_points", []),
-                "follow_up_timeline": parsed.get(
-                    "follow_up_timeline",
-                    "Follow up in 1 week if no response"
+                "email_body": str_field(parsed, "email_body"),
+                "talking_points": list_field(parsed, "talking_points"),
+                "follow_up_timeline": str_field(
+                    parsed, "follow_up_timeline", "Follow up in 1 week if no response"
                 ),
-                "tips": parsed.get("tips", []),
-                "generated_at": datetime.now(timezone.utc).isoformat(),
-                "version": "1.0",
-            }
-            
-        except Exception as e:
-            logger.error("Reference request generation failed: %s", sanitize_log_value(str(e)), exc_info=True)
-            raise
+                "tips": list_field(parsed, "tips"),
+            },
+            filtered_result=lambda text: self._create_filtered_result(text, target_job_str),
+            parse_error_result=lambda text: self._create_parse_error_result(text, target_job_str),
+        )
 
     def _create_filtered_result(
         self, filter_message: str, target_job: str
@@ -220,10 +167,8 @@ class ReferenceRequestWriterAgent:
             "talking_points": [],
             "follow_up_timeline": "Follow up in 1 week if no response",
             "tips": [],
-            "generated_at": datetime.now(timezone.utc).isoformat(),
             "filtered": True,
             "filter_message": filter_message,
-            "version": "1.0",
         }
 
     def _create_parse_error_result(
@@ -236,7 +181,5 @@ class ReferenceRequestWriterAgent:
             "talking_points": [],
             "follow_up_timeline": "Follow up in 1 week if no response",
             "tips": [],
-            "generated_at": datetime.now(timezone.utc).isoformat(),
             "parse_error": True,
-            "version": "1.0",
         }

@@ -101,7 +101,7 @@ def test_resolve_drops_stale_preferred_model() -> None:
     )
     prefs = SimpleNamespace(
         preferred_provider="openai",
-        preferred_model="gemini-3.5-flash",  # wrong provider
+        preferred_model="gemini-3.8-flash",  # wrong provider
     )
     with patch(
         "utils.encryption.decrypt_api_key", return_value="sk-test-openai-key-1234567890"
@@ -120,12 +120,12 @@ def test_resolve_ollama_ready_without_key() -> None:
         openai_api_key_encrypted=None,
         anthropic_api_key_encrypted=None,
     )
-    prefs = SimpleNamespace(preferred_provider="ollama", preferred_model="qwen3.6")
+    prefs = SimpleNamespace(preferred_provider="ollama", preferred_model="gemma4")
     ctx = resolve_user_llm_context(user, prefs, settings=MagicMock(use_vertex_ai=False))
     assert ctx.ready is True
     assert ctx.provider == "ollama"
     assert ctx.user_api_key is None
-    assert ctx.preferred_model == "qwen3.6"
+    assert ctx.preferred_model == "gemma4"
 
 
 def test_resolve_vertex_forces_gemini() -> None:
@@ -159,7 +159,7 @@ def test_resolve_openai_with_key() -> None:
         openai_api_key_encrypted="enc:v1:fake",
         anthropic_api_key_encrypted=None,
     )
-    prefs = SimpleNamespace(preferred_provider="openai", preferred_model="gpt-5.6-luna")
+    prefs = SimpleNamespace(preferred_provider="openai", preferred_model="gpt-6-luna")
     with patch(
         "utils.encryption.decrypt_api_key", return_value="sk-test-openai-key-1234567890"
     ):
@@ -233,7 +233,14 @@ def test_effective_user_api_key() -> None:
 
 def test_provider_requires_api_key_and_valid_name() -> None:
     assert provider_requires_api_key("gemini") is True
+    assert provider_requires_api_key("deepseek") is True
+    assert provider_requires_api_key("glm") is True
+    assert provider_requires_api_key("meta") is True
+    assert provider_requires_api_key("kimi") is True
+    assert provider_requires_api_key("huggingface") is True
+    assert provider_requires_api_key("nvidia") is False
     assert provider_requires_api_key("ollama") is False
+    assert provider_requires_api_key("nope") is False
     assert is_valid_provider_name("gemini") is True
     assert is_valid_provider_name("GEMINI") is True
     assert is_valid_provider_name("") is False

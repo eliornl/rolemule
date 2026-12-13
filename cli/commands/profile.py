@@ -329,7 +329,7 @@ def api_key_set(
     provider: str = typer.Option(
         "gemini",
         "--provider",
-        help="Provider: gemini | openai | anthropic",
+        help="Provider: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface",
     ),
     api_key: Optional[str] = typer.Option(
         None, "--api-key", help="API key (prefer getpass prompt)"
@@ -338,9 +338,9 @@ def api_key_set(
     """Save a BYOK API key for a provider (also sets preferred_provider)."""
     cli_ctx: CliContext = ctx.obj
     provider_norm = provider.strip().lower()
-    if provider_norm not in ("gemini", "openai", "anthropic"):
+    if provider_norm not in ("gemini", "openai", "anthropic", "deepseek", "glm", "meta", "kimi", "huggingface"):
         typer.secho(
-            "Provider must be gemini, openai, or anthropic (Ollama needs no key).",
+            "Provider must be gemini, openai, anthropic, deepseek, glm, meta, kimi, or huggingface (Ollama needs no key).",
             fg="red",
             err=True,
         )
@@ -366,7 +366,7 @@ def api_key_delete(
     provider: str = typer.Option(
         "gemini",
         "--provider",
-        help="Provider whose key to delete: gemini | openai | anthropic",
+        help="Provider whose key to delete: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface",
     ),
     confirm: bool = typer.Option(False, "--confirm", help="Confirm deletion"),
 ) -> None:
@@ -382,7 +382,7 @@ def api_key_validate(
     provider: str = typer.Option(
         "gemini",
         "--provider",
-        help="Provider: gemini | openai | anthropic",
+        help="Provider: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface",
     ),
     api_key: Optional[str] = typer.Option(
         None, "--api-key", help="Key to validate (prefer getpass prompt)"
@@ -391,9 +391,9 @@ def api_key_validate(
     """Validate an API key without saving it."""
     cli_ctx: CliContext = ctx.obj
     provider_norm = provider.strip().lower()
-    if provider_norm not in ("gemini", "openai", "anthropic"):
+    if provider_norm not in ("gemini", "openai", "anthropic", "deepseek", "glm", "meta", "kimi", "huggingface"):
         typer.secho(
-            "Provider must be gemini, openai, or anthropic.",
+            "Provider must be gemini, openai, anthropic, deepseek, glm, meta, kimi, or huggingface.",
             fg="red",
             err=True,
         )
@@ -428,7 +428,7 @@ def workflow_preferences_set(
     preferred_provider: Optional[str] = typer.Option(
         None,
         "--preferred-provider",
-        help="LLM provider: gemini | openai | anthropic | ollama",
+        help="LLM provider: gemini | openai | anthropic | ollama | deepseek | glm | meta | kimi | huggingface",
     ),
 ) -> None:
     """Update workflow preferences (partial patch)."""

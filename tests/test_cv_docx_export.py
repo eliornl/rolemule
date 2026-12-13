@@ -103,7 +103,7 @@ Led migrations.
         assert "Acme Corp" in xml
 
     @pytest.mark.asyncio
-    async def test_export_without_libreoffice_returns_docx(self):
+    async def test_export_without_libreoffice_returns_odt(self):
         from unittest.mock import patch
 
         from api.cv_optimizer import _export_optimized_cv_file
@@ -113,8 +113,8 @@ Led migrations.
                 SAMPLE_CV, user_api_key=None
             )
 
-        assert filename == "optimized-cv.docx"
-        assert "wordprocessingml" in media_type
+        assert filename == "optimized-cv.odt"
+        assert "opendocument" in media_type
         assert data[:2] == b"PK"
 
 
@@ -287,3 +287,97 @@ jane@example.com
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             xml = zf.read("word/document.xml").decode("utf-8")
         assert "Led platform migration" in xml
+
+
+class TestDocxBranchCoverage:
+    def test_is_contact_line(self):
+        from utils.cv_docx_export import _is_contact_line
+
+        assert _is_contact_line("jane@example.com | 555-0100") is True
+        assert _is_contact_line("Software Engineer") is False
+
+    def test_parse_bullet_line_date_returns_none(self):
+        from utils.cv_docx_export import _parse_bullet_line
+
+        assert _parse_bullet_line("*2020 - 2024*") is None
+        assert _parse_bullet_line("- Led the migration") == "Led the migration"
+
+    def test_parse_skill_line_colon_fallback(self):
+        from utils.cv_docx_export import _parse_skill_line
+
+        # Label containing '*' fails the category regex -> colon fallback.
+        assert _parse_skill_line("C* Programming: Python, Go") == (
+            "C* Programming",
+            "Python, Go",
+        )
+        assert _parse_skill_line("no colon here at all") is None
+
+    def test_education_reversed_split_and_plain_line(self):
+        import io
+        import zipfile
+
+        from utils.cv_docx_export import markdown_cv_to_docx_bytes
+
+        md = (
+            "# Jane Doe\n\n## Education\n"
+            "MIT — Bachelor of Science in Computer Science\n"
+            "Some University\n"
+        )
+        data = markdown_cv_to_docx_bytes(md)
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            xml = zf.read("word/document.xml").decode()
+        assert "MIT" in xml
+        assert "Bachelor of Science" in xml
+        assert "Some University" in xml
+
+    def test_skills_bullet_with_colon_uses_skill_line(self):
+        import io
+        import zipfile
+
+        from utils.cv_docx_export import markdown_cv_to_docx_bytes
+
+        md = "# Jane Doe\n\n## Skills\n• Languages: Python, Go\n"
+        data = markdown_cv_to_docx_bytes(md)
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            xml = zf.read("word/document.xml").decode()
+        assert "Languages" in xml
+        assert "Python" in xml
+
+
+class TestDocxBranchCoverage2:
+    def test_strip_wrapping_asterisks_plain_passthrough(self):
+        from utils.cv_docx_export import _strip_wrapping_asterisks
+
+        assert _strip_wrapping_asterisks("plain text") == "plain text"
+
+    def test_education_no_hint_and_subheading_paths(self):
+        import io
+        import zipfile
+
+        from utils.cv_docx_export import markdown_cv_to_docx_bytes
+
+        md = (
+            "# Jane Doe\n\n## Education\n"
+            "MIT — Computer Science\n"
+            "### Some University\n"
+        )
+        data = markdown_cv_to_docx_bytes(md)
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            xml = zf.read("word/document.xml").decode()
+        assert "MIT" in xml
+        assert "Computer Science" in xml
+        assert "Some University" in xml
+
+    def test_skills_bullet_colon_defensive_branch(self):
+        import io
+        import zipfile
+
+        from utils.cv_docx_export import markdown_cv_to_docx_bytes
+
+        # Bullet+colon line that neither the skill parser nor the bullet
+        # parser claims — exercises the defensive skills-bullet branch.
+        md = "# Jane Doe\n\n## Skills\n*•: 2024 x\n"
+        data = markdown_cv_to_docx_bytes(md)
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            xml = zf.read("word/document.xml").decode()
+        assert "2024 x" in xml

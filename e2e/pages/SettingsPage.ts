@@ -89,6 +89,8 @@ export class SettingsPage extends BasePage {
    * Set API key
    */
   async setApiKey(apiKey: string) {
+    // BYOK form only appears after a cloud provider is selected.
+    await this.page.selectOption('#preferredProviderSelect', 'gemini');
     await this.fillField(this.apiKeyInput, apiKey);
     await this.saveApiKeyButton.click();
     await this.waitForLoading();

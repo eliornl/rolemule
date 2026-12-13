@@ -1,29 +1,114 @@
+# RoleMule package metadata.
+#
+# Direct dependencies below mirror requirements.in — keep the two in sync.
+# Before building a wheel/sdist, build the frontend (`make build-frontend`)
+# so the prebuilt assets in ui/static/dist ship in the package.
 [build-system]
-requires = ["setuptools>=83.0.0", "wheel"]
+requires = ["setuptools>=84.2.1", "wheel>=0.48.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "rolemule"
-version = "0.0.0"
-description = "RoleMule — AI job application assistant (server + CLI client)"
+version = "1.0.0"
+description = "RoleMule — self-hosted AI job application companion: five agents analyze a posting, score fit, research the company, and write your cover letter in ~30s. BYOK, MIT."
 readme = "README.md"
+keywords = [
+    "ai",
+    "job-application",
+    "job-search",
+    "resume",
+    "cover-letter",
+    "cv-optimizer",
+    "interview-prep",
+    "mock-interview",
+    "langgraph",
+    "fastapi",
+    "byok",
+    "self-hosted",
+    "chrome-extension",
+    "cli",
+    "gemini",
+    "openai",
+    "anthropic",
+    "ollama",
+]
+license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = [
-    "httpx>=0.28.1",
+    "fastapi==0.168.0",
+    "starlette==1.10.0",
+    "jinja2==3.1.6",
+    "uvicorn==0.56.0",
+    "wsproto==1.3.2",
+    "pydantic-settings==2.16.4",
+    "SQLAlchemy==2.1.10",
+    "greenlet==3.5.6",
+    "aiosqlite==0.22.1",
+    "PyJWT==2.15.1",
+    "passlib[bcrypt]==1.9.6",
+    "bcrypt==5.1.0",
+    "httpx==0.29.0",
+    "cryptography==51.0.1",
+    "tenacity==9.1.4",
+    "google-genai==3.9.0",
+    "langgraph==1.3.3",
+    "langgraph-checkpoint-sqlite==3.2.0",
+    "bleach==6.4.0",
+    "beautifulsoup4==4.15.0",
+    "python-docx==1.2.0",
+    "odfpy==1.4.1",
+    "pypdf==7.3.1",
+    "docx2txt==0.10",
+    "python-multipart==0.0.34",
+    "email-validator==2.4.0",
+    # CLI client (small; included by default so `rolemule` works after
+    # a plain `pip install rolemule`, not just `pip install rolemule[cli]`).
+    "typer>=0.29.3",
+    "tomli-w>=1.2.0",
+    "websocket-client>=1.9.2",
 ]
 
+[project.urls]
+Homepage = "https://eliornl.github.io/rolemule/"
+Documentation = "https://eliornl.github.io/rolemule/help.html"
+Repository = "https://github.com/eliornl/rolemule"
+Issues = "https://github.com/eliornl/rolemule/issues"
+
 [project.optional-dependencies]
-cli = [
-    "typer>=0.12.0",
-    "tomli-w>=1.0.0",
-    "websocket-client>=1.8.0",
-]
+# Back-compat: dependencies moved into [project] dependencies above.
+# `pip install rolemule[cli]` / `pip install -e ".[cli]"` keep working.
+cli = []
 
 [project.scripts]
 rolemule = "cli.main:main"
 
-[tool.setuptools.packages.find]
-include = ["cli*", "rolemule_client*"]
+[tool.setuptools]
+py-modules = ["main"]
 
+[tool.setuptools.packages.find]
+include = [
+    "agents*",
+    "api*",
+    "cli*",
+    "config*",
+    "models*",
+    "rolemule_client*",
+    "ui*",
+    "utils*",
+    "workflows*",
+]
+
+# Templates + static assets the server needs at runtime (no Node at runtime).
+# Keep in sync with MANIFEST.in. Build first: `make build-frontend`.
 [tool.setuptools.package-data]
 "*" = ["py.typed"]
+ui = [
+    "*.html",
+    "auth/*.html",
+    "dashboard/*.html",
+    "errors/*.html",
+    "legal/*.html",
+    "partials/*.html",
+    "profile/*.html",
+    "static/*",
+]

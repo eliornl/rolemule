@@ -10,7 +10,7 @@ from utils.llm.providers.openai import OpenAIProvider, _extract_responses_text
 def _settings(**overrides):
     base = dict(
         openai_api_key="sk-test-key",
-        openai_model="gpt-5.6-luna",
+        openai_model="gpt-6-luna",
     )
     base.update(overrides)
     return MagicMock(**base)
@@ -61,6 +61,8 @@ async def test_openai_grounding_uses_responses_api() -> None:
     payload = call_kwargs[1]["json"]
     assert url.endswith("/v1/responses")
     assert payload["tools"] == [{"type": "web_search"}]
+    # GPT-6 reasoning family rejects non-default temperature on Responses too.
+    assert "temperature" not in payload
     assert call_kwargs[1]["headers"]["Authorization"] == "Bearer sk-user-key-1234567890"
 
 

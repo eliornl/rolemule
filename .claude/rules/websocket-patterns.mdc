@@ -1,283 +1,66 @@
 ---
-description: WebSocket endpoints, connection limits, and broadcast helpers
-globs: api/websocket.py,workflows/*.py,api/interview_prep.py,api/cv_optimizer.py,api/workflow.py
+description: WebSocket transport — endpoints, auth (JWT+PAT), limits, envelope/message types, send semantics
+globs: api/websocket.py,api/mock_interview.py,api/hiring_outreach.py,api/interview_prep.py,api/cv_optimizer.py,api/workflow.py,workflows/*.py,ui/src/pages/dashboard-home.ts,ui/src/pages/navbar-notifications.ts,ui/src/mock-interview/ws-guard.ts,ui/src/interview-prep/websocket.ts
 alwaysApply: false
 ---
 
 # WebSocket Patterns
 
-## Endpoints
+All handlers/helpers in `api/websocket.py` (signatures + docstrings there are canonical — this file states invariants and the type table only).
+
+## Endpoints & auth
 ```
-WS /api/v1/ws/workflow/{session_id}?token=JWT   # session-scoped updates
-WS /api/v1/ws/user?token=JWT                    # all updates for a user
+WS /api/v1/ws/workflow/{session_id}?token=…   (session-scoped)
+WS /api/v1/ws/user?token=…                   (all user updates)
+GET /api/v1/ws/stats                          (admin only)
 ```
-Token goes in the query string. This is the **only** place in the codebase where a JWT is allowed in a URL parameter — the WebSocket protocol has no concept of custom request headers, so there is no alternative. `extract_token_from_request` in `utils/auth.py` enforces this: query-param tokens are accepted only for paths starting with `/api/ws/`. All regular HTTP endpoints require `Authorization: Bearer <token>`.
+Same router also mounted at legacy `/api/ws/...` (`main.py`) — that mount is why `extract_token_from_request` (`utils/auth.py`) checks `path.startswith("/api/ws/")` for query-param tokens. WS handlers never call it: they take `?token=` and call async `verify_websocket_token()`, which accepts **JWT or PAT** (`rm_pat_*` via `authenticate_pat`). Query-param token is the **only** URL-token exception in the codebase; HTTP always requires `Authorization: Bearer`.
+- **Session ownership fail-closed:** `/ws/workflow/{session_id}` verifies `_user_owns_session()` before `connect()`; DB error → close 1008. A valid token must never subscribe to another user's session (PII).
+- Revocation checks are **asymmetric** — preserve exactly: blocklist (`_is_token_revoked(jti)`, only when `jti` present) fails **closed**; per-user invalidation (`user_invalidated_before:{user_id}` in `utils/auth.py`, only when `iat` present) fails **open** (debug-log and continue).
+- Limits: **5/user, 3/session**; over-limit `connect()` returns `False` → close **4429**.
 
-## Connection Limits
-- Max **5** connections per user
-- Max **3** connections per session
+## Sending
+- Always via `manager.send_to_user_and_session(user_id, session_id, payload)` — dedupes sockets registered in both maps (each socket gets each message **once**). Broadcast helpers are safe to `await` from background tasks (send errors swallowed); `send_to_user_and_session` **disconnects** dead sockets it fails on.
+- Background tasks: pass `user_id` explicitly when scheduling; fall back to the loaded session's `user_id`. Never invent helper names — load the session, then call the real `broadcast_*`.
 
-## Complete Broadcast Function Reference
+## Envelope & message types
+Normal broadcasts: `{type, session_id, data, timestamp}`. Exceptions: initial `connected` (no `data`) and `pong` replies (type+timestamp only) — clients must tolerate both.
 
-All broadcast functions live in `api/websocket.py` and follow the same signature:
-- Always send to **both** session-scoped subscribers and general user subscribers.
-- Always safe to `await` from any background task — they swallow send errors gracefully.
-
-### Main Workflow Broadcasts (called by `workflows/job_application_workflow.py`)
-```python
-from api.websocket import (
-    broadcast_agent_update,
-    broadcast_phase_change,
-    broadcast_workflow_complete,
-    broadcast_workflow_error,
-    broadcast_gate_decision,
-)
-
-await broadcast_agent_update(
-    user_id=user_id,
-    session_id=session_id,
-    agent_name="job_analyzer",
-    status="running",           # running | completed | failed
-    message="Analyzing job posting...",
-)
-
-await broadcast_phase_change(
-    user_id=user_id,
-    session_id=session_id,
-    phase="profile_matching",
-    progress_percentage=60,
-)
-
-await broadcast_workflow_complete(user_id=user_id, session_id=session_id, result_summary=result)
-await broadcast_workflow_error(user_id=user_id, session_id=session_id, error_message=error_msg, failed_agent="job_analyzer")
-await broadcast_gate_decision(user_id=user_id, session_id=session_id, match_score=0.82, recommendation="Strong match")
-```
-
-### Workflow Control Broadcasts (called by `api/workflow.py` background tasks)
-```python
-from api.websocket import (
-    broadcast_workflow_resumed,
-    broadcast_document_generation_started,
-)
-
-# Sent at the start of _continue_workflow_background (after gate confirmation)
-await broadcast_workflow_resumed(user_id=user_id, session_id=session_id)
-
-# Sent at the start of _generate_documents_background
-await broadcast_document_generation_started(user_id=user_id, session_id=session_id)
-```
-
-### Interview Prep Broadcasts (called by `api/interview_prep.py` background task)
-```python
-from api.websocket import (
-    broadcast_interview_prep_started,
-    broadcast_interview_prep_complete,
-    broadcast_interview_prep_error,
-)
-
-# Sent before the LLM call starts
-await broadcast_interview_prep_started(user_id=user_id, session_id=session_id)
-
-# Sent after the result is saved to DB and cached
-await broadcast_interview_prep_complete(user_id=user_id, session_id=session_id)
-
-# Sent when generation throws an unhandled exception
-await broadcast_interview_prep_error(user_id=user_id, session_id=session_id, error_message="...")
-```
-
-### CV Optimizer Broadcasts (called by `api/cv_optimizer.py` background task)
-```python
-from api.websocket import (
-    broadcast_cv_optimization_started,
-    broadcast_cv_optimization_iteration,
-    broadcast_cv_optimization_complete,
-    broadcast_cv_optimization_error,
-)
-```
-
-### Practice Interview Broadcasts (called by `api/mock_interview.py`)
-```python
-from api.websocket import (
-    broadcast_mock_interview_started,
-    broadcast_mock_interview_thinking,
-    broadcast_mock_interview_speak_delta,
-    broadcast_mock_interview_utterance,
-    broadcast_mock_interview_turn_scored,
-    broadcast_mock_interview_complete,
-    broadcast_mock_interview_error,
-)
-```
-
-### Hiring Outreach Broadcasts (called by `api/hiring_outreach.py` background task)
-```python
-from api.websocket import (
-    broadcast_hiring_outreach_started,
-    broadcast_hiring_outreach_complete,
-    broadcast_hiring_outreach_error,
-)
-```
-
-Frontend (`ui/src/hiring-outreach/websocket.ts`) listens via `window.addEventListener('rolemule:ws', ...)`.
-
-Frontend (`ui/src/mock-interview/`) listens via `window.addEventListener('rolemule:ws', ...)`.
-
-**Client filter:** only handle events for the open application — `isMockInterviewMessageForSession` in `ui/src/mock-interview/ws-guard.ts` (shared bus can deliver other sessions’ events).
-
-**TTS:** start browser TTS from the **final HTTP** speak / utterance path — not from `mock_interview_speak_delta` chunks (deltas update the typing/stream UI only).
-
-## All Message Types (client receives)
-
-| `type` | Sent by | `data` fields |
+| Type | Sender | `data` |
 |---|---|---|
-| `agent_update` | `job_application_workflow.py` | `agent`, `status`, `message` |
-| `phase_change` | `job_application_workflow.py` | `phase`, `progress` |
-| `workflow_complete` | `job_application_workflow.py` | result summary dict |
-| `workflow_error` | `job_application_workflow.py` | `error`, `failed_agent` |
-| `gate_decision` | `job_application_workflow.py` | `match_score`, `recommendation`, `requires_confirmation` |
-| `workflow_resumed` | `api/workflow.py` | _(empty)_ |
-| `document_generation_started` | `api/workflow.py` | _(empty)_ |
-| `interview_prep_started` | `api/interview_prep.py` | _(empty)_ |
-| `interview_prep_complete` | `api/interview_prep.py` | _(empty)_ |
-| `interview_prep_error` | `api/interview_prep.py` | `error` |
-| `cv_optimization_started` | `api/cv_optimizer.py` | _(empty)_ |
-| `cv_optimization_iteration` | `api/cv_optimizer.py` | `iteration`, `score`, feedback fields |
-| `cv_optimization_complete` | `api/cv_optimizer.py` | `best_score`, `stop_reason` |
-| `cv_optimization_error` | `api/cv_optimizer.py` | `error` |
-| `mock_interview_started` | `api/mock_interview.py` | _(empty)_ |
-| `mock_interview_thinking` | `api/mock_interview.py` | _(empty)_ |
-| `mock_interview_speak_delta` | `api/mock_interview.py` | `delta`, `run_id` |
-| `mock_interview_utterance` | `api/mock_interview.py` | `speak`, `turn_idx`, `run_id` |
-| `mock_interview_turn_scored` | `api/mock_interview.py` | `turn_idx`, `scores`, `run_id` |
-| `mock_interview_complete` | `api/mock_interview.py` | `debrief`, `run_id` |
-| `mock_interview_error` | `api/mock_interview.py` | `error` |
-| `hiring_outreach_started` | `api/hiring_outreach.py` | _(empty)_ |
-| `hiring_outreach_complete` | `api/hiring_outreach.py` | _(empty)_ |
-| `hiring_outreach_error` | `api/hiring_outreach.py` | `error` |
+| `agent_update` | workflow | `agent, status, message` |
+| `phase_change` | workflow | `phase, progress` |
+| `workflow_complete` / `workflow_error` | workflow | summary dict / `error, failed_agent` |
+| `gate_decision` | workflow | `match_score, recommendation, requires_confirmation` |
+| `workflow_resumed`, `document_generation_started` | `api/workflow.py` | empty |
+| `interview_prep_started/complete/error` | `api/interview_prep.py` | empty / `error` |
+| `cv_optimization_started/iteration/complete/error` | `api/cv_optimizer.py` | — / iteration+score fields / `final_score, stop_reason, iteration_count` / `error` |
+| `mock_interview_started/thinking/speak_delta/utterance/turn_scored/complete/error` | `api/mock_interview.py` | — / — / `delta, run_id` / `speak, turn_idx, run_id` / `turn_idx, scores, tip?, run_id` / `debrief, run_id` / `error` |
+| `hiring_outreach_started/complete/error` | `api/hiring_outreach.py` | empty / empty / `error` |
 
-All messages share the same envelope:
-```json
-{
-  "type": "...",
-  "session_id": "uuid",
-  "data": { "...": "..." },
-  "timestamp": "ISO8601"
-}
-```
+Feature semantics (listener filters, TTS timing, tab behavior): `mock-interview-feature.mdc`, `hiring-outreach-feature.mdc`, `cv-optimizer-feature.mdc`, `interview-prep-feature.mdc` (canonical there). Hard rules that live here: mock clients filter by session (`isMockInterviewMessageForSession`, `ui/src/mock-interview/ws-guard.ts`) because the user bus delivers other sessions' events; TTS starts only from the final HTTP speak/utterance path, never from `mock_interview_speak_delta` chunks.
 
-## Background Task Pattern — Always Resolve user_id
-
-Background tasks don't have access to the request context. Resolve `user_id` from the loaded session as a fallback:
-
-```python
-async def _my_background_task(session_id: str, user_id: Optional[str] = None) -> None:
-    async with get_session() as db:
-        workflow_session = await _load_session(db, session_id)
-        ws_user_id = user_id or str(workflow_session.user_id)
-
-        await broadcast_something_started(ws_user_id, session_id)
-        try:
-            # ... do work ...
-            await broadcast_something_complete(ws_user_id, session_id)
-        except Exception as e:
-            await broadcast_something_error(ws_user_id, session_id, str(e))
-            raise
-```
-
-Always pass `user_id=str(user_id)` from the endpoint when scheduling a background task so the broadcast works even if the session DB read fails.
-
-## Frontend Connection Pattern
-
-```javascript
-function connectWs(sessionId) {
-    const token = (window.app && typeof window.app.getAuthToken === 'function')
-        ? window.app.getAuthToken()
-        : (localStorage.getItem('access_token') || localStorage.getItem('authToken'));
-    if (!token || typeof WebSocket === 'undefined') return null;
-
-    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(
-        `${proto}://${window.location.host}/api/v1/ws/workflow/${sessionId}?token=${token}`
-    );
-    ws.onmessage = (event) => {
-        const msg = /** @type {Record<string,any>} */ (JSON.parse(event.data));
-        handleWsMessage(msg);
-    };
-    return ws;
-}
-```
-
-## WebSocket + Polling Fallback Pattern
-
-Always open the WebSocket **before** triggering the background task to avoid missing the
-completion event. Keep a slower polling loop as a fallback for environments where WebSockets
-are unavailable (proxies, some corporate networks).
-
-**Dashboard implementation (`ui/src/pages/dashboard-home.ts`):**
-- WebSocket reconnects automatically with exponential backoff (max 30 s delay) — the `onclose` handler reschedules `connectWebSocket()` unless `wsReconnecting` guard is already set
-- `startStatusPolling()` runs every **5 seconds** and checks `GET /api/v1/workflow/{session_id}/status` for any session in `processingQueue`
-- On reconnect (`onopen`), the client does NOT re-fetch current state — the polling fallback catches any `workflow_complete` event missed during a disconnect
-- **A page refresh is NOT required for connection drops.** The app self-heals. Only recommend a refresh in help content if the UI appears visually frozen (JS state corruption), not for connection issues.
-
-```javascript
-async function startGeneration() {
-    connectWs();           // open WS first
-    await triggerApi();    // then fire the task
-    startPollingFallback(); // slow poll (5 s) as safety net
-}
-
-function handleWsMessage(msg) {
-    switch (msg.type) {
-        case 'interview_prep_complete':
-            stopPolling(); disconnectWs(); loadResult(); break;
-        case 'interview_prep_error':
-            stopPolling(); disconnectWs(); showError(msg.data.error); break;
-    }
-}
-```
-
-## WebSocket Token Authentication — Revocation Checks Required
-`verify_websocket_token()` in `api/websocket.py` is `async`. After validating the JWT signature it must check **both**:
-1. `_is_token_revoked(jti)` — Redis blocklist check (same as HTTP auth)
-2. Per-user invalidation timestamp — rejects tokens whose `iat` is earlier than the timestamp stored at `user_invalidated_at:{user_id}`
-
-Without these checks, a user who logged out, changed their password, or was deleted could keep an active WebSocket connection indefinitely using the old token.
-
-## Message Size Limit
-`_WS_MAX_MESSAGE_BYTES = 64 * 1024` (64 KB). Both WebSocket handlers check the raw bytes length after `receive_text()`:
+## Inbound loop invariants (both handlers)
 ```python
 raw = await websocket.receive_text()
-if len(raw.encode("utf-8")) > _WS_MAX_MESSAGE_BYTES:
-    await websocket.close(code=1009)  # WS_1009_MESSAGE_TOO_BIG
-    return
-```
-Never process a message before checking its size.
-
-## Exception Handling — `report_exception()` Required
-Both WebSocket message loops must call `report_exception()` for unexpected exceptions (same rule as background tasks):
-
-```python
-try:
-    while True:
-        data = await websocket.receive_text()
-        # ... handle message ...
+if len(raw.encode("utf-8")) > _WS_MAX_MESSAGE_BYTES:   # 64 KiB, checked BEFORE parse
+    await websocket.close(code=1009); return
+# invalid JSON → close 1008.  "ping" → reply "pong".
+try: ...
 except WebSocketDisconnect:
-    manager.disconnect(websocket, user_id, session_id)
+    manager.disconnect(websocket)        # signature takes ONLY the socket
 except Exception as e:
     await report_exception(e, user_id=user_id)
     logger.error("WebSocket unexpected error", exc_info=True)
 finally:
-    manager.disconnect(websocket, user_id, session_id)
+    manager.disconnect(websocket)
 ```
 
-Without this, unexpected errors in the WebSocket handler are silently swallowed and never reported.
+## Frontend reality (no generic `window.app.getAuthToken` pattern exists)
+- Shared token: `getAuthToken()` (`ui/src/interview-prep/websocket.ts`). Persistent user socket lives in the navbar (`ui/src/pages/navbar-notifications.ts`, dispatches `rolemule:ws` bus) and the dashboard (`ui/src/pages/dashboard-home.ts`: `connectUserWs`, `_wsReconnectAttempts`, `pollProcessingApps` 5s fallback polling `/workflow/status/{session_id}`). Interview-prep is the exception: its own session socket.
+- Reconnect caps: dashboard `WS_MAX_RECONNECT=8`, navbar `=5`; **no retry** on close codes `[1000, 1008, 4001]`. A refresh is not needed for connection drops — the app self-heals; recommend refresh only for visibly frozen JS state.
+- Always `encodeURIComponent()` token and session id in WS URLs.
+- Dominant pattern is the already-open navbar `/ws/user` socket — do not teach "open WS, then trigger task" as a universal rule; session-scoped pages open their own socket before triggering.
 
-## Frontend — URL Encoding
-Always `encodeURIComponent()` the token and session ID in WebSocket URLs:
-```javascript
-const ws = new WebSocket(
-    `${proto}://${window.location.host}/api/v1/ws/workflow/${encodeURIComponent(sessionId)}?token=${encodeURIComponent(token)}`
-);
-```
-
-## Stats Endpoint
-`GET /api/v1/ws/stats` — returns `{total_users, total_connections, total_sessions}`. Requires admin role (`Depends(require_admin)`).
+## Stats
+`GET /api/v1/ws/stats` (admin) → `{total_users, total_connections, total_sessions}`.

@@ -49,3 +49,44 @@ def test_speak_streamer_trailing_backslash_waits() -> None:
     assert s.feed('{"speak":"x\\') == "x"
     assert s.feed('n y"}') == "\n y"
     assert s.speak == "x\n y"
+
+
+def test_speak_streamer_trims_buffer_while_waiting_for_key() -> None:
+    s = SpeakFieldStreamer()
+    assert s.feed("x" * 100) == ""
+    assert len(s._buf) == 64
+
+
+def test_speak_streamer_waits_for_colon_and_opening_quote() -> None:
+    s = SpeakFieldStreamer()
+    assert s.feed('{"speak"') == ""
+    assert s.feed("  :  ") == ""
+    assert s.feed('"hi"}') == "hi"
+
+
+def test_speak_streamer_skips_whitespace_before_colon() -> None:
+    s = SpeakFieldStreamer()
+    assert s.feed('{"speak" \n\t: "hi"}') == "hi"
+
+
+def test_speak_streamer_invalid_unicode_escape_keeps_u() -> None:
+    s = SpeakFieldStreamer()
+    out = s.feed('{"speak": "a\\uzzzz b"}')
+    assert out == "auzzzz b"
+
+
+def test_speak_streamer_unknown_escape_keeps_char() -> None:
+    s = SpeakFieldStreamer()
+    assert s.feed('{"speak": "a\\qb"}') == "aqb"
+
+
+def test_extract_speak_delta_helper() -> None:
+    from utils.llm.speak_stream import extract_speak_delta
+
+    s = SpeakFieldStreamer()
+    delta, current = extract_speak_delta(s, '{"act": 1}')
+    assert delta == ""
+    assert current is None
+    delta, current = extract_speak_delta(s, ', "speak": "yo"}')
+    assert delta == "yo"
+    assert current == "yo"

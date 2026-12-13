@@ -1,193 +1,45 @@
 ---
-description: Email service, resume parser, BYOK encryption utilities
+description: EmailService (SMTP), resume parser, BYOK encryption mechanics
 globs: utils/email_service.py,utils/resume_parser.py,utils/encryption.py
 alwaysApply: false
 ---
 
-# Email, Resume Parser & Encryption Utilities
+# Email, Resume Parser & Encryption
 
-## Email Service (Gmail SMTP)
-```python
-from utils.email_service import EmailService
+## EmailService (`utils/email_service.py`)
+- Access via singleton `get_email_service()` — never bare `EmailService()`. Every send is gated by `is_configured()`/`enabled`: unconfigured → `send_email` returns `False` unsent (callers fall back to generic responses, e.g. password-reset in `api/auth.py`). Health: `check_email_health()`.
+- `send_email` is `async` but uses **synchronous `smtplib`** (STARTTLS, `ssl.create_default_context()`) — blocking I/O inside async; do not add await-heavy work around it.
+- `SMTP_PASSWORD` is `SecretStr`, unwrapped **once** in `__init__` (`self.password`); login is `server.login(self.username, self.password)` — there are no `smtp_username`/`settings.smtp_password` attributes at call sites. Config: `SMTP_HOST/PORT/USERNAME/PASSWORD/FROM_EMAIL/FROM_NAME` (Gmail App Password, not the login password).
+- **Header injection:** `_sanitize_email_header()` strips `[\r\n\x00]` from `to_email`, `subject`, **and the From name**. Never insert raw values into MIME headers (CRLF → injected `Bcc:`). `from_email` itself is trusted settings, unsanitized.
+- **HTML safety:** `html.escape(..., quote=True)` on names **and URLs**. Sole carve-out: the server-generated verification code is digits-only, inserted raw.
+- **Absolute URLs only** — mail clients don't resolve relative paths. Welcome builds its own from `settings.base_url`; reset/verification URLs are **caller-built** (`api/auth.py`, from `settings.base_url`, gated on `is_configured()`). Welcome CTA → `/profile/setup`, never `/dashboard` (profile incomplete).
 
-email_service = EmailService()
+### Welcome-email timing (exactly three paths)
+1. After successful `POST /auth/verify-code` (not at registration — unverified users get nothing).
+2. `GET /auth/verify-email` token flow.
+3. Google OAuth callback, new users only (existing users: no second welcome).
 
-await email_service.send_password_reset_email(
-    to_email="user@example.com",
-    reset_token="token",
-    reset_url="https://app.example.com/auth/reset-password?token=xxx",
-)
-await email_service.send_verification_email(
-    to_email="user@example.com",
-    verification_token="token",
-    verification_url="https://app.example.com/auth/verify-email?token=xxx",
-)
-await email_service.send_welcome_email(to_email="user@example.com", user_name="Jane Doe")
-```
+### Template consistency
+Live templates (welcome, password reset, verification **code**) share tokens — change all three together: `580px` max-width, `20px` radius (header `20px 20px 0 0`, footer `0 0 20px 20px`), h1 `28px`, subtitle `"One mule for every role."`, h2 `22px/600`, page bg `#0a0a0f`, card `rgba(26,26,36,0.8)` (header `0.95`), gradient `linear-gradient(135deg, #00d4ff 0%, #7c3aed 100%)`. Exact-hex tokens live in code — if a value here disagrees with `utils/email_service.py`, code wins and this table gets fixed in the same change.
+⚠️ Dead code: `send_verification_email` (link version, 600px/24px/32px, has a fallback-link paragraph) has **no caller** — live flow is `send_verification_code_email`. Don't "fix" consistency by editing the dead template; delete it or route through it deliberately.
+Email-client CSS quirk: circular step badges need an inner `<div>` with explicit width/height/line-height — `border-radius` on `<td>` renders as ovals in Gmail/Outlook.
+Password-reset copy rules (no heading repetition, no fallback link in HTML, 1h expiry, old-password reuse allowed, redirect to manual login): canonical in `auth-patterns.mdc`; this file adds only that the reset HTML has no fallback link (the `text_content` part carries the URL).
 
-### When to Send the Welcome Email
-- **Email/password registration**: sent after successful `POST /auth/verify-code` (not at registration time, so unverified users don't get it).
-- **Google OAuth new user**: sent immediately inside the OAuth callback after the new user record is committed — Google has already verified the email. Existing Google users logging in again do **not** get a second welcome email.
-
-### Email Design Standards (all three transactional emails must match)
-
-All three emails — welcome, password reset, and verification code — share the same structural and visual template:
-
-| Property | Value |
-|----------|-------|
-| Outer container max-width | `580px` |
-| Card `border-radius` | `20px` |
-| Header corner radius | `20px 20px 0 0` |
-| Footer corner radius | `0 0 20px 20px` |
-| Title (`h1`) font size | `28px` |
-| Subtitle text | `"One mule for every role."` |
-| Greeting (`h2`) font size | `22px`, `font-weight: 600` |
-| Page background | `#0d1117` |
-| Card background | `#161b22` |
-| Accent gradient | `linear-gradient(135deg, #00d4ff 0%, #7c3aed 100%)` |
-
-**Never deviate from these values** when editing a single email — update all three together to keep them consistent.
-
-### Absolute URLs in Email Templates — Always Use `settings.base_url`
-
-Email clients (Gmail, Outlook, etc.) do **not** resolve relative URLs. Every link or button inside an email must be an absolute URL built from `self.settings.base_url`:
-
-```python
-# ✅ Correct
-profile_setup_url = f"{self.settings.base_url.rstrip('/')}/profile/setup"
-
-# ❌ Wrong — renders as http:///profile/setup in Gmail
-href="/profile/setup"
-```
-
-This applies to all CTA buttons (Get Started, Reset Password, Verify Email) and any other clickable links in HTML content.
-
-### Welcome Email — New User Destination
-
-The "Get Started" button in the welcome email links to `/profile/setup`, not `/dashboard`. New users have not completed their profile and cannot access the full dashboard:
-
-```python
-dashboard_url = f"{self.settings.base_url.rstrip('/')}/profile/setup"
-```
-
-### Password Reset Email — Content Rules
-
-- **No "Password Reset Request" heading** — the subject line already makes the purpose clear.
-- **No fallback plain-text link** ("If the button doesn't work, copy and paste…") — the button is sufficient; the `text_content` version contains the URL separately.
-- Reset link is valid for **1 hour** (`PASSWORD_RESET_TOKEN_EXPIRY_SECONDS = 3600` in `api/auth.py`).
-- Old passwords **can** be reused — there is no reuse block in the reset flow (intentional consumer-UX decision).
-- After a successful reset the user is redirected to `/auth/login` — they must log in manually with the new password.
-
-### Numbered Step Circles in Email HTML
-
-Email clients often distort CSS `border-radius` on `<td>` elements, producing ovals instead of circles. To render a reliable circular badge, always use an **inner `<div>`** with explicit `width`, `height`, and `line-height`:
-
-```html
-<td width="28" valign="top" style="padding-top: 1px;">
-    <div style="width: 28px; height: 28px; line-height: 28px;
-                background: linear-gradient(135deg, #00d4ff 0%, #7c3aed 100%);
-                border-radius: 14px; text-align: center;
-                color: #ffffff; font-weight: 700; font-size: 13px;
-                font-family: -apple-system, BlinkMacSystemFont, sans-serif;">1</div>
-</td>
-```
-
-Never rely on `border-radius` alone on a `<td>` for circular shapes in email HTML.
-
-### SMTP Config
-```bash
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USERNAME=your-email@gmail.com
-SMTP_PASSWORD=your-app-password   # Gmail App Password, not login password — stored as SecretStr
-SMTP_FROM_EMAIL=your-email@gmail.com
-SMTP_FROM_NAME=RoleMule
-```
-
-`SMTP_PASSWORD` is a `SecretStr` in settings. Always call `.get_secret_value()` before passing to `smtplib`:
-```python
-server.login(self.smtp_username, settings.smtp_password.get_secret_value())
-```
-
-### Email Header Injection Prevention
-**Never** insert `to_email` or `subject` directly into MIME headers. Always sanitize first:
-
-```python
-import re
-_HEADER_CONTROL_CHARS = re.compile(r"[\r\n\x00]")
-
-def _sanitize_email_header(value: str) -> str:
-    """Strip CRLF and null bytes that would allow header injection."""
-    return _HEADER_CONTROL_CHARS.sub("", value)
-
-# In send_email:
-safe_to_email = _sanitize_email_header(to_email)
-safe_subject  = _sanitize_email_header(subject)
-message["To"]      = safe_to_email
-message["Subject"] = safe_subject
-server.sendmail(self.from_email, safe_to_email, message.as_string())
-```
-
-An attacker-controlled email address like `victim@x.com\r\nBcc: spam@evil.com` would inject a BCC header without sanitization.
-
-### HTML Safety in Email Templates
-All user-controlled values (names, URLs) inserted into HTML email templates must be escaped:
-
-```python
-import html
-
-greeting = f"Hello, {html.escape(user_name)}!"
-# Never: f"Hello, {user_name}!"
-```
-
-## Resume Parser
+## Resume parser (`utils/resume_parser.py`)
 ```python
 from utils.resume_parser import parse_resume_from_file, SUPPORTED_EXTENSIONS
-# SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt"}
-
-parsed = await parse_resume_from_file(file_content: bytes, filename: str)
-# Returns: full_name, email, phone, city, state, country, professional_title,
-#          years_experience, summary, work_experience, skills, education, parsing_confidence
+# SUPPORTED_EXTENSIONS = ["pdf", "docx", "txt"]   # List[str], NO dots
+parsed = await parse_resume_from_file(content, filename, user_api_key=None, llm_provider=None)
 ```
-- PDF extraction: **PyMuPDF** (`fitz`)
-- DOCX extraction: **docx2txt** (also used when extracting job text from DOCX in `api/workflow.py`)
-- API endpoint: `POST /api/v1/profile/parse-resume` (multipart `resume` field)
-- Profile setup wizard auto-fills form with `autoFillProfile()` JS function
+- PDF: **pypdf** (`PdfReader`, pure Python) — not PyMuPDF/`fitz`. DOCX: `docx2txt` (shared with workflow job-file extraction).
+- Limits: 10 MB cap (endpoint pre-reads `MAX+1`); extracted text < 50 chars rejected; TXT decode chain utf-8 → latin-1 → cp1252 → iso-8859-1; LLM prompt truncates `resume_text[:15000]`, `LLM_MAX_TOKENS=16000`, temp `0.2`. Legacy `.doc` token rejected with a dedicated message.
+- BYOK forwarding (`user_api_key`/`llm_provider`) is load-bearing — preserve it through any refactor.
+- Return keys: `full_name, email, phone, city, state, country, professional_title, years_experience, summary, work_experience, skills, education, linkedin_url, github_url, portfolio_url, is_student, certifications, languages, parsing_notes, processing_time, parse_method, parsing_confidence` (+ `filtered/parse_error` variants; full schema in code). Endpoint: `POST /api/v1/profile/parse-resume`.
+- Workflow `job_file` upload (5 MB, magic bytes): canonical in `rolemule-core.mdc` — not restated here.
 
-## Workflow job file (New Application)
-
-`POST /api/v1/workflow/start` accepts optional multipart **`job_file`** for the job description. Allowed extensions: **`.pdf`**, **`.txt`**, **`.docx`**; max **5 MB** (`api/workflow.py` — stricter than resume upload). Legacy **`.doc`** is not supported. See **`rolemule-core.mdc`** (`_JOB_FILE_MAGIC`, `_job_text_from_uploaded_file`).
-
-## BYOK Encryption
-```python
-from utils.encryption import encrypt_api_key, decrypt_api_key
-from utils.gemini_api_key_format import validate_gemini_api_key
-from utils.openai_api_key_format import validate_openai_api_key
-from utils.anthropic_api_key_format import validate_anthropic_api_key
-
-encrypted = encrypt_api_key(plaintext_key)    # before DB storage
-plaintext = decrypt_api_key(encrypted_key)    # before use in agents
-```
-
-Stored columns on `users`:
-- `gemini_api_key_encrypted`
-- `openai_api_key_encrypted`
-- `anthropic_api_key_encrypted`
-- Preference: `user_workflow_preferences.preferred_provider` / `preferred_model`
-
-**LLM cache invalidation on key change**: When a user updates or deletes their BYOK key, invalidate all cached LLM responses for that user. Otherwise the new key may receive results generated under the old key.
-
-```python
-from utils.cache import invalidate_user_llm_cache
-
-await invalidate_user_llm_cache(str(user_id))  # call after set and delete
-```
-
-Key management endpoints (provider-aware):
-```
-GET    /api/v1/profile/api-key/status              # preferred_provider, providers.*, models, has_credentials
-POST   /api/v1/profile/api-key                     # body: { provider, api_key }
-DELETE /api/v1/profile/api-key?provider=gemini|…  # delete that provider's key
-POST   /api/v1/profile/api-key/validate            # body: { provider, api_key }
-```
-Ollama has no key endpoints (select provider only).
+## BYOK encryption (`utils/encryption.py`) — mechanics only
+Endpoints/providers/validators/columns: `llm-integration.mdc` (canonical). This file owns storage mechanics:
+- Fernet, ciphertext prefixed `enc:v1:`. `encrypt_api_key` before storage; `decrypt_api_key` before use — decrypt **requires** the prefix (else `ValueError`); empty plaintext rejected; `is_encrypted()` detects the prefix.
+- Key: `ENCRYPTION_KEY` if set, else SHA-256(`JWT_SECRET`) fallback with a warning (`settings-and-env.mdc`). Generic errors logged with `exc_info=True`; plaintext/keys never logged or leaked in error text.
+- Provider map (`encrypted_key_attr_for_provider`, `utils/llm/availability.py`) covers 8 keyed providers (gemini/openai/anthropic/deepseek/glm/meta/kimi/huggingface); Ollama maps to `None` — key endpoints reject it structurally.
+- After key set/delete **and on account deletion**: `await invalidate_user_llm_cache(str(user_id))`.

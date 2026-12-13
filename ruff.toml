@@ -6,3 +6,4 @@ target-version = "py313"
 "config/settings.py" = ["E402"]
 "tests/conftest.py" = ["E402"]
 "workflows/job_application_workflow.py" = ["E402"]
+"scripts/**" = ["E402"]

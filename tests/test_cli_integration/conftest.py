@@ -23,7 +23,7 @@ def _session_loop() -> asyncio.AbstractEventLoop:
     Return the pytest-asyncio session loop when available.
 
     Do not create a new loop after async tests have bound the NullPool engine /
-    asyncpg driver to the session loop - Starlette TestClient does that and
+    aiosqlite driver to the session loop - Starlette TestClient does that and
     causes "Event loop is closed" / "Future attached to a different loop".
     """
     try:
@@ -126,7 +126,6 @@ def cli_user_token() -> Generator[dict, None, None]:
                     auth_method=AuthMethod.LOCAL.value,
                     full_name="CLI Integration User",
                     profile_completed=False,
-                    profile_completion_percentage=0,
                 )
             )
             await session.commit()

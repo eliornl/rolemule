@@ -1,125 +1,20 @@
 ---
-description: Interview prep — standalone agent, background generation, atomic Redis locking
+description: Interview Prep (static Interview tab) — guard order, two-phase background diffs, lock/cache TTLs, WS events
 globs: agents/interview_prep.py,api/interview_prep.py,ui/src/pages/dashboard-interview-prep.ts,ui/src/interview-prep/**/*.ts
 alwaysApply: false
 ---
 
 # Interview Prep Feature
 
-Static on-demand guide on the **Interview** tab (process / questions / preparation). **Not** the timed conversational **Mock Session** tab — see **`mock-interview-feature.mdc`**.
+Standalone agent (`agents/interview_prep.py`), static Interview tab on application detail — **not** Practice Interview (`mock-interview-feature.mdc`). Shared mechanics canonical elsewhere: two-phase background + lock pattern → `agent-patterns.mdc`; BYOK/CFG → `llm-integration.mdc`; WS transport → `websocket-patterns.mdc`; cache → `caching-redis.mdc`. This file keeps only diffs.
 
-## Standalone Agent (NOT in LangGraph workflow)
-`InterviewPrepAgent` in `agents/interview_prep.py` is invoked **on-demand**, independently of the main 5-agent LangGraph workflow. It is called from `api/interview_prep.py` via `BackgroundTasks`.
+## Endpoints & guard order (`api/interview_prep.py`)
+`GET …/{session_id}` (ownership → cache → DB) · `POST …/{session_id}/generate?regenerate=` · `DELETE …/{session_id}`.
+Generate order (preserve): **exists-no-op before rate limit** (already-generated + not regenerate ⇒ return cached result, no charge) → `job_analysis` prerequisite → 5/hr rate limit (only when actually generating) → CFG gate (`load_preferred_model(..., has_credentials=True)` — Ollama model honored) → generating lock → run. Lock held ⇒ **409** (`ErrorCode.RESOURCE_CONFLICT` = `RES_3003` — `RES_3001` is NOT_FOUND; copying old snippets with 3001 breaks).
+⚠️ Asymmetry: `DELETE` does **not** check the generating lock (unlike CV optimizer).
 
-```python
-agent = InterviewPrepAgent()
-result = await agent.generate(
-    job_analysis=workflow_session.job_analysis or {},
-    company_research=workflow_session.company_research or {},
-    profile_matching=workflow_session.profile_matching or {},
-    user_profile=workflow_session.user_data or {},
-    user_api_key=user_api_key,  # BYOK
-)
-```
+## Background diffs
+Two-phase per `agent-patterns.mdc`, with: agent called as `process(..., model=…, llm_provider=…)` (full signature `agents/interview_prep.py`); result sanitized as `sanitize_llm_output(interview_prep)` — **recursive, whole-object**, not top-level fields; top-level except calls `report_exception` and broadcasts error only `if user_id`. Result cache TTL **7d**, generating-lock TTL **10min** (`utils/cache.py`); dedicated cache helpers, never generic get/set.
 
-## Background Generation with Atomic Redis Locking
-Use the Redis lock to prevent duplicate concurrent generations:
-
-```python
-from utils.cache import (
-    is_interview_prep_generating,
-    set_interview_prep_generating,   # Returns False if already locked
-    clear_interview_prep_generating,
-    cache_interview_prep,
-    invalidate_interview_prep,
-)
-
-# Atomically claim the slot (NX SET)
-claimed = await set_interview_prep_generating(session_id)
-if not claimed:
-    raise APIError(ErrorCode.RES_3001, "Interview prep generation already in progress", status_code=409)
-
-# Always pass user_id so WebSocket broadcasts work inside the background task
-background_tasks.add_task(_generate_background, session_id=session_id, user_id=str(user_id), ...)
-```
-
-Always clear the lock in `finally` and broadcast lifecycle events:
-```python
-from api.websocket import (
-    broadcast_interview_prep_started,
-    broadcast_interview_prep_complete,
-    broadcast_interview_prep_error,
-)
-
-async def _generate_background(
-    session_id: str,
-    user_id: Optional[str] = None,
-    user_api_key: Optional[str] = None,
-):
-    try:
-        async with get_session() as db:
-            workflow_session = await _load_session(db, session_id)
-            ws_user_id = user_id or str(workflow_session.user_id)
-
-            await broadcast_interview_prep_started(ws_user_id, session_id)
-
-            # generate and save
-            workflow_session.interview_prep = result
-            flag_modified(workflow_session, "interview_prep")
-            await db.commit()
-            await cache_interview_prep(session_id, result)
-
-            await broadcast_interview_prep_complete(ws_user_id, session_id)
-    except Exception as e:
-        logger.error(f"Interview prep failed: {e}", exc_info=True)
-        await broadcast_interview_prep_error(ws_user_id, session_id, "Interview prep generation failed")
-    finally:
-        await clear_interview_prep_generating(session_id)
-```
-
-## API Endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/v1/interview-prep/{session_id}` | Get prep (checks cache first, then DB) |
-| `GET` | `/api/v1/interview-prep/{session_id}/status` | Poll generation status |
-| `POST` | `/api/v1/interview-prep/{session_id}/generate` | Start background generation |
-| `DELETE` | `/api/v1/interview-prep/{session_id}` | Delete prep (DB + cache) |
-
-Rate limit: 5 generations per hour per user.
-
-## WebSocket Push (replaces polling)
-
-The frontend connects to `WS /api/v1/ws/workflow/{session_id}` **before** calling the generate endpoint, then listens for push events instead of polling. A 5 s polling loop runs as a fallback.
-
-| WS message type | Meaning |
-|---|---|
-| `interview_prep_started` | Background task began — show spinner |
-| `interview_prep_complete` | Generation saved to DB — reload from API |
-| `interview_prep_error` | Generation failed — show error, reset UI |
-
-Frontend pattern (see `ui/src/pages/dashboard-interview-prep.ts` and `ui/src/interview-prep/`):
-```javascript
-connectWs();                    // open WS before firing the task
-await triggerGenerateApi();     // POST /generate
-startPollingFallback();         // 5 s poll as safety net
-// WS complete/error stops polling and calls loadInterviewPrep()
-```
-
-## Prerequisite Check
-Before generating, verify `workflow_session.job_analysis` is not None. The workflow must have completed at least the job analysis phase.
-
-## XSS Sanitization of LLM Output
-Before storing, sanitize all string values:
-
-```python
-from utils.security import sanitize_llm_output
-
-interview_prep = {
-    k: sanitize_llm_output(v) if isinstance(v, str) else v
-    for k, v in interview_prep.items()
-}
-```
-
-## Cache Keys
-Interview prep uses dedicated cache functions (TTL in `utils/cache.py`). Do not use generic `cache_llm_response` for this feature — use `cache_interview_prep` / `get_cached_interview_prep`.
+## WS / polling
+`interview_prep_started/complete/error` (`websocket-patterns.mdc` table). Frontend keeps a 5s polling fallback (`ui/src/interview-prep/poll.ts`) and its own session socket (`ui/src/interview-prep/websocket.ts` — the exception to the navbar-bus norm).

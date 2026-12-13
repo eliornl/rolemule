@@ -1,8 +1,11 @@
 # =============================================================================
-# DOCKERFILE — Multi-stage build for smaller image size
+# RoleMule — self-hosted image
 #
 # Build: docker build -t rolemule .
-# Run:   docker run -p 8000:8000 --env-file .env rolemule
+# Run:   docker run -d -p 127.0.0.1:8000:8000 -v rolemule-data:/app/data rolemule
+#
+# Runtime image contains Python + the app only: no PostgreSQL client,
+# no LibreOffice, no Node, no curl. ODT export uses the pure-Python odfpy path.
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -11,90 +14,65 @@
 FROM node:22-slim AS frontend-builder
 
 WORKDIR /app/ui
-
-# Install deps (esbuild, vite, typescript, vitest)
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --include=dev --no-audit --no-fund
 
-# Copy source assets, TS sources, and build scripts/config
 COPY ui/static/css ./static/css
-COPY ui/src        ./src
-COPY ui/build.mjs  ./
-COPY ui/scripts    ./scripts
+COPY ui/src ./src
+COPY ui/build.mjs ./
+COPY ui/scripts ./scripts
 COPY ui/tsconfig.json ./
 COPY ui/vite.config.ts ./
 COPY ui/vite.entries.json ./
-
-# Build → generates static/dist/ with hashed filenames + merged manifest.json
 RUN npm run build
 
 # -----------------------------------------------------------------------------
-# STAGE 1: Builder
+# STAGE 1: Python dependency builder
 # -----------------------------------------------------------------------------
-FROM python:3.13-slim AS builder
+FROM python:3.13-alpine AS builder
 
 WORKDIR /app
+RUN apk add --no-cache build-base linux-headers
 
-# Install build dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install Python dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir --user -r requirements.txt
+# langgraph-checkpoint-sqlite declares sqlite-vec, which ships no musllinux
+# wheels and is unused by AsyncSqliteSaver at runtime (verified) — install
+# the saver itself with --no-deps so Alpine builds don't need sqlite-vec.
+RUN grep -v -e '^langgraph-checkpoint-sqlite==' -e '^sqlite-vec==' requirements.txt > /tmp/requirements-filtered.txt \
+    && pip install --no-cache-dir --no-compile --user -r /tmp/requirements-filtered.txt \
+    && pip install --no-cache-dir --no-compile --no-deps --user langgraph-checkpoint-sqlite==3.2.0
 
 # -----------------------------------------------------------------------------
 # STAGE 2: Runtime
 # -----------------------------------------------------------------------------
-FROM python:3.13-slim AS runtime
+FROM python:3.13-alpine AS runtime
 
 WORKDIR /app
 
-# Install runtime dependencies only
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 \
-    curl \
-    libreoffice-writer \
-    fonts-liberation \
-    && rm -rf /var/lib/apt/lists/* \
-    && apt-get clean
+# Create the non-root user and the data directory *before* it becomes a volume,
+# so a named volume inherits writable ownership.
+RUN adduser -D -s /bin/sh appuser \
+    && mkdir -p /app/data \
+    && chown -R appuser:appuser /app
 
-# Create non-root user for security
-RUN useradd --create-home --shell /bin/bash appuser
-
-# Copy Python packages from builder
-COPY --from=builder /root/.local /home/appuser/.local
+COPY --from=builder --chown=appuser:appuser /root/.local /home/appuser/.local
 ENV PATH=/home/appuser/.local/bin:$PATH
 
-# Copy application code
 COPY --chown=appuser:appuser . .
-
-# Copy the built frontend assets from the Node stage (overwrites empty dist/)
 COPY --from=frontend-builder --chown=appuser:appuser /app/ui/static/dist ./ui/static/dist
-
-# Alembic runs before uvicorn (see docker-entrypoint.sh) so `docker compose up` needs no separate migrate step.
 RUN chmod +x /app/docker-entrypoint.sh
 
-# Switch to non-root user
 USER appuser
 
-ENTRYPOINT ["/app/docker-entrypoint.sh"]
+ENV ROLEMULE_DATA_DIR=/app/data \
+    ROLEMULE_MODE=local \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 
-# Default port — override with PORT env var or docker run -p
-ENV PORT=8000
-ENV PYTHONUNBUFFERED=1
-ENV PYTHONDONTWRITEBYTECODE=1
-
-# Expose port
 EXPOSE 8000
 
-# Health check (uses unauthenticated /health endpoint)
-# Longer start-period: migration runs before uvicorn binds (fresh DB can take a few seconds).
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)" || exit 1
 
-# Run the application
-# workers=1: scale by running more containers; timeout=300s for long LLM calls
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-keep-alive", "300"]

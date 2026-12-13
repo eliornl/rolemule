@@ -1,7 +1,7 @@
 """
 Pytest configuration and fixtures for the RoleMule tests.
 
-Uses local PostgreSQL and Redis for testing to match production environment.
+Uses local SQLite + in-process LocalKV to match production environment.
 """
 
 import uuid

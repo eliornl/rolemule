@@ -11,9 +11,9 @@ from datetime import datetime, timezone
 from typing import Dict, List, Any, Optional
 
 from config.settings import get_settings
-from workflows.state_schema import WorkflowState, CompanyResearchResult
+from workflows.state_schema import WorkflowContext, WorkflowState, CompanyResearchResult
 from utils.llm_parsing import parse_json_from_llm_response
-from utils.llm_preferences import preferred_model_from_state
+from utils.llm_preferences import resolve_llm_context
 from utils.logging_config import sanitize_log_value
 from utils.employer_disambiguation import (
     build_company_research_cache_disambiguators,
@@ -27,16 +27,34 @@ from utils.cache import (
     cache_company_research,
     acquire_compute_lock,
     release_compute_lock,
+    wait_for_computed_cache,
     _get_company_research_cache_key,
 )
+from utils.decision_client import (
+    decide,
+    decision_min_confidence,
+    decision_model_mode,
+    get_choice,
+    get_noul,
+)
+from utils.llm.constants import DEFAULT_MAX_TOKENS
+from utils.llm.errors import should_retry_without_grounding
 
 logger: logging.Logger = logging.getLogger(__name__)
 
 # LLM settings
 LLM_TEMPERATURE: float = 0.3
-LLM_MAX_TOKENS: int = 16000
+LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS
 
 _CONFIDENCE_RANK: Dict[str, int] = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
+
+# Self-hosted decision-model disambiguation (off by default; see
+# utils/decision_client.py). Employer types match the disambiguation
+# schema below; "unknown" is never accepted from the decision model.
+_EMPLOYER_TYPE_CHOICES: frozenset = frozenset(
+    {"direct", "staffing_agency", "confidential", "unknown"}
+)
+_DECISION_STATE_MAX_CHARS: int = 6000
 
 # =============================================================================
 # PROMPTS
@@ -386,7 +404,7 @@ def _should_enable_grounding(
     llm_provider: Optional[str] = None,
 ) -> bool:
     """Return True when web/Google Search grounding should be used for this research call."""
-    if llm_provider == "ollama":
+    if llm_provider in ("ollama", "deepseek", "meta", "kimi", "huggingface"):
         return False
     settings = get_settings()
     if not getattr(settings, "company_research_grounding_enabled", False):
@@ -424,24 +442,29 @@ class CompanyResearchAgent:
         self.gemini_client: Any = gemini_client
         self._current_user_api_key: Optional[str] = None
         self._current_user_model: Optional[str] = None
+        self._current_llm_provider: Optional[str] = None
         logger.info("Company Research Agent initialized (Gemini-powered)")
 
-    async def process(self, state: WorkflowState) -> WorkflowState:
+    async def process(
+        self, state: WorkflowState, ctx: Optional[WorkflowContext] = None
+    ) -> Dict[str, Any]:
         """
         Research company information based on job posting data.
 
         Args:
             state: Current workflow state with job analysis results
+            ctx: Per-run context carrying the BYOK key (never checkpointed).
+                Falls back to ``state["user_api_key"]`` for direct callers.
 
         Returns:
-            Updated workflow state with company research results
+            Partial update ``{"company_research": {...}}``
         """
         logger.info("Starting company research process")
-        self._current_user_api_key = state.get("user_api_key")
-        self._current_llm_provider = state.get("llm_provider")
-        self._current_user_model = preferred_model_from_state(
-            state, self._current_user_api_key
-        )
+        (
+            self._current_user_api_key,
+            self._current_llm_provider,
+            self._current_user_model,
+        ) = resolve_llm_context(state, ctx)
 
         try:
             job_analysis: Optional[Dict[str, Any]] = state.get("job_analysis")
@@ -465,14 +488,13 @@ class CompanyResearchAgent:
                     logger.info(
                         "Using unnamed-posting company research (missing name, staffing, or confidential)"
                     )
-                    research_result = await self._research_company_with_llm(
+                    research_result, _cacheable = await self._research_company_with_llm(
                         "Employer not stated in posting",
                         job_analysis=job_analysis,
                         job_input_data=job_input_data,
                         unnamed=True,
                     )
-                    state["company_research"] = research_result.to_dict()
-                    return state
+                    return {"company_research": research_result.to_dict()}
             else:
                 company_name = str(raw_company).strip()
             disambiguators = build_company_research_cache_disambiguators(
@@ -491,8 +513,7 @@ class CompanyResearchAgent:
                 )
             if cached_result:
                 logger.info("Using cached research for %s", sanitize_log_value(company_name))
-                state["company_research"] = cached_result
-                return state
+                return {"company_research": cached_result}
 
             cache_key = _get_company_research_cache_key(
                 company_name,
@@ -502,30 +523,30 @@ class CompanyResearchAgent:
             lock_claimed = await acquire_compute_lock(cache_key)
 
             if not lock_claimed:
-                import asyncio as _asyncio
-
                 logger.info(
                     "Compute lock busy for %s, waiting for cache population",
                     sanitize_log_value(company_name),
                 )
-                for _ in range(6):
-                    await _asyncio.sleep(0.5)
-                    if not skip_cache:
-                        cached_result = await get_cached_company_research(
-                            company_name,
-                            disambiguators=disambiguators,
-                            provider=self._current_llm_provider,
-                        )
-                        if cached_result:
-                            state["company_research"] = cached_result
-                            return state
+
+                async def _poll_cache() -> Optional[Dict[str, Any]]:
+                    if skip_cache:
+                        return None
+                    return await get_cached_company_research(
+                        company_name,
+                        disambiguators=disambiguators,
+                        provider=self._current_llm_provider,
+                    )
+
+                cached_result = await wait_for_computed_cache(cache_key, _poll_cache)
+                if cached_result:
+                    return {"company_research": cached_result}
                 logger.warning(
                     "Compute lock wait timed out for %s, computing independently",
                     sanitize_log_value(company_name),
                 )
 
             try:
-                research_result = await self._research_company_with_llm(
+                research_result, cacheable = await self._research_company_with_llm(
                     company_name,
                     job_analysis=job_analysis,
                     job_input_data=job_input_data,
@@ -533,19 +554,20 @@ class CompanyResearchAgent:
                     posting_agency_mode=posting_agency_mode,
                 )
                 result_dict = research_result.to_dict()
-                if not skip_cache:
+                # Never cache degraded fallbacks: a transient filter/outage
+                # would otherwise poison this company's cache for the TTL.
+                if not skip_cache and cacheable:
                     await cache_company_research(
                         company_name,
                         result_dict,
                         disambiguators=disambiguators,
                         provider=self._current_llm_provider,
                     )
-                state["company_research"] = result_dict
             finally:
                 if lock_claimed:
                     await release_compute_lock(cache_key)
 
-            return state
+            return {"company_research": result_dict}
 
         except asyncio.TimeoutError:
             logger.error("Company research timed out", exc_info=True)
@@ -557,6 +579,92 @@ class CompanyResearchAgent:
                 exc_info=True,
             )
             raise
+
+    async def _decision_disambiguation(
+        self,
+        company_name: str,
+        job_context: str,
+        url_signals: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Classify employer type with the self-hosted decision model.
+
+        Advisory only: returns a disambiguation-shaped dict (name unchanged —
+        a decision model cannot resolve a *different* employer name) or
+        ``None`` on any problem, in which case the LLM step runs as before.
+        The raw choice confidence rides along as ``_decision_confidence``
+        for the caller to threshold/strip; it never reaches a result.
+        """
+        try:
+            state = (
+                f"Employer name considered: {company_name}\n\n"
+                f"JOB CONTEXT\n{job_context[:5000]}\n\n"
+                f"POSTING URL SIGNALS\n{url_signals}"
+            )[:_DECISION_STATE_MAX_CHARS]
+            answers = await decide(
+                state,
+                {
+                    "employer_type": {
+                        "type": "choice",
+                        "instructions": (
+                            "What type of employer is posting this job, based "
+                            "on the posting text and URL signals?"
+                        ),
+                        "criteria": {
+                            "direct": "The named company is the actual employer hiring for this role",
+                            "staffing_agency": "A recruiter or staffing agency posted this role on behalf of another employer",
+                            "confidential": "The employer is intentionally hidden or unnamed in the posting",
+                            "unknown": "The posting does not provide enough information to tell",
+                        },
+                    },
+                    "staffing_posted": {
+                        "type": "noul",
+                        "instructions": (
+                            "Is this job posted by a staffing agency or "
+                            "recruiter on behalf of a different employer?"
+                        ),
+                        "criteria": {
+                            "true": "Posted by an agency or recruiter for another employer",
+                            "false": "Posted directly by the hiring employer, or the employer is hidden/confidential",
+                        },
+                    },
+                },
+            )
+            if not answers:
+                return None
+            picked = get_choice(answers, "employer_type")
+            staffing_probability = get_noul(answers, "staffing_posted")
+            if picked is None or staffing_probability is None:
+                return None
+            employer_type, confidence = picked
+            if employer_type not in _EMPLOYER_TYPE_CHOICES or employer_type == "unknown":
+                return None
+            # Cross-check the two correlated answers; contradictions fall
+            # back to the LLM step instead of being guessed at.
+            if (employer_type == "staffing_agency") != (staffing_probability >= 0.5):
+                logger.debug(
+                    "Decision disambiguation cross-check failed for %s type=%s staffing_p=%.2f",
+                    sanitize_log_value(company_name),
+                    sanitize_log_value(employer_type),
+                    staffing_probability,
+                )
+                return None
+            bucket = "HIGH" if confidence >= 0.85 else "MEDIUM" if confidence >= 0.5 else "LOW"
+            return {
+                "resolved_company_name": company_name,
+                "confidence": bucket,
+                "employer_type": employer_type,
+                "disambiguation_signals": ["decision_model"],
+                "rejected_matches": [],
+                "notes": "Self-hosted decision model classification; employer name unchanged.",
+                "_decision_confidence": confidence,
+            }
+        except Exception:
+            logger.warning(
+                "Decision disambiguation failed for %s",
+                sanitize_log_value(company_name),
+                exc_info=True,
+            )
+            return None
 
     async def _run_disambiguation_step(
         self,
@@ -572,6 +680,27 @@ class CompanyResearchAgent:
         """
         job_context = _format_job_context_for_research(job_analysis, job_input_data)
         url_signals = format_url_signals_block(job_input_data)
+
+        # Self-hosted decision model (off by default). Shadow mode only
+        # logs agreement with the LLM result below and changes nothing;
+        # active mode accepts the classification only above the configured
+        # confidence floor, otherwise the LLM step runs unchanged.
+        mode = decision_model_mode()
+        decision = (
+            await self._decision_disambiguation(company_name, job_context, url_signals)
+            if mode in ("shadow", "active")
+            else None
+        )
+        if mode == "active" and decision is not None:
+            if decision.pop("_decision_confidence", 0.0) >= decision_min_confidence():
+                logger.info(
+                    "Decision model disambiguation accepted for %s type=%s",
+                    sanitize_log_value(company_name),
+                    sanitize_log_value(decision.get("employer_type")),
+                )
+                return decision
+            decision = None
+
         prompt = EMPLOYER_DISAMBIGUATION_PROMPT.format(
             company_name=company_name,
             job_context=job_context,
@@ -585,11 +714,21 @@ class CompanyResearchAgent:
                 max_tokens=2048,
                 user_api_key=self._current_user_api_key,
                 model=self._current_user_model,
-                provider=getattr(self, "_current_llm_provider", None),
+                provider=self._current_llm_provider,
             )
             if response.get("filtered"):
                 return None
             parsed = parse_json_from_llm_response(response.get("response", ""))
+            if mode == "shadow" and decision is not None and isinstance(parsed, dict):
+                llm_type = str(parsed.get("employer_type") or "").strip().lower()
+                logger.info(
+                    "Decision shadow company=%s decision=%s llm=%s agree=%s conf=%.2f",
+                    sanitize_log_value(company_name),
+                    sanitize_log_value(decision.get("employer_type")),
+                    sanitize_log_value(llm_type or "none"),
+                    decision.get("employer_type") == llm_type,
+                    float(decision.get("_decision_confidence", 0.0)),
+                )
             return parsed if isinstance(parsed, dict) else None
         except Exception as e:
             logger.warning(
@@ -676,7 +815,7 @@ class CompanyResearchAgent:
         job_input_data: Optional[Dict[str, Any]] = None,
         unnamed: bool = False,
         posting_agency_mode: bool = False,
-    ) -> CompanyResearchResult:
+    ) -> tuple[CompanyResearchResult, bool]:
         """
         Research company using Gemini LLM with optional disambiguation and grounding.
 
@@ -687,7 +826,8 @@ class CompanyResearchAgent:
             unnamed: True for posting-only research path
 
         Returns:
-            CompanyResearchResult
+            ``(result, cacheable)`` — ``cacheable`` is False for degraded
+            fallback results, which must never be written to the cache.
         """
         if job_analysis is None:
             job_analysis = {}
@@ -717,7 +857,7 @@ class CompanyResearchAgent:
             company_name=company_name,
             job_analysis=job_analysis,
             disambiguation_confidence=disambiguation_confidence,
-            llm_provider=getattr(self, "_current_llm_provider", None),
+            llm_provider=self._current_llm_provider,
         )
 
         try:
@@ -740,14 +880,14 @@ class CompanyResearchAgent:
                 logger.warning("Response was filtered by safety settings")
                 return self._create_fallback_result(
                     company_name, start_time, unnamed=unnamed
-                )
+                ), False
 
             research_data = parse_json_from_llm_response(response.get("response", ""))
             if not research_data:
                 logger.warning("Failed to parse LLM response, using fallback")
                 return self._create_fallback_result(
                     company_name, start_time, unnamed=unnamed
-                )
+                ), False
 
             result = self._map_to_result(research_data)
 
@@ -788,7 +928,7 @@ class CompanyResearchAgent:
                 result.processing_time,
                 result.research_quality,
             )
-            return result
+            return result, True
 
         except Exception as e:
             logger.error(
@@ -797,7 +937,9 @@ class CompanyResearchAgent:
                 sanitize_log_value(str(e)),
                 exc_info=True,
             )
-            return self._create_fallback_result(company_name, start_time, unnamed=unnamed)
+            return self._create_fallback_result(
+                company_name, start_time, unnamed=unnamed
+            ), False
 
     async def _generate_research(
         self,
@@ -824,10 +966,12 @@ class CompanyResearchAgent:
                 user_api_key=self._current_user_api_key,
                 model=self._current_user_model,
                 use_google_search_grounding=use_google_search_grounding,
-                provider=getattr(self, "_current_llm_provider", None),
+                provider=self._current_llm_provider,
             )
         except Exception as grounding_exc:
-            if not use_google_search_grounding:
+            if not use_google_search_grounding or not should_retry_without_grounding(
+                grounding_exc
+            ):
                 raise
             logger.warning(
                 "Grounded company research failed, retrying without grounding: %s",
@@ -842,14 +986,17 @@ class CompanyResearchAgent:
                 user_api_key=self._current_user_api_key,
                 model=self._current_user_model,
                 use_google_search_grounding=False,
-                provider=getattr(self, "_current_llm_provider", None),
+                provider=self._current_llm_provider,
             )
 
     def _map_to_result(self, data: Dict[str, Any]) -> CompanyResearchResult:
         """Map LLM response data to CompanyResearchResult schema."""
         result = CompanyResearchResult()
 
-        overview = data.get("company_overview", {})
+        def _as_dict(value: Any) -> Dict[str, Any]:
+            return value if isinstance(value, dict) else {}
+
+        overview = _as_dict(data.get("company_overview"))
         result.company_size = overview.get("company_size")
         result.industry = overview.get("industry")
         result.headquarters = overview.get("headquarters")
@@ -858,7 +1005,7 @@ class CompanyResearchAgent:
         result.mission_vision = overview.get("mission_vision")
         result.key_products = overview.get("key_products_services", [])
 
-        culture = data.get("culture_and_values", {})
+        culture = _as_dict(data.get("culture_and_values"))
         result.core_values = culture.get("core_values", [])
         result.work_environment = culture.get("work_environment")
         result.employee_benefits = culture.get("employee_benefits", [])
@@ -866,7 +1013,7 @@ class CompanyResearchAgent:
         result.remote_work_policy = culture.get("remote_work_policy")
         result.employee_satisfaction = culture.get("employee_satisfaction")
 
-        interview = data.get("interview_intelligence", {})
+        interview = _as_dict(data.get("interview_intelligence"))
         result.typical_interview_process = interview.get("typical_process", [])
         result.hiring_timeline = interview.get("timeline")
         result.interview_format = interview.get("interview_format")
@@ -874,7 +1021,7 @@ class CompanyResearchAgent:
 
         result.leadership_info = data.get("leadership_info", [])
 
-        competitive = data.get("competitive_landscape", {})
+        competitive = _as_dict(data.get("competitive_landscape"))
         result.competitors = competitive.get("competitors", [])
         result.market_position = competitive.get("market_position")
         result.competitive_advantages = competitive.get("competitive_advantages", [])
@@ -882,8 +1029,8 @@ class CompanyResearchAgent:
         result.growth_opportunities = competitive.get("growth_opportunities", [])
         result.recent_developments = competitive.get("recent_developments")
 
-        result.application_insights = data.get("application_insights", {})
-        result.confidence_assessment = data.get("confidence_assessment", {})
+        result.application_insights = _as_dict(data.get("application_insights"))
+        result.confidence_assessment = _as_dict(data.get("confidence_assessment"))
         result.research_date = datetime.now(timezone.utc).strftime("%b %Y")
 
         return result

@@ -23,7 +23,7 @@ structured_logger = get_structured_logger(__name__)
 # =============================================================================
 
 LLM_TEMPERATURE: float = 0.2  # Low for consistent, reproducible scoring
-LLM_MAX_TOKENS: int = 16000
+LLM_MAX_TOKENS = 4096  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 
 SYSTEM_CONTEXT: str = """You are a senior hiring manager with 20+ years of experience across technology, finance, and consulting. You evaluate candidates rigorously and fairly.
 
@@ -205,13 +205,20 @@ class HiringManagerAgent:
 
     def _format_requirements(self, job_analysis: Dict[str, Any]) -> str:
         """Extract a human-readable requirements summary from job_analysis."""
-        required = job_analysis.get("required_qualifications") or []
-        preferred = job_analysis.get("preferred_qualifications") or []
-        required_skills = job_analysis.get("required_skills") or []
+        def _as_list(value: Any) -> List[Any]:
+            if isinstance(value, list):
+                return value
+            return [value] if value else []
+
+        required = _as_list(job_analysis.get("required_qualifications"))
+        preferred = _as_list(job_analysis.get("preferred_qualifications"))
+        required_skills = _as_list(job_analysis.get("required_skills"))
 
         lines: List[str] = []
         if required_skills:
-            lines.append("Required Skills: " + ", ".join(required_skills[:10]))
+            lines.append(
+                "Required Skills: " + ", ".join(str(s) for s in required_skills[:10] if s)
+            )
         for q in required[:5]:
             lines.append(f"REQUIRED: {q}")
         for q in preferred[:5]:
@@ -229,8 +236,15 @@ class HiringManagerAgent:
 
     def _build_evaluation(self, parsed: Dict[str, Any]) -> HiringManagerEvaluation:
         """Validate and build a HiringManagerEvaluation from parsed JSON."""
+        raw_score = parsed.get("score", 5.0)
         try:
-            score = float(parsed.get("score", 5.0))
+            # bool is an int subclass (True -> 1.0); NaN survives clamping
+            # and breaks every comparison in the orchestrator. Both -> neutral.
+            if isinstance(raw_score, bool):
+                raise ValueError("boolean score")
+            score = float(raw_score)
+            if score != score:  # NaN
+                raise ValueError("NaN score")
             score = max(0.0, min(10.0, score))
             score = round(score, 1)
         except (TypeError, ValueError):
@@ -243,6 +257,9 @@ class HiringManagerAgent:
         requirement_scores = parsed.get("requirement_scores") or []
         if not isinstance(requirement_scores, list):
             requirement_scores = []
+        requirement_scores = [
+            item for item in requirement_scores[:10] if isinstance(item, dict)
+        ]
 
         return HiringManagerEvaluation(
             score=score,

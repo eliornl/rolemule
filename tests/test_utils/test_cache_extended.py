@@ -19,7 +19,6 @@ from utils.cache import (
     get_login_attempts,
     get_rate_limit_remaining,
     increment_rate_limit,
-    invalidate_all_user_profile_caches_sync,
     invalidate_cv_optimization,
     invalidate_interview_prep,
     invalidate_user_llm_cache,
@@ -130,7 +129,11 @@ async def test_cv_optimization_cache_invalidate(mock_redis) -> None:
 @pytest.mark.asyncio
 async def test_invalidate_user_llm_cache_scans_and_deletes() -> None:
     mock_redis = AsyncMock()
-    mock_redis.scan = AsyncMock(side_effect=[(0, ["v1:llm_response:u1:abc"])])
+
+    async def _scan_iter(match=None, count=100):
+        yield "v1:llm_response:u1:abc"
+
+    mock_redis.scan_iter = _scan_iter
     mock_redis.delete = AsyncMock(return_value=1)
     with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
         deleted = await invalidate_user_llm_cache("u1")
@@ -141,24 +144,6 @@ async def test_invalidate_user_llm_cache_scans_and_deletes() -> None:
 async def test_invalidate_user_llm_cache_no_redis() -> None:
     with patch("utils.cache.get_redis_client", AsyncMock(return_value=None)):
         assert await invalidate_user_llm_cache("u1") == 0
-
-
-def test_invalidate_all_user_profile_caches_sync_import_error() -> None:
-    with patch.dict("sys.modules", {"redis": None}):
-        assert invalidate_all_user_profile_caches_sync() == 0
-
-
-def test_invalidate_all_user_profile_caches_sync_deletes_keys() -> None:
-    mock_client = MagicMock()
-    mock_client.scan_iter.return_value = iter(["v1:user_profile:1", "v1:user_profile:2"])
-    mock_client.delete.return_value = 2
-    mock_ctx = MagicMock()
-    mock_ctx.__enter__ = MagicMock(return_value=mock_client)
-    mock_ctx.__exit__ = MagicMock(return_value=False)
-
-    with patch("redis.Redis.from_url", return_value=mock_ctx):
-        deleted = invalidate_all_user_profile_caches_sync()
-        assert deleted == 2
 
 
 @pytest.mark.asyncio

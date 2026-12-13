@@ -1,0 +1,45 @@
+name: Setup Python (CI)
+description: >-
+  setup-python with pip cache, install requirements (+dev), generate
+  JWT_SECRET/ENCRYPTION_KEY, optionally initialise the SQLite schema.
+  Single source for setup repeated by ci.yml jobs and release.yml.
+
+inputs:
+  python-version:
+    required: true
+    description: Python version to install.
+  dev:
+    required: false
+    default: "true"
+    description: Install requirements-dev.txt (pytest, coverage, …).
+  init-db:
+    required: false
+    default: "true"
+    description: Run scripts/init_db.py after installing.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: pip
+        cache-dependency-path: |
+          requirements.txt
+          requirements-dev.txt
+    - name: Install Python dependencies
+      shell: bash
+      run: |
+        pip install -r requirements.txt
+        if [[ "${{ inputs.dev }}" == "true" ]]; then
+          pip install -r requirements-dev.txt
+        fi
+    - name: Generate CI secrets
+      shell: bash
+      run: |
+        echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
+        echo "ENCRYPTION_KEY=$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> "$GITHUB_ENV"
+    - name: Initialise database schema
+      if: inputs.init-db == 'true'
+      shell: bash
+      run: python scripts/init_db.py

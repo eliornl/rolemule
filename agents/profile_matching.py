@@ -7,11 +7,22 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
-from workflows.state_schema import WorkflowState
+from workflows.state_schema import WorkflowContext, WorkflowState
 from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.llm_parsing import parse_json_from_llm_response
-from utils.llm_preferences import preferred_model_from_state
+from utils.llm_preferences import resolve_llm_context
 from utils.logging_config import sanitize_log_value
+from utils.decision_client import (
+    decide,
+    decision_min_confidence,
+    decision_model_mode,
+    get_choice,
+    get_noul,
+)
+from utils.llm.constants import DEFAULT_MAX_TOKENS
+from utils.location_match import compute_location_fit
+from utils.salary_match import salary_fit as compute_salary_fit
+from utils.text_processing import item_text
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # LLM Configuration
 LLM_TEMPERATURE: float = 0.2  # Low temperature for consistent, analytical responses
-LLM_MAX_TOKENS: int = 16000  # Unified agent output cap
+LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS  # Unified agent output cap
 
 # =============================================================================
 # PROMPTS
@@ -355,8 +366,13 @@ class ProfileMatchingAgent:
         self.gemini_client = None
         self._current_user_api_key: Optional[str] = None
         self._current_user_model: Optional[str] = None
+        self._current_llm_provider: Optional[str] = None
+        self._location_fit: Optional[Dict[str, Any]] = None
+        self._deterministic_facts: Optional[Dict[str, Any]] = None
 
-    async def process(self, state: WorkflowState) -> WorkflowState:
+    async def process(
+        self, state: WorkflowState, ctx: Optional[WorkflowContext] = None
+    ) -> Dict[str, Any]:
         """
         Process user profile matching against job requirements using AI analysis.
 
@@ -365,9 +381,11 @@ class ProfileMatchingAgent:
 
         Args:
             state: Current workflow state containing user profile and job analysis data
+            ctx: Per-run context carrying the BYOK key (never checkpointed).
+                Falls back to ``state["user_api_key"]`` for direct callers.
 
         Returns:
-            Updated workflow state with comprehensive profile matching results
+            Partial update ``{"profile_matching": {...}}``
 
         Raises:
             ValueError: If user profile or job analysis is missing from state
@@ -377,11 +395,11 @@ class ProfileMatchingAgent:
         start_time: datetime = datetime.now(timezone.utc)
 
         # Store user API key / preferred model for LLM calls (BYOK mode)
-        self._current_user_api_key = state.get("user_api_key")
-        self._current_llm_provider = state.get("llm_provider")
-        self._current_user_model = preferred_model_from_state(
-            state, self._current_user_api_key
-        )
+        (
+            self._current_user_api_key,
+            self._current_llm_provider,
+            self._current_user_model,
+        ) = resolve_llm_context(state, ctx)
 
         try:
             # Validate required data
@@ -401,50 +419,335 @@ class ProfileMatchingAgent:
             user_profile, job_analysis
         )
 
-            # Add metadata
+            # Add metadata. Degraded fallbacks keep their own analysis_method
+            # (FILTERED_FALLBACK / PARSE_ERROR_FALLBACK) instead of being
+            # rewritten to AI_POWERED.
             matching_result["processing_time"] = (
                 datetime.now(timezone.utc) - start_time
             ).total_seconds()
-            matching_result["analysis_method"] = "AI_POWERED"
-            matching_result["model_used"] = "gemini"
+            if not (matching_result.get("filtered") or matching_result.get("parse_error")):
+                matching_result["analysis_method"] = "AI_POWERED"
+            matching_result["model_used"] = self._current_llm_provider or "gemini"
 
-            # Extract scores for backward compatibility
-            final_scores = matching_result.get("final_scores", {})
-            matching_result["qualification_score"] = final_scores.get(
-                "qualification_score", 0.0
+            # Extract scores for backward compatibility. LLM JSON may carry
+            # strings/None/non-dict here; coerce so gate comparisons are safe.
+            def _safe_score(value: Any) -> float:
+                try:
+                    return float(value)
+                except (TypeError, ValueError):
+                    return 0.0
+
+            final_scores = matching_result.get("final_scores")
+            if not isinstance(final_scores, dict):
+                final_scores = {}
+            matching_result["qualification_score"] = _safe_score(
+                final_scores.get("qualification_score")
             )
-            matching_result["preference_score"] = final_scores.get(
-                "preference_score", 0.0
+            matching_result["preference_score"] = _safe_score(
+                final_scores.get("preference_score")
             )
-            matching_result["deal_breaker_score"] = final_scores.get(
-                "deal_breaker_score", 0.0
+            matching_result["deal_breaker_score"] = _safe_score(
+                final_scores.get("deal_breaker_score")
             )
-            matching_result["overall_score"] = final_scores.get(
-                "overall_match_score", 0.0
+            matching_result["overall_score"] = _safe_score(
+                final_scores.get("overall_match_score")
             )
 
-            # Store results in workflow state
-            state["profile_matching"] = matching_result
+            # Enforce the deterministic location fit over the LLM's location
+            # sub-score (exact/metro/remote facts are not LLM decisions).
+            # Degraded fallbacks keep their honest UNKNOWN/0.0 shape untouched.
+            det_fit = getattr(self, "_location_fit", None)
+            if det_fit and not (
+                matching_result.get("filtered") or matching_result.get("parse_error")
+            ):
+                matching_result["location_fit_deterministic"] = det_fit
+                if det_fit.get("score") is not None:
+                    preference = matching_result.get("preference_analysis")
+                    if not isinstance(preference, dict):
+                        preference = {}
+                    location_fit = preference.get("location_fit")
+                    if not isinstance(location_fit, dict):
+                        location_fit = {}
+                    location_fit["score"] = det_fit["score"]
+                    preference["location_fit"] = location_fit
+                    matching_result["preference_analysis"] = preference
+                if det_fit.get("viable") is not None:
+                    deal_breakers = matching_result.get("deal_breaker_analysis")
+                    if not isinstance(deal_breakers, dict):
+                        deal_breakers = {}
+                    deal_breakers["location_viable"] = det_fit["viable"]
+                    matching_result["deal_breaker_analysis"] = deal_breakers
+
+            # Enforce deterministic salary/arrangement/deal-breaker facts.
+            det_facts = getattr(self, "_deterministic_facts", None)
+            if det_facts and not (
+                matching_result.get("filtered") or matching_result.get("parse_error")
+            ):
+                matching_result["deterministic_facts"] = {
+                    key: value
+                    for key, value in det_facts.items()
+                    if value is not None
+                }
+                if det_facts.get("salary_fit"):
+                    preference = matching_result.get("preference_analysis")
+                    if not isinstance(preference, dict):
+                        preference = {}
+                    salary_section = preference.get("salary_fit")
+                    if not isinstance(salary_section, dict):
+                        salary_section = {}
+                    salary_section["assessment"] = det_facts["salary_fit"]["assessment"]
+                    salary_section["score"] = det_facts["salary_fit"]["score"]
+                    preference["salary_fit"] = salary_section
+                    matching_result["preference_analysis"] = preference
+                if det_facts.get("arrangement_compatible") is not None:
+                    preference = matching_result.get("preference_analysis")
+                    if not isinstance(preference, dict):
+                        preference = {}
+                    arrangement_section = preference.get("work_arrangement_fit")
+                    if not isinstance(arrangement_section, dict):
+                        arrangement_section = {}
+                    arrangement_section["compatible"] = det_facts[
+                        "arrangement_compatible"
+                    ]
+                    preference["work_arrangement_fit"] = arrangement_section
+                    matching_result["preference_analysis"] = preference
+                deal_breakers = matching_result.get("deal_breaker_analysis")
+                if not isinstance(deal_breakers, dict):
+                    deal_breakers = {}
+                for fact_key, result_key in (
+                    ("visa_viable", "visa_viable"),
+                    ("student_compatible", "student_status_compatible"),
+                    ("clearance_viable", "security_clearance_viable"),
+                ):
+                    if det_facts.get(fact_key) is not None:
+                        deal_breakers[result_key] = det_facts[fact_key]
+                matching_result["deal_breaker_analysis"] = deal_breakers
 
             # Log summary
-            exec_summary = matching_result.get("executive_summary", {})
+            exec_summary = matching_result.get("executive_summary")
+            if not isinstance(exec_summary, dict):
+                exec_summary = {}
             logger.info(
                 "AI profile matching completed for session %s - Recommendation: %s, Overall Score: %.2f",
                 sanitize_log_value(str(state.get("session_id", ""))),
                 sanitize_log_value(str(exec_summary.get("recommendation", "N/A"))),
-                float(matching_result.get("overall_score", 0) or 0),
+                matching_result["overall_score"],
             )
 
         except asyncio.TimeoutError:
             logger.error("AI profile matching timed out", exc_info=True)
-            state["profile_matching"] = self._create_error_result("Analysis timed out")
             raise
         except Exception as e:
             logger.error("AI profile matching failed: %s", sanitize_log_value(str(e)), exc_info=True)
-            state["profile_matching"] = self._create_error_result(str(e))
             raise
 
-        return state
+        return {"profile_matching": matching_result}
+
+    @staticmethod
+    def _tri_bool(value: Any) -> Optional[bool]:
+        """Coerce bool-ish upstream values to True/False/None (unknown)."""
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in ("true", "yes", "required", "available", "y", "1"):
+                return True
+            if lowered in ("false", "no", "not required", "none", "n/a", "0"):
+                return False
+        return None
+
+    @staticmethod
+    def _arrangement_tokens(value: Any) -> set:
+        """Normalize work-arrangement value(s) to {remote, hybrid, onsite}."""
+        if isinstance(value, list):
+            text = " ".join(str(v) for v in value)
+        elif isinstance(value, str):
+            text = value
+        else:
+            return set()
+        lowered = text.lower()
+        tokens = set()
+        if "remote" in lowered:
+            tokens.add("remote")
+        if "hybrid" in lowered:
+            tokens.add("hybrid")
+        if not tokens and lowered.strip():
+            tokens.add("onsite")
+        return tokens
+
+    def _compute_deterministic_facts(
+        self, user_profile: Dict[str, Any], job_analysis: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Compute facts the LLM must not re-decide (salary, arrangement, visas).
+
+        Each key is None when the inputs don't decide it — callers then leave
+        the field to the LLM rather than overriding with a guess.
+        """
+        facts: Dict[str, Any] = {
+            "salary_fit": compute_salary_fit(
+                user_profile.get("desired_salary_range"),
+                job_analysis.get("salary_range"),
+            ),
+            "arrangement_compatible": None,
+            "visa_viable": None,
+            "student_compatible": None,
+            "clearance_viable": None,
+            "years_fact": None,
+            "skills_fact": None,
+        }
+        # Work arrangement: candidate preferences vs job offer.
+        prefs = self._arrangement_tokens(user_profile.get("work_arrangements"))
+        offers = self._arrangement_tokens(job_analysis.get("work_arrangement"))
+        if prefs and offers:
+            facts["arrangement_compatible"] = bool(prefs & offers)
+        # Visa: candidate needs sponsorship vs job offers it.
+        work_auth = str(user_profile.get("work_authorization") or "").strip().lower()
+        if work_auth in (
+            "has_work_authorization",
+            "us_lawful_permanent_resident",
+            "us_citizen",
+        ):
+            needs_sponsorship = False
+        elif work_auth == "no_work_authorization" or user_profile.get(
+            "requires_visa_sponsorship"
+        ):
+            needs_sponsorship = True
+        else:
+            needs_sponsorship = False
+        job_visa = self._tri_bool(job_analysis.get("visa_sponsorship"))
+        if not needs_sponsorship:
+            facts["visa_viable"] = True
+        elif job_visa is not None:
+            facts["visa_viable"] = job_visa
+        # Student role: only decisive when the job is NOT a student position
+        # (compatible either way) or the candidate is a student.
+        job_student = self._tri_bool(job_analysis.get("is_student_position"))
+        cand_student = self._tri_bool(user_profile.get("is_student"))
+        if job_student is False or (job_student and cand_student):
+            facts["student_compatible"] = True
+        # Security clearance: required + candidate lacks it = not viable.
+        job_clearance = self._tri_bool(job_analysis.get("security_clearance"))
+        cand_clearance = self._tri_bool(user_profile.get("has_security_clearance"))
+        if job_clearance is False:
+            facts["clearance_viable"] = True
+        elif job_clearance and cand_clearance is not None:
+            facts["clearance_viable"] = cand_clearance
+        # Years fact (prompt context only; domain tenure stays LLM-judged).
+        cand_years = user_profile.get("years_experience")
+        job_years = job_analysis.get("years_experience_required")
+        if isinstance(cand_years, (int, float)) and job_years is not None:
+            facts["years_fact"] = (
+                f"Candidate years_experience={cand_years} (TOTAL career years, "
+                f"not domain tenure); job requires: {job_years}."
+            )
+        # Skills overlap by exact name (prompt context; LLM judges proficiency).
+        cand_skills = {
+            item_text(s).lower()
+            for s in (user_profile.get("skills") or [])
+            if isinstance(user_profile.get("skills"), list)
+        }
+        required = job_analysis.get("required_skills")
+        if cand_skills and isinstance(required, list) and required:
+            required_names = [item_text(s) for s in required if item_text(s)]
+            matched = [name for name in required_names if name.lower() in cand_skills]
+            facts["skills_fact"] = (
+                f"Required skills matched by name: {len(matched)}/{len(required_names)}"
+                + (f" ({', '.join(matched[:10])})" if matched else "")
+                + "."
+            )
+        return facts
+
+    async def _compute_location_fit(
+        self, user_profile: Dict[str, Any], job_analysis: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Deterministic location fit, optionally refined by the decision model.
+
+        Only ambiguous levels (same_state / same_country) consult the
+        decision model, and only in shadow/active mode; exact facts
+        (NY vs NYC, metro pairs, remote) are never model-decided. Any
+        decision-model failure returns the deterministic fit unchanged.
+        """
+        fit = compute_location_fit(user_profile, job_analysis)
+        if fit["level"] not in ("same_state", "same_country"):
+            return fit
+        mode = decision_model_mode()
+        if mode == "off":
+            return fit
+        state = (
+            f"Candidate location: {user_profile.get('city', '')}, "
+            f"{user_profile.get('state', '')}, {user_profile.get('country', '')}\n"
+            f"Job location: {job_analysis.get('job_city', '')}, "
+            f"{job_analysis.get('job_state', '')}, {job_analysis.get('job_country', '')}\n"
+            f"Additional job locations: {job_analysis.get('additional_locations') or []}\n"
+            f"Work arrangement: {job_analysis.get('work_arrangement', '')}\n"
+            f"Candidate willing to relocate: {bool(user_profile.get('willing_to_relocate'))}"
+        )
+        try:
+            answers = await decide(
+                state,
+                {
+                    "commute_feasible": {
+                        "type": "choice",
+                        "instructions": (
+                            "Can the candidate work at this job location from "
+                            "their current home location without relocating?"
+                        ),
+                        "criteria": {
+                            "feasible": "Reasonable commute, same metro area, or fully remote - no move needed",
+                            "relocation_needed": "The candidate would have to move home to take this job",
+                        },
+                    },
+                    "commute_ok": {
+                        "type": "noul",
+                        "instructions": "The candidate can take this job without relocating.",
+                        "criteria": {
+                            "true": "No relocation needed (commute, metro, or remote)",
+                            "false": "Relocation to the job location is required",
+                        },
+                    },
+                },
+            )
+        except Exception:
+            logger.warning("Decision location refinement failed", exc_info=True)
+            return fit
+        if not answers:
+            return fit
+        picked = get_choice(answers, "commute_feasible")
+        commute_probability = get_noul(answers, "commute_ok")
+        if picked is None or commute_probability is None:
+            return fit
+        choice, confidence = picked
+        if choice not in ("feasible", "relocation_needed"):
+            return fit
+        feasible = choice == "feasible"
+        if mode == "shadow":
+            logger.info(
+                "Decision shadow location level=%s decision_feasible=%s agree=%s conf=%.2f",
+                fit["level"],
+                feasible,
+                feasible == bool(fit["viable"]),
+                confidence,
+            )
+            return fit
+        # Active: require the confidence floor and a consistent cross-check.
+        if confidence < decision_min_confidence() or feasible != (commute_probability >= 0.5):
+            return fit
+        willing = bool(user_profile.get("willing_to_relocate"))
+        refined = dict(fit)
+        refined["source"] = "decision_model"
+        if feasible:
+            refined["score"], refined["viable"] = 0.8, True
+        elif willing:
+            refined["score"] = 0.6 if fit["level"] == "same_state" else 0.55
+            refined["viable"] = True
+        else:
+            refined["score"] = 0.45 if fit["level"] == "same_state" else 0.3
+            refined["viable"] = False
+        refined["reason"] = (
+            f"{fit['reason']} Decision model: "
+            f"{'commute feasible without relocating' if feasible else 'relocation needed'}."
+        )
+        return refined
 
     async def _analyze_match(
         self, user_profile: Dict[str, Any], job_analysis: Dict[str, Any]
@@ -473,6 +776,53 @@ class ProfileMatchingAgent:
             user_profile=formatted_profile, job_analysis=formatted_job
         )
 
+        # Deterministic location fit (alias/metro/remote facts the LLM must
+        # not re-decide), refined by the advisory decision model only for
+        # ambiguous same-state/same-country cases when active.
+        self._location_fit = await self._compute_location_fit(user_profile, job_analysis)
+        if self._location_fit["level"] != "unknown":
+            fit = self._location_fit
+            prompt += (
+                "\n\nDETERMINISTIC LOCATION FIT (computed from candidate and job "
+                "locations - authoritative, do not override):\n"
+                f"level={fit['level']}, score={fit['score']}, viable={fit['viable']}\n"
+                f"{fit['reason']}\n"
+                f"Set preference_analysis.location_fit.score to {fit['score']}."
+            )
+            if fit["viable"] is not None:
+                prompt += f" Set deal_breaker_analysis.location_viable to {fit['viable']}."
+
+        # Deterministic salary/arrangement/deal-breaker facts (same rule:
+        # computed facts are authoritative, LLM judgement fills the rest).
+        self._deterministic_facts = self._compute_deterministic_facts(user_profile, job_analysis)
+        facts = self._deterministic_facts
+        fact_lines = []
+        if facts["salary_fit"]:
+            sf = facts["salary_fit"]
+            fact_lines.append(
+                f"- Salary fit: assessment={sf['assessment']}, score={sf['score']} ({sf['reason']})"
+            )
+        if facts["arrangement_compatible"] is not None:
+            fact_lines.append(
+                f"- Work arrangement compatible: {facts['arrangement_compatible']}"
+            )
+        if facts["visa_viable"] is not None:
+            fact_lines.append(f"- Visa viable: {facts['visa_viable']}")
+        if facts["student_compatible"] is not None:
+            fact_lines.append(f"- Student compatible: {facts['student_compatible']}")
+        if facts["clearance_viable"] is not None:
+            fact_lines.append(f"- Security clearance viable: {facts['clearance_viable']}")
+        if facts["years_fact"]:
+            fact_lines.append(f"- Years: {facts['years_fact']}")
+        if facts["skills_fact"]:
+            fact_lines.append(f"- Skills overlap: {facts['skills_fact']}")
+        if fact_lines:
+            prompt += (
+                "\n\nDETERMINISTIC FACTS (computed from profile/job data - "
+                "authoritative for these fields, do not override):\n"
+                + "\n".join(fact_lines)
+            )
+
         # Call LLM for analysis
         response = await self.gemini_client.generate(
             prompt=prompt,
@@ -481,13 +831,15 @@ class ProfileMatchingAgent:
             max_tokens=LLM_MAX_TOKENS,
             user_api_key=self._current_user_api_key,
             model=self._current_user_model,
-            provider=getattr(self, "_current_llm_provider", None),
+            provider=self._current_llm_provider,
         )
 
         # Handle safety filter
         if response.get("filtered"):
             logger.warning("LLM response was filtered, using fallback analysis")
-            return self._create_filtered_result(response.get("response", ""))
+            return self._create_degraded_result(
+                filtered=True, detail=response.get("response", "")
+            )
 
         # Parse the response
         response_text: str = response.get("response", "")
@@ -495,7 +847,7 @@ class ProfileMatchingAgent:
 
         if not result:
             logger.error("Failed to parse LLM response as JSON")
-            return self._create_parse_error_result(response_text)
+            return self._create_degraded_result(filtered=False, detail=response_text)
 
         logger.info("AI matching analysis completed successfully")
         return result
@@ -722,100 +1074,47 @@ class ProfileMatchingAgent:
             + keywords_section
         )
 
-    def _create_error_result(self, error_message: str) -> Dict[str, Any]:
+    def _create_degraded_result(self, *, filtered: bool, detail: str) -> Dict[str, Any]:
+        """Build the degraded fallback for a filtered or unparseable response.
+
+        Both paths share the neutral-score skeleton; only the summary texts,
+        recommendation, and detail key differ.
         """
-        Create a fallback result when analysis fails.
-
-        Args:
-            error_message: Description of the error
-
-        Returns:
-            Minimal result structure with error information
-        """
-        return {
-            "executive_summary": {
-                "fit_assessment": f"Analysis could not be completed due to an error: {error_message}",
-                "recommendation": "UNKNOWN",
-                "confidence_level": "LOW",
-                "one_line_verdict": "Unable to assess - please try again",
-            },
-            "qualification_score": 0.0,
-            "preference_score": 0.0,
-            "deal_breaker_score": 0.0,
-            "overall_score": 0.0,
-            "final_scores": {
-                "qualification_score": 0.0,
-                "preference_score": 0.0,
-                "deal_breaker_score": 0.0,
-                "overall_match_score": 0.0,
-            },
-            "error": True,
-            "error_message": error_message,
-            "analysis_method": "ERROR_FALLBACK",
-        }
-
-    def _create_filtered_result(self, filter_message: str) -> Dict[str, Any]:
-        """
-        Create a result when content is filtered by safety settings.
-
-        Args:
-            filter_message: Message from the safety filter
-
-        Returns:
-            Result structure with filter information
-        """
-        return {
-            "executive_summary": {
+        if filtered:
+            summary = {
                 "fit_assessment": "Analysis was limited due to content filtering. Please review the job posting for any sensitive content.",
                 "recommendation": "UNKNOWN",
                 "confidence_level": "LOW",
                 "one_line_verdict": "Unable to complete full assessment",
-            },
-            "qualification_score": 0.5,
-            "preference_score": 0.5,
-            "deal_breaker_score": 1.0,
-            "overall_score": 0.5,
-            "final_scores": {
-                "qualification_score": 0.5,
-                "preference_score": 0.5,
-                "deal_breaker_score": 1.0,
-                "overall_match_score": 0.5,
-            },
-            "safety_filter_message": filter_message,
-            "filtered": True,
-            "analysis_method": "FILTERED_FALLBACK",
-        }
-
-    def _create_parse_error_result(self, raw_response: str) -> Dict[str, Any]:
-        """
-        Create a result when JSON parsing fails but we have a response.
-
-        Attempts to extract useful information from the raw response.
-
-        Args:
-            raw_response: The raw LLM response that couldn't be parsed
-
-        Returns:
-            Result structure with available information
-        """
-        return {
-            "executive_summary": {
+            }
+            detail_key, method = "safety_filter_message", "FILTERED_FALLBACK"
+        else:
+            summary = {
                 "fit_assessment": "Analysis completed but response format was unexpected. See raw analysis below.",
                 "recommendation": "REVIEW_MANUALLY",
                 "confidence_level": "LOW",
                 "one_line_verdict": "Manual review recommended",
+            }
+            detail_key, method = "raw_analysis", "PARSE_ERROR_FALLBACK"
+        # Honest zero scores: a fabricated 0.5 sat exactly at the gate
+        # threshold and auto-passed with an UNKNOWN recommendation. At 0.0
+        # the workflow gate pauses for explicit user confirmation instead.
+        scores = {
+            "qualification_score": 0.0,
+            "preference_score": 0.0,
+            "deal_breaker_score": 0.0,
+            "overall_match_score": 0.0,
+        }
+        return {
+            "executive_summary": summary,
+            **{
+                "qualification_score": scores["qualification_score"],
+                "preference_score": scores["preference_score"],
+                "deal_breaker_score": scores["deal_breaker_score"],
+                "overall_score": scores["overall_match_score"],
+                "final_scores": scores,
             },
-            "qualification_score": 0.5,
-            "preference_score": 0.5,
-            "deal_breaker_score": 1.0,
-            "overall_score": 0.5,
-            "final_scores": {
-                "qualification_score": 0.5,
-                "preference_score": 0.5,
-                "deal_breaker_score": 1.0,
-                "overall_match_score": 0.5,
-            },
-            "raw_analysis": raw_response[:20000],  # Keep up to ~5K tokens worth for debugging
-            "parse_error": True,
-            "analysis_method": "PARSE_ERROR_FALLBACK",
+            detail_key: detail[:20000] if detail_key == "raw_analysis" else detail,
+            "filtered" if filtered else "parse_error": True,
+            "analysis_method": method,
         }

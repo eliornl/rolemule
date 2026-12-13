@@ -3,7 +3,6 @@ concurrency = greenlet, thread
 omit =
     venv/*
     tests/*
-    alembic/*
     _private/*
     cli/*
     rolemule_client/*

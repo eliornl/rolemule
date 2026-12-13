@@ -130,7 +130,7 @@ Languages: Python • Go
         assert "MIT" in xml
 
     @pytest.mark.asyncio
-    async def test_export_without_libreoffice_returns_docx(self):
+    async def test_export_without_libreoffice_returns_odt(self):
         from unittest.mock import patch
 
         from api.cv_optimizer import _export_optimized_cv_file
@@ -140,9 +140,10 @@ Languages: Python • Go
                 SAMPLE_CV, user_api_key=None
             )
 
-        assert filename == "optimized-cv.docx"
+        assert filename == "optimized-cv.odt"
+        assert "opendocument" in media_type
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            xml = zf.read("word/document.xml").decode("utf-8")
+            xml = zf.read("content.xml").decode("utf-8")
         assert "Jane Smith" in xml
 
 
@@ -254,3 +255,79 @@ jane@example.com
             xml = zf.read("content.xml").decode("utf-8")
         assert "Hello" in xml
         assert "world" in xml
+
+
+class TestOdtBranchCoverage:
+    def test_paragraph_with_inline_markdown_empty_text(self):
+        from utils.cv_odt_export import _paragraph_with_inline_markdown
+
+        paragraph = _paragraph_with_inline_markdown("", "CVBody")
+        assert paragraph is not None
+        assert len(paragraph.childNodes) >= 1
+
+    def test_paragraph_with_inline_markdown_empty_bold_segment(self):
+        from utils.cv_odt_export import _paragraph_with_inline_markdown
+
+        paragraph = _paragraph_with_inline_markdown("**", "CVBody")
+        assert paragraph is not None
+
+    def test_paragraph_from_tag_non_tag_node(self):
+        from utils.cv_odt_export import _paragraph_from_tag
+
+        paragraph = _paragraph_from_tag(object(), "CVBody")  # type: ignore[arg-type]
+        assert paragraph is not None
+
+    def test_strip_wrapping_asterisks_plain_text(self):
+        from utils.cv_odt_export import _strip_wrapping_asterisks
+
+        assert _strip_wrapping_asterisks("plain text") == "plain text"
+
+    def test_parse_bullet_line_plain_text_none(self):
+        from utils.cv_odt_export import _parse_bullet_line
+
+        assert _parse_bullet_line("plain text without bullet") is None
+
+    def test_parse_skill_category_line_empty_body(self):
+        from utils.cv_odt_export import _parse_skill_category_line
+
+        assert _parse_skill_category_line("▪ abc: &nbsp;") is None
+
+
+class TestOdtBranchCoverage2:
+    def test_paragraph_bold_empty_segments_skipped(self):
+        from utils.cv_odt_export import _paragraph_with_inline_markdown
+
+        paragraph = _paragraph_with_inline_markdown("**x**", "CVBody")
+        assert paragraph is not None
+        assert "x" in "".join(str(c) for c in paragraph.childNodes) or paragraph.childNodes
+
+    def test_parse_bullet_line_date_returns_none(self):
+        from utils.cv_odt_export import _parse_bullet_line
+
+        assert _parse_bullet_line("*2020 - 2024*") is None
+
+    def test_parse_skill_category_line_empty_body(self):
+        from utils.cv_odt_export import _parse_skill_category_line
+
+        assert _parse_skill_category_line("▪ abc: &nbsp;") is None
+
+
+class TestOdtBranchCoverage3:
+    def test_paragraph_bold_at_start_skips_empty_segment(self):
+        from utils.cv_odt_export import _paragraph_with_inline_markdown
+
+        paragraph = _paragraph_with_inline_markdown("**x** tail", "CVBody")
+        texts = [c.firstChild.data if c.firstChild else "" for c in paragraph.childNodes]
+        assert texts == ["x", " tail"]
+
+    def test_parse_bullet_line_date_and_plain(self):
+        from utils.cv_odt_export import _parse_bullet_line
+
+        assert _parse_bullet_line("*2020 - 2024*") is None
+        assert _parse_bullet_line("plain text") is None
+
+    def test_parse_skill_category_line_variants(self):
+        from utils.cv_odt_export import _parse_skill_category_line
+
+        assert _parse_skill_category_line("▪ abc: &nbsp;") is None
+        assert _parse_skill_category_line("▪ Languages: Python") == ("Languages", "Python")

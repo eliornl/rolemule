@@ -471,8 +471,10 @@ class TestHiringOutreachHelpers:
 
         assert _strip_linkedin_urls("") == ""
         assert _reject_placeholders("") == ""
-        assert _sanitize_string_field(None) is None
-        assert _sanitize_string_field(12) == 12
+        # Non-strings are coerced so contact fields downstream are always str
+        # (previously None/int/dict values passed through into the result).
+        assert _sanitize_string_field(None) == ""
+        assert _sanitize_string_field(12) == "12"
 
     def test_normalize_confidence_aliases(self):
         from agents.hiring_outreach import _normalize_confidence

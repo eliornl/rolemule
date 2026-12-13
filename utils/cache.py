@@ -220,7 +220,7 @@ async def get_redis_or_none():
     try:
         return await get_redis_client()
     except Exception as e:
-        logger.debug("Redis not available: %s", sanitize_log_value(str(e)))
+        logger.debug("Cache not available: %s", sanitize_log_value(str(e)))
         return None
 
 
@@ -609,6 +609,34 @@ async def release_compute_lock(cache_key: str) -> bool:
         return False
 
 
+async def wait_for_computed_cache(
+    cache_key: str, get_fn: Any, *, attempts: int = 6, delay: float = 0.5
+) -> Optional[Any]:
+    """
+    Poll the cache while another coroutine computes a stampeded result.
+
+    Args:
+        cache_key: Compute-lock key being waited on (for logging)
+        get_fn: Async callable returning the cached value or None
+        attempts: Number of polls before giving up
+        delay: Seconds between polls
+
+    Returns:
+        The cached value once populated, or None after ``attempts`` polls
+    """
+    for _ in range(attempts):
+        await asyncio.sleep(delay)
+        cached = await get_fn()
+        if cached:
+            return cached
+    logger.warning(
+        'wait_for_computed_cache timed out for %s after %d polls',
+        sanitize_log_value(_safe_log_key(cache_key)),
+        attempts,
+    )
+    return None
+
+
 # =============================================================================
 # USER PROFILE CACHE
 # =============================================================================
@@ -663,51 +691,6 @@ async def invalidate_user_profile(user_id: str) -> bool:
     return await cache_delete(key)
 
 
-def invalidate_all_user_profile_caches_sync() -> int:
-    """Clear all cached ``GET /profile`` payloads from Redis (synchronous).
-
-    Call from Alembic ``upgrade()`` after SQL backfills on ``user_profiles`` that
-    bypass the profile API (which normally calls :func:`invalidate_user_profile`).
-    Best-effort: logs and returns 0 if Redis is unavailable — does not raise.
-
-    Returns:
-        Number of keys deleted.
-    """
-    try:
-        import redis as redis_sync
-    except ImportError:
-        logger.warning(
-            "redis package unavailable — skipping user_profile cache invalidation"
-        )
-        return 0
-
-    try:
-        settings = get_settings()
-        pattern = f"{settings.cache_version}:{CACHE_PREFIX_USER_PROFILE}:*"
-        deleted = 0
-        with redis_sync.Redis.from_url(
-            settings.redis_url,
-            decode_responses=True,
-        ) as client:
-            batch: List[str] = []
-            for key in client.scan_iter(match=pattern, count=500):
-                batch.append(key)
-                if len(batch) >= 500:
-                    deleted += int(client.delete(*batch))
-                    batch.clear()
-            if batch:
-                deleted += int(client.delete(*batch))
-        if deleted:
-            logger.info('Invalidated %s cached user_profile keys (migration / bulk backfill)', sanitize_log_value(deleted))
-        return deleted
-    except Exception as e:
-        logger.warning(
-            "user_profile cache invalidation skipped: %s",
-            sanitize_log_value(str(e)),
-            exc_info=True,
-        )
-        return 0
-
 
 async def invalidate_user_llm_cache(user_id: str) -> int:
     """Delete all per-user LLM response cache entries.
@@ -717,7 +700,7 @@ async def invalidate_user_llm_cache(user_id: str) -> int:
     requests that may use a different model or key.
 
     Returns:
-        Number of cache keys deleted (0 if Redis is unavailable or no keys exist).
+        Number of cache keys deleted (0 if the cache is unavailable or no keys exist).
     """
     from utils.redis_client import get_redis_client
 
@@ -728,14 +711,12 @@ async def invalidate_user_llm_cache(user_id: str) -> int:
     pattern = f"{CACHE_VERSION}:{CACHE_PREFIX_LLM_RESPONSE}:{user_id}:*"
     deleted = 0
     try:
-        cursor = 0
-        while True:
-            cursor, keys = await redis_client.scan(cursor, match=pattern, count=100)
-            if keys:
-                await redis_client.delete(*keys)
-                deleted += len(keys)
-            if cursor == 0:
-                break
+        # Collect first (scan_iter snapshots), then delete: deleting pages
+        # while paging by offset would skip keys as the store shifts.
+        keys = [key async for key in redis_client.scan_iter(match=pattern)]
+        if keys:
+            await redis_client.delete(*keys)
+            deleted = len(keys)
     except Exception as e:
         logger.warning(
             "Failed to invalidate LLM cache for user %s: %s",
@@ -977,7 +958,7 @@ async def set_interview_prep_generating(session_id: str) -> bool:
     try:
         redis = await get_redis_or_none()
         if not redis:
-            # Redis unavailable — allow the request to proceed (fail open)
+            # Cache unavailable — allow the request to proceed (fail open)
             return True
         key = f"{CACHE_VERSION}:{CACHE_PREFIX_INTERVIEW_PREP_GENERATING}:{session_id}"
         # SET key "1" NX EX ttl — returns True if key was set, None if it already existed
@@ -1405,7 +1386,7 @@ async def get_cached_tool_result(
         payload: The exact request payload dict used as cache key material
 
     Returns:
-        Cached result dict, or None on miss / Redis unavailable
+        Cached result dict, or None on miss / cache unavailable
     """
     try:
         redis = await get_redis_or_none()
@@ -1522,7 +1503,7 @@ async def check_rate_limit(
     try:
         redis = await get_redis_or_none()
         if not redis:
-            logger.warning("Redis unavailable — using in-memory rate limiter fallback")
+            logger.warning("Cache unavailable — using in-memory rate limiter fallback")
             allowed, remaining, _ = await _fallback_limiter.check(identifier, limit, window_seconds)
             return allowed, remaining
 
@@ -1574,7 +1555,7 @@ async def check_rate_limit_with_headers(
     try:
         redis = await get_redis_or_none()
         if not redis:
-            logger.warning("Redis unavailable — using in-memory rate limiter fallback")
+            logger.warning("Cache unavailable — using in-memory rate limiter fallback")
             allowed, remaining, reset_secs = await _fallback_limiter.check(
                 identifier, limit, window_seconds
             )
@@ -1858,13 +1839,13 @@ async def get_cache_stats() -> Dict[str, Any]:
                 count += 1
             key_counts[prefix] = count
 
-        # Redis-level hit/miss (keyspace hits/misses since last restart)
+        # Cache-level hit/miss (hits/misses since last restart)
         keyspace_hits = info_stats.get("keyspace_hits", 0)
         keyspace_misses = info_stats.get("keyspace_misses", 0)
         total_lookups = keyspace_hits + keyspace_misses
-        redis_hit_rate = round(keyspace_hits / total_lookups, 3) if total_lookups > 0 else None
+        cache_hit_rate = round(keyspace_hits / total_lookups, 3) if total_lookups > 0 else None
 
-        # Memory eviction counter — non-zero means Redis is under memory pressure
+        # Overflow evictions since restart (bounded store; see LocalKV.MAX_ENTRIES)
         evicted_keys = info_stats.get("evicted_keys", 0)
 
         return {
@@ -1874,8 +1855,8 @@ async def get_cache_stats() -> Dict[str, Any]:
             "used_memory_peak": info_memory.get("used_memory_peak_human", "unknown"),
             "key_counts": key_counts,
             "total_versioned_keys": sum(key_counts.values()),
-            "redis_keyspace_hit_rate": redis_hit_rate,
-            "redis_evicted_keys": evicted_keys,
+            "cache_hit_rate": cache_hit_rate,
+            "cache_evicted_keys": evicted_keys,
             "hit_miss_metrics": _metrics.get_stats(),
             "fallback_rate_limiter": "standby",
         }

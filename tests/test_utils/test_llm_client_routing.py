@@ -13,13 +13,13 @@ async def test_generate_routes_to_explicit_provider() -> None:
     openai_provider = MagicMock()
     openai_provider.name = "openai"
     openai_provider.generate = AsyncMock(
-        return_value=as_generate_result(response="from-openai", model="gpt-5.6-luna")
+        return_value=as_generate_result(response="from-openai", model="gpt-6-luna")
     )
 
     gemini_provider = MagicMock()
     gemini_provider.name = "gemini"
     gemini_provider.generate = AsyncMock(
-        return_value=as_generate_result(response="from-gemini", model="gemini-3.5-flash")
+        return_value=as_generate_result(response="from-gemini", model="gemini-3.8-flash")
     )
 
     settings = MagicMock(llm_provider="gemini")

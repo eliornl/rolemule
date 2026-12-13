@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from typing import Any, Dict
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -18,7 +17,6 @@ import pytest
 from fastapi import BackgroundTasks, Response, UploadFile
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
-from starlette.requests import Request
 
 from api.workflow import (
     WorkflowStartRequest,
@@ -33,7 +31,6 @@ from api.workflow import (
     _update_job_application_with_final_state,
     _update_workflow_session_with_state,
     continue_workflow_after_gate,
-    execute_workflow_task,
     generate_documents,
     generate_interview_prep,
     get_workflow_results,
@@ -42,7 +39,6 @@ from api.workflow import (
     regenerate_cover_letter,
     regenerate_resume,
     start_workflow,
-    WorkflowTaskPayload,
 )
 from models.database import (
     ApplicationStatus,
@@ -141,13 +137,11 @@ class TestWorkflowCoverageHelpers:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -265,15 +259,11 @@ class TestStartWorkflowDirect:
         assert result.session_id
 
     @pytest.mark.asyncio
-    async def test_start_cloud_tasks_enqueue(self, wf_user_bundle):
+    async def test_start_dispatches_background_task(self, wf_user_bundle):
         uid, email, user_dict = wf_user_bundle
         bg = BackgroundTasks()
         with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
-             patch(
-                 "config.settings.get_settings",
-                 return_value=_mock_settings(use_cloud_tasks=True),
-             ), \
-             patch("api.workflow.enqueue_workflow_task", AsyncMock()) as enq:
+             patch("config.settings.get_settings", return_value=_mock_settings()):
             async with _NullSessionLocal() as db:
                 await start_workflow(
                     background_tasks=bg,
@@ -289,7 +279,8 @@ class TestStartWorkflowDirect:
                     current_user=user_dict,
                     db=db,
                 )
-        enq.assert_awaited_once()
+        assert len(bg.tasks) == 1
+        assert bg.tasks[0].func is _execute_workflow_background
 
     @pytest.mark.asyncio
     async def test_start_redis_lock_contention(self, wf_user_bundle):
@@ -429,7 +420,6 @@ class TestStartWorkflowDirect:
             if prefs is None:
                 db.add(
                     UserWorkflowPreferences(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         workflow_gate_threshold=0.6,
                         auto_generate_documents=True,
@@ -468,13 +458,11 @@ class TestStartWorkflowDirect:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=other_sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -555,14 +543,12 @@ class TestWorkflowEndpointsDirect:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     current_phase=WorkflowPhase.JOB_ANALYSIS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -592,7 +578,6 @@ class TestWorkflowEndpointsDirect:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
@@ -603,7 +588,6 @@ class TestWorkflowEndpointsDirect:
                     cover_letter={"content": "Hi"},
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -659,7 +643,6 @@ class TestRegenerateDirect:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
@@ -668,7 +651,6 @@ class TestRegenerateDirect:
                     company_research={"industry": "Tech"},
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -695,6 +677,23 @@ class TestRegenerateDirect:
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
                     await regenerate_cover_letter(sid, Response(), user_dict, db)
+
+    @pytest.mark.asyncio
+    async def test_regenerate_cover_letter_soft_failure_not_persisted(self, wf_user_bundle):
+        # Regression: an agent error blob must raise (503), not commit as a
+        # successful regeneration — parity with regenerate-resume.
+        uid, _, user_dict = wf_user_bundle
+        sid = await self._completed_session(uid)
+        mock_agent = MagicMock()
+        mock_agent.process = AsyncMock(
+            return_value={"cover_letter": {"error": True, "error_message": "backend unavailable"}}
+        )
+        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=MagicMock())), \
+             patch("agents.cover_letter_writer.CoverLetterWriterAgent", return_value=mock_agent):
+            async with _NullSessionLocal() as db:
+                with pytest.raises(APIError) as exc:
+                    await regenerate_cover_letter(sid, Response(), user_dict, db)
+        assert exc.value.status_code == 503
 
     @pytest.mark.asyncio
     async def test_regenerate_resume_direct(self, wf_user_bundle):
@@ -762,29 +761,26 @@ class TestRegenerateDirect:
 
 class TestContinueGenerateDirect:
     @pytest.mark.asyncio
-    async def test_continue_workflow_cloud_tasks(self, wf_user_bundle):
+    async def test_continue_workflow_dispatches_background_task(self, wf_user_bundle):
         uid, _, user_dict = wf_user_bundle
         sid = str(uuid.uuid4())
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.AWAITING_CONFIRMATION.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
-        with patch("config.settings.get_settings", return_value=_mock_settings(use_cloud_tasks=True)), \
-             patch("api.workflow.enqueue_continue_workflow_task", AsyncMock()):
-            async with _NullSessionLocal() as db:
-                out = await continue_workflow_after_gate(
-                    sid, BackgroundTasks(), user_dict, db
-                )
+        bg = BackgroundTasks()
+        async with _NullSessionLocal() as db:
+            out = await continue_workflow_after_gate(sid, bg, user_dict, db)
         assert out.status == WorkflowStatus.IN_PROGRESS.value
+        assert len(bg.tasks) == 1
+        assert bg.tasks[0].func is _continue_workflow_background
 
     @pytest.mark.asyncio
     async def test_continue_workflow_error(self, wf_user_bundle):
@@ -803,13 +799,11 @@ class TestContinueGenerateDirect:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="analysis_complete",
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -868,13 +862,11 @@ class TestBackgroundTasksCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.INITIALIZED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -910,13 +902,11 @@ class TestBackgroundTasksCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.INITIALIZED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -976,13 +966,11 @@ class TestBackgroundTasksCoverage:
             )
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1006,13 +994,11 @@ class TestBackgroundTasksCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1033,13 +1019,11 @@ class TestBackgroundTasksCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1078,13 +1062,11 @@ class TestPersistenceCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1121,13 +1103,11 @@ class TestPersistenceCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -1166,24 +1146,20 @@ class TestPersistenceCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=other_sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.FAILED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -1221,35 +1197,6 @@ class TestPersistenceCoverage:
                     },
                 )
             assert reverted is False
-
-
-# ---------------------------------------------------------------------------
-# Cloud Tasks execute endpoint
-# ---------------------------------------------------------------------------
-
-
-class TestExecuteWorkflowTaskDirect:
-    @pytest.mark.asyncio
-    async def test_execute_initial_task(self):
-        scope = {
-            "type": "http",
-            "method": "POST",
-            "path": "/internal/workflow/execute",
-            "headers": [(b"x-cloudtasks-secret", b"test")],
-        }
-        request = Request(scope)
-        payload = WorkflowTaskPayload(
-            session_id=str(uuid.uuid4()),
-            user_id=str(uuid.uuid4()),
-            input_method="manual",
-            job_input=LONG_JOB_TEXT,
-            user_data={"full_name": "U"},
-        )
-        with patch("api.workflow.verify_cloud_tasks_secret", return_value=True), \
-             patch("api.workflow._execute_workflow_background", AsyncMock()) as bg:
-            resp = await execute_workflow_task(payload, request)
-        assert resp.status_code == 204
-        bg.assert_awaited_once()
 
 
 class TestWorkflowFinalLineCoverage:
@@ -1335,37 +1282,6 @@ class TestWorkflowFinalLineCoverage:
         assert result.session_id
 
     @pytest.mark.asyncio
-    async def test_start_cloud_tasks_fallback(self, wf_user_bundle):
-        uid, _, user_dict = wf_user_bundle
-        bg = BackgroundTasks()
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
-             patch(
-                 "config.settings.get_settings",
-                 return_value=_mock_settings(use_cloud_tasks=True),
-             ), \
-             patch(
-                 "api.workflow.enqueue_workflow_task",
-                 AsyncMock(side_effect=RuntimeError("cloud down")),
-             ), \
-             patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
-            async with _NullSessionLocal() as db:
-                await start_workflow(
-                    bg,
-                    Response(),
-                    None,
-                    None,
-                    None,
-                    LONG_JOB_TEXT,
-                    None,
-                    None,
-                    None,
-                    None,
-                    user_dict,
-                    db,
-                )
-        assert len(bg.tasks) == 1
-
-    @pytest.mark.asyncio
     async def test_get_status_not_found(self, wf_user_bundle):
         _, _, user_dict = wf_user_bundle
         with patch("api.workflow.get_cached_workflow_state", AsyncMock(return_value=None)):
@@ -1380,14 +1296,12 @@ class TestWorkflowFinalLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="analysis_complete",
                     current_phase=WorkflowPhase.ANALYSIS_COMPLETE.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1405,13 +1319,11 @@ class TestWorkflowFinalLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1428,13 +1340,11 @@ class TestWorkflowFinalLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1452,14 +1362,12 @@ class TestWorkflowFinalLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_analysis={"job_title": "E", "company_name": "C"},
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.execute(
@@ -1489,13 +1397,11 @@ class TestWorkflowFinalLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1514,13 +1420,11 @@ class TestWorkflowFinalLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="analysis_complete",
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1538,14 +1442,12 @@ class TestWorkflowFinalLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_analysis={"job_title": "Listed", "company_name": "Org"},
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1568,13 +1470,11 @@ class TestWorkflowFinalLineCoverage:
             ):
                 db.add(
                     WorkflowSession(
-                        id=uuid.uuid4(),
                         session_id=s,
                         user_id=uid,
                         workflow_status=WorkflowStatus.COMPLETED.value,
                         job_input_data={},
                         user_data={},
-                        processing_start_time=datetime.now(timezone.utc),
                     )
                 )
             db.add(
@@ -1686,13 +1586,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=other_sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -1757,49 +1655,17 @@ class TestWorkflowBranchCompletion:
                     )
 
     @pytest.mark.asyncio
-    async def test_continue_cloud_tasks_fallback(self, wf_user_bundle):
-        uid, _, user_dict = wf_user_bundle
-        sid = str(uuid.uuid4())
-        async with _NullSessionLocal() as db:
-            db.add(
-                WorkflowSession(
-                    id=uuid.uuid4(),
-                    session_id=sid,
-                    user_id=uid,
-                    workflow_status=WorkflowStatus.AWAITING_CONFIRMATION.value,
-                    job_input_data={},
-                    user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
-                )
-            )
-            await db.commit()
-        bg = BackgroundTasks()
-        with patch(
-            "api.workflow.get_settings",
-            return_value=_mock_settings(use_cloud_tasks=True),
-        ), patch(
-            "api.workflow.enqueue_continue_workflow_task",
-            AsyncMock(side_effect=RuntimeError("cloud down")),
-        ):
-            async with _NullSessionLocal() as db:
-                out = await continue_workflow_after_gate(sid, bg, user_dict, db)
-        assert out.status == WorkflowStatus.IN_PROGRESS.value
-        assert len(bg.tasks) == 1
-
-    @pytest.mark.asyncio
     async def test_generate_documents_not_found_and_bad_status(self, wf_user_bundle):
         uid, _, user_dict = wf_user_bundle
         sid = str(uuid.uuid4())
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1833,7 +1699,6 @@ class TestWorkflowBranchCompletion:
             )
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
@@ -1842,7 +1707,6 @@ class TestWorkflowBranchCompletion:
                     company_research={},
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1862,13 +1726,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1893,14 +1755,12 @@ class TestWorkflowBranchCompletion:
             )
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid2,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_analysis={"job_title": "E", "company_name": "C"},
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1918,7 +1778,6 @@ class TestWorkflowBranchCompletion:
             )
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid3,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
@@ -1927,7 +1786,6 @@ class TestWorkflowBranchCompletion:
                     company_research={},
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1944,14 +1802,12 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid4,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_analysis={"job_title": "E", "company_name": "C"},
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1968,13 +1824,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -1993,7 +1847,6 @@ class TestWorkflowBranchCompletion:
             )
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid2,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
@@ -2002,7 +1855,6 @@ class TestWorkflowBranchCompletion:
                     company_research=None,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2021,14 +1873,12 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid3,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_analysis={"job_title": "E", "company_name": "C"},
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2048,13 +1898,11 @@ class TestWorkflowBranchCompletion:
             for s in (other_sid, sid):
                 db.add(
                     WorkflowSession(
-                        id=uuid.uuid4(),
                         session_id=s,
                         user_id=uid,
                         workflow_status=WorkflowStatus.COMPLETED.value,
                         job_input_data={},
                         user_data={},
-                        processing_start_time=datetime.now(timezone.utc),
                     )
                 )
             db.add(
@@ -2102,13 +1950,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid2,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -2139,13 +1985,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=other_sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -2160,13 +2004,11 @@ class TestWorkflowBranchCompletion:
             )
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.FAILED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -2204,13 +2046,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.INITIALIZED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2239,13 +2079,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.INITIALIZED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -2283,13 +2121,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             db.add(
@@ -2324,13 +2160,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2370,13 +2204,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2418,13 +2250,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.COMPLETED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2438,13 +2268,11 @@ class TestWorkflowBranchCompletion:
             )
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid2,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2481,13 +2309,11 @@ class TestWorkflowBranchCompletion:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid3,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2536,13 +2362,11 @@ class TestWorkflowRemainingLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.INITIALIZED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2574,13 +2398,11 @@ class TestWorkflowRemainingLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.INITIALIZED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2635,13 +2457,11 @@ class TestWorkflowRemainingLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.INITIALIZED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2676,13 +2496,11 @@ class TestWorkflowRemainingLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.INITIALIZED.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2721,13 +2539,11 @@ class TestWorkflowRemainingLineCoverage:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status=WorkflowStatus.IN_PROGRESS.value,
                     job_input_data={},
                     user_data={},
-                    processing_start_time=datetime.now(timezone.utc),
                 )
             )
             await db.commit()
@@ -2746,3 +2562,162 @@ class TestWorkflowRemainingLineCoverage:
         with patch("api.workflow.get_session", _outer), \
              patch("api.workflow.report_exception", AsyncMock()):
             await _continue_workflow_background(sid, user_id=str(uid))
+
+
+class TestWorkflowBranchCoverage2:
+    @staticmethod
+    def _session_ctx():
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def _ctx():
+            async with _NullSessionLocal() as s:
+                yield s
+
+        return _ctx
+
+    @pytest.mark.asyncio
+    async def test_continue_background_ctx_generic_failure_proceeds(self):
+        uid = uuid.uuid4()
+        sid = str(uuid.uuid4())
+        await _ensure_user(uid)
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uid,
+                    workflow_status=WorkflowStatus.IN_PROGRESS.value,
+                    job_input_data={},
+                    user_data={},
+                )
+            )
+            await db.commit()
+        final = {"workflow_status": WorkflowStatus.COMPLETED.value, "job_analysis": {}}
+        mock_wf = MagicMock()
+        mock_wf.continue_workflow_after_gate = AsyncMock(return_value=final)
+        with patch("api.workflow.get_session", self._session_ctx()), \
+             patch(
+                 "utils.llm_context.require_user_llm_context",
+                 AsyncMock(side_effect=RuntimeError("ctx boom")),
+             ), \
+             patch("api.workflow.JobApplicationWorkflow", return_value=mock_wf), \
+             patch("api.workflow.broadcast_workflow_resumed", AsyncMock()), \
+             patch("api.workflow._update_workflow_session_with_state", AsyncMock()), \
+             patch("api.workflow._update_job_application_with_final_state", AsyncMock(return_value=False)), \
+             patch("api.workflow.invalidate_workflow_state", AsyncMock()):
+            await _continue_workflow_background(sid, user_id=str(uid))
+        mock_wf.continue_workflow_after_gate.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_generate_documents_background_ctx_generic_failure_proceeds(self):
+        uid = uuid.uuid4()
+        sid = str(uuid.uuid4())
+        await _ensure_user(uid)
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uid,
+                    workflow_status=WorkflowStatus.IN_PROGRESS.value,
+                    job_input_data={},
+                    user_data={},
+                )
+            )
+            await db.commit()
+        final = {
+            "workflow_status": WorkflowStatus.COMPLETED.value,
+            "job_analysis": {"job_title": "T", "company_name": "C"},
+        }
+        mock_wf = MagicMock()
+        mock_wf.run_document_generation = AsyncMock(return_value=final)
+        with patch("api.workflow.get_session", self._session_ctx()), \
+             patch(
+                 "utils.llm_context.require_user_llm_context",
+                 AsyncMock(side_effect=RuntimeError("ctx boom")),
+             ), \
+             patch("api.workflow.JobApplicationWorkflow", return_value=mock_wf), \
+             patch("api.workflow.broadcast_document_generation_started", AsyncMock()), \
+             patch("api.workflow._update_workflow_session_with_state", AsyncMock()), \
+             patch("api.workflow._update_job_application_with_final_state", AsyncMock(return_value=True)), \
+             patch("api.workflow.invalidate_workflow_state", AsyncMock()):
+            await _generate_documents_background(sid, user_id=str(uid))
+        mock_wf.run_document_generation.assert_awaited_once()
+
+
+class TestWorkflowCtxApiErrorReraise:
+    @staticmethod
+    def _session_ctx():
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def _ctx():
+            async with _NullSessionLocal() as s:
+                yield s
+
+        return _ctx
+
+    @pytest.mark.asyncio
+    async def test_continue_background_ctx_api_error_reraises_to_outer(self):
+        from utils.error_responses import no_api_key_error
+
+        uid = uuid.uuid4()
+        sid = str(uuid.uuid4())
+        await _ensure_user(uid)
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uid,
+                    workflow_status=WorkflowStatus.IN_PROGRESS.value,
+                    job_input_data={},
+                    user_data={},
+                )
+            )
+            await db.commit()
+        report = AsyncMock()
+        with patch("api.workflow.get_session", self._session_ctx()), \
+             patch(
+                 "utils.llm_context.require_user_llm_context",
+                 AsyncMock(side_effect=no_api_key_error()),
+             ), \
+             patch("api.workflow.JobApplicationWorkflow", MagicMock()), \
+             patch("api.workflow.broadcast_workflow_resumed", AsyncMock()), \
+             patch("api.workflow._update_workflow_session_with_state", AsyncMock()), \
+             patch("api.workflow._update_job_application_with_final_state", AsyncMock(return_value=False)), \
+             patch("api.workflow.invalidate_workflow_state", AsyncMock()), \
+             patch("api.workflow.report_exception", report):
+            await _continue_workflow_background(sid, user_id=str(uid))
+        report.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_generate_documents_ctx_api_error_reraises_to_outer(self):
+        from utils.error_responses import no_api_key_error
+
+        uid = uuid.uuid4()
+        sid = str(uuid.uuid4())
+        await _ensure_user(uid)
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uid,
+                    workflow_status=WorkflowStatus.IN_PROGRESS.value,
+                    job_input_data={},
+                    user_data={},
+                )
+            )
+            await db.commit()
+        report = AsyncMock()
+        with patch("api.workflow.get_session", self._session_ctx()), \
+             patch(
+                 "utils.llm_context.require_user_llm_context",
+                 AsyncMock(side_effect=no_api_key_error()),
+             ), \
+             patch("api.workflow.JobApplicationWorkflow", MagicMock()), \
+             patch("api.workflow.broadcast_document_generation_started", AsyncMock()), \
+             patch("api.workflow._update_workflow_session_with_state", AsyncMock()), \
+             patch("api.workflow._update_job_application_with_final_state", AsyncMock(return_value=True)), \
+             patch("api.workflow.invalidate_workflow_state", AsyncMock()), \
+             patch("api.workflow.report_exception", report):
+            await _generate_documents_background(sid, user_id=str(uid))
+        report.assert_awaited_once()

@@ -466,7 +466,6 @@ class TestProfilePydanticModels:
 class TestProfileCompletionHelpers:
     def test_career_preferences_legacy_without_work_authorization(self) -> None:
         prof = UserProfile(
-            id=uuid.uuid4(),
             user_id=uuid.uuid4(),
             city="Austin",
             state="TX",
@@ -490,7 +489,6 @@ class TestProfileCompletionHelpers:
         try:
             async with _NullSessionLocal() as db:
                 prof = UserProfile(
-                    id=uuid.uuid4(),
                     user_id=uid,
                     city="Austin",
                     state="TX",
@@ -516,7 +514,7 @@ class TestProfileCompletionHelpers:
 
 class TestMergeResumeContact:
     def test_merge_resume_contact_fills_empty_fields(self) -> None:
-        prof = UserProfile(id=uuid.uuid4(), user_id=uuid.uuid4())
+        prof = UserProfile(user_id=uuid.uuid4())
         parsed = {
             "phone": "+1 555 0100",
             "linkedin_url": "https://linkedin.com/in/test",
@@ -529,7 +527,6 @@ class TestMergeResumeContact:
 
     def test_merge_resume_contact_skips_existing_and_invalid(self) -> None:
         prof = UserProfile(
-            id=uuid.uuid4(),
             user_id=uuid.uuid4(),
             phone="+1 existing",
             linkedin_url="https://existing.example",
@@ -599,6 +596,23 @@ class TestProfileEndpointDirectCalls:
             assert exc.value.status_code == 500
         finally:
             await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
+    async def test_update_basic_info_bad_token_id_is_422_not_500(self) -> None:
+        # Regression: validation_error from get_user_id_from_token must
+        # surface as 422, not be flattened into a 500 by the generic handler.
+        from utils.error_responses import APIError
+
+        bad_user = _current_user(uuid.uuid4(), "bad@example.com")
+        bad_user["id"] = "not-a-uuid"
+        bad_user["_id"] = "not-a-uuid"
+        with pytest.raises(APIError) as exc:
+            await update_basic_info(
+                BasicInfoRequest(**BASIC_INFO),
+                bad_user,
+                AsyncMock(),
+            )
+        assert exc.value.status_code == 422
 
     @pytest.mark.asyncio
     async def test_update_work_experience_create_path(self) -> None:
@@ -717,13 +731,11 @@ class TestProfileEndpointDirectCalls:
             async with _NullSessionLocal() as db:
                 db.add(
                     UserResumeAsset(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         storage_relative_path=f"{uid}/resume.txt",
                         original_filename="resume.txt",
                         mime_type="text/plain",
                         byte_size=10,
-                        sha256_hex="abc",
                     )
                 )
                 await db.commit()
@@ -912,13 +924,11 @@ class TestResumeCoverage:
             async with _NullSessionLocal() as session:
                 session.add(
                     UserResumeAsset(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         storage_relative_path="../escape",
                         original_filename="resume.txt",
                         mime_type="text/plain",
                         byte_size=1,
-                        sha256_hex="x",
                     )
                 )
                 await session.commit()
@@ -938,13 +948,11 @@ class TestResumeCoverage:
             async with _NullSessionLocal() as session:
                 session.add(
                     UserResumeAsset(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         storage_relative_path=f"{uid}/missing.txt",
                         original_filename="missing.txt",
                         mime_type="text/plain",
                         byte_size=1,
-                        sha256_hex="x",
                     )
                 )
                 await session.commit()
@@ -1140,6 +1148,40 @@ class TestApiKeyCoverage:
         finally:
             await _delete_user_data(uid)
 
+    @pytest.mark.asyncio
+    async def test_validate_api_key_huggingface_ok_and_bad_format(self) -> None:
+        uid, email = await _create_user_with_password()
+        try:
+            mock_client = AsyncMock()
+            mock_client.get = AsyncMock(return_value=MagicMock(status_code=200))
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=False)
+            with patch(
+                "api.profile.check_rate_limit",
+                AsyncMock(return_value=(True, 0)),
+            ), patch("httpx.AsyncClient", return_value=mock_client):
+                result = await validate_api_key_endpoint(
+                    ApiKeyRequest(api_key="hf_testtoken1234567890", provider="huggingface"),
+                    _current_user(uid, email),
+                )
+            assert result["valid"] is True
+            assert (
+                mock_client.get.call_args[0][0]
+                == "https://router.huggingface.co/v1/models"
+            )
+            # Bad token format is rejected before any HTTP call.
+            with patch(
+                "api.profile.check_rate_limit",
+                AsyncMock(return_value=(True, 0)),
+            ), pytest.raises(Exception) as exc:
+                await validate_api_key_endpoint(
+                    ApiKeyRequest(api_key="not-a-hf-token-value", provider="huggingface"),
+                    _current_user(uid, email),
+                )
+            assert exc.value.status_code == 422
+        finally:
+            await _delete_user_data(uid)
+
 
 # ---------------------------------------------------------------------------
 # Preferences
@@ -1184,7 +1226,7 @@ class TestPreferencesCoverage:
                     cover_letter_tone="conversational",
                     resume_length="detailed",
                     preferred_provider="gemini",
-                    preferred_model="gemini-2.5-flash",
+                    preferred_model="gemini-3.8-flash",
                 )
                 resp = await update_application_preferences(req, _current_user(uid, email), db)
                 assert resp.cover_letter_tone == "conversational"
@@ -1291,7 +1333,6 @@ class TestAccountDataCoverage:
             async with _NullSessionLocal() as db:
                 db.add(
                     UserProfile(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         city="Austin",
                         state="TX",
@@ -1312,7 +1353,6 @@ class TestAccountDataCoverage:
                 )
                 db.add(
                     WorkflowSession(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         session_id=str(uuid.uuid4()),
                         workflow_status="completed",
@@ -1471,7 +1511,6 @@ class TestAccountDataCoverage:
             async with _NullSessionLocal() as db:
                 db.add(
                     UserProfile(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         city="Austin",
                         state="TX",
@@ -1578,7 +1617,7 @@ class TestProfileCoverageRemaining:
             CareerPreferencesRequest.validate_desired_salary_range({"min": object()})
 
     def test_merge_resume_skips_invalid_url(self) -> None:
-        prof = UserProfile(id=uuid.uuid4(), user_id=uuid.uuid4())
+        prof = UserProfile(user_id=uuid.uuid4())
         _merge_resume_contact_into_profile_if_empty(
             prof,
             {"portfolio_url": "ftp://bad.example"},
@@ -1590,7 +1629,7 @@ class TestProfileCoverageRemaining:
         uid, email = await _create_user_with_password()
         try:
             async with _NullSessionLocal() as db:
-                db.add(UserProfile(id=uuid.uuid4(), user_id=uid))
+                db.add(UserProfile(user_id=uid))
                 await db.commit()
                 user = _current_user(uid, email)
                 await update_work_experience(WorkExperienceRequest(work_experience=[]), user, db)
@@ -1623,7 +1662,6 @@ class TestProfileCoverageRemaining:
             async with _NullSessionLocal() as session:
                 session.add(
                     UserProfile(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         city="Austin",
                         state="TX",
@@ -1684,13 +1722,11 @@ class TestProfileCoverageRemaining:
             async with _NullSessionLocal() as db:
                 db.add(
                     UserResumeAsset(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         storage_relative_path=f"{uid}/r.txt",
                         original_filename="r.txt",
                         mime_type="text/plain",
                         byte_size=4,
-                        sha256_hex="abc",
                     )
                 )
                 await db.commit()
@@ -1790,13 +1826,11 @@ class TestProfileCoverageRemaining:
             async with _NullSessionLocal() as db:
                 db.add(
                     UserResumeAsset(
-                        id=uuid.uuid4(),
                         user_id=uid2,
                         storage_relative_path=f"{uid2}/r.pdf",
                         original_filename="r.pdf",
                         mime_type="application/pdf",
                         byte_size=10,
-                        sha256_hex="x",
                     )
                 )
                 await db.commit()
@@ -1835,7 +1869,6 @@ class TestProfileCoverageRemaining:
                 )
                 db.add(
                     WorkflowSession(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         session_id=str(uuid.uuid4()),
                         workflow_status="completed",
@@ -1859,7 +1892,6 @@ class TestProfileCoverageRemaining:
             async with _NullSessionLocal() as db:
                 db.add(
                     UserProfile(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         city="Austin",
                         state="TX",
@@ -1934,7 +1966,6 @@ class TestProfileCoverageRemaining:
             async with _NullSessionLocal() as db:
                 db.add(
                     UserProfile(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         city="Austin",
                         state="TX",
@@ -1966,7 +1997,7 @@ class TestProfileCoverageRemaining:
         uid, email = await _create_user_with_password()
         try:
             async with _NullSessionLocal() as db:
-                db.add(UserProfile(id=uuid.uuid4(), user_id=uid, skills=["Python"]))
+                db.add(UserProfile(user_id=uid, skills=["Python"]))
                 await db.commit()
                 from api.profile import complete_profile
 
@@ -2167,7 +2198,6 @@ class TestProfileCoverageRemaining:
         try:
             async with _NullSessionLocal() as db:
                 existing = UserWorkflowPreferences(
-                    id=uuid.uuid4(),
                     user_id=uid,
                     workflow_gate_threshold=0.5,
                     auto_generate_documents=False,
@@ -2243,7 +2273,7 @@ class TestProfileCoverageRemaining:
         uid, email = await _create_user_with_password()
         try:
             async with _NullSessionLocal() as db:
-                db.add(UserProfile(id=uuid.uuid4(), user_id=uid))
+                db.add(UserProfile(user_id=uid))
                 user = (await db.execute(select(User).where(User.id == uid))).scalar_one()
                 user.gemini_api_key_encrypted = "enc"
                 await db.commit()
@@ -2413,13 +2443,11 @@ class TestProfileCoverageRemaining:
             async with _NullSessionLocal() as db:
                 db.add(
                     UserResumeAsset(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         storage_relative_path=f"{uid}/bad.txt",
                         original_filename="bad.txt",
                         mime_type="text/plain",
                         byte_size=1,
-                        sha256_hex="x",
                     )
                 )
                 await db.commit()

@@ -1,91 +1,27 @@
 ---
-description: PostHog analytics, GDPR cookie consent, and onboarding tour usage
+description: PostHog analytics gating, cookie-consent semantics, onboarding tour init — corrected mechanisms
 globs: ui/src/pages/analytics.ts,ui/src/pages/cookie-consent.ts,ui/src/pages/onboarding.ts,ui/src/analytics/**/*.ts,ui/src/cookie-consent/**/*.ts,ui/src/onboarding/**/*.ts
 alwaysApply: false
 ---
 
 # Analytics, Consent & Onboarding
 
-## PostHog Analytics
-```javascript
-// Track custom events
-Analytics.track('custom_event', { property: 'value' });
-Analytics.trackFeature('api_key_setup', 'clicked');
+Implementations: `ui/src/analytics/`, `ui/src/cookie-consent/`, `ui/src/onboarding/` (entries `pages/{analytics,cookie-consent,onboarding}.ts` assign `window.Analytics/CookieConsent/Onboarding`). CSS: cookie banner/modal in `app.css`; onboarding overlay CSS in `dashboard/index.html` nonce block — never JS-injected `<style>` (`security-middleware.mdc`; one live counterexample in `application-detail/toast.ts` is flagged debt, not precedent).
 
-// User identification (automatic on login)
-Analytics.identify(userId, { email });
+## Gating chain (in order — older text conflated steps 2–4)
+1. **`APP_CONFIG.posthogEnabled`** (`posthog_enabled`, default `false`, `config/settings.py`): disabled → `CookieConsent.init()` no-ops (no banner at all) and no PostHog hosts in CSP.
+2. **API key**: `Analytics.init()` no-ops without `POSTHOG_API_KEY` (`POSTHOG_HOST`/`POSTHOG_ENABLED` env names in settings).
+3. **Consent**: without it, `track/identify/page` **return immediately — nothing queues**. The queue fills only when consented-but-not-initialized, flushed on PostHog `loaded`. `init()` without consent just installs `storage` + `cookieConsentUpdated` listeners.
+4. PostHog defaults (`analytics/config.ts`): `autocapture/capture_pageview/pageleave: true`, `persistence: 'localStorage+cookie'`; stub loader `analytics/posthog-snippet.ts`.
 
-// Workflow events (automatic)
-Analytics.trackWorkflowStarted({ inputMethod: 'url' });
-Analytics.trackWorkflowCompleted({ matchScore: 0.85 });
-```
-Analytics only fires if the user has accepted analytics cookies. Events queue until consent is given.
+## Analytics API — honest callsite status
+`track/identify/page` exist in `ui/src/analytics/analytics.ts`, but **today the only live callsite is `window.Analytics.trackLogout()`** (`app/job-application-assistant.ts`). `identify` on login and `trackWorkflowStarted/Completed` are defined with **no callers** — do not describe them as automatic; wire callers deliberately if needed.
 
-## Cookie Consent
-```javascript
-// Check before storing non-essential data
-CookieConsent.hasConsent();  // true/false — accepts analytics cookies
+## Cookie consent semantics (two different checks — don't merge)
+- `CookieConsent.hasConsent()`: stored consent exists **and** `version === '1.0'` — regardless of the analytics value.
+- `hasAnalyticsConsent()` (`analytics/consent.ts`): parses `cookie_consent`, requires `analytics === true`, **no** version check.
+- `getPreferences()` defaults include `version` + `timestamp: null` (`storage.ts`); essential categories always on. Changes dispatch `cookieConsent` + `cookieConsentUpdated` CustomEvents; banner/modal wiring via `data-action` (`cookie-accept-all`, `cookie-reject-all`, `show-cookie-preferences`, …) in `cookie-consent/manager.ts`. API surface: `hasConsent/getPreferences/acceptAll/rejectAll/savePreferences`.
+- Playwright: mock consent must include `version: '1.0'` or the banner re-shows and eats clicks (`e2e-testing.mdc`).
 
-// Get full preferences
-CookieConsent.getPreferences();
-// { essential: true, functional: false, analytics: false }
-
-// Programmatic consent
-CookieConsent.acceptAll();
-CookieConsent.rejectAll();
-CookieConsent.savePreferences({ functional: true, analytics: true });
-```
-
-Cookie types:
-| Type | Required | Purpose |
-|------|----------|---------|
-| Essential | Always | Auth, session, security tokens |
-| Functional | Optional | User preferences, UI state |
-| Analytics | Optional | PostHog event tracking |
-
-## Onboarding Tour
-```javascript
-Onboarding.start();    // start tour
-Onboarding.reset();    // reset + show again
-Onboarding.skip();     // skip tour
-```
-
-Tour auto-shows on first dashboard visit when `localStorage.onboarding_completed` is missing.
-
-**Returning users:** if the key is missing but `GET /api/v1/applications/stats/overview` shows `total_applications > 0`, onboarding auto-completes silently (tour state is browser-local only — without this, clearing storage or switching browsers re-shows the tour).
-
-**Tour steps (conditional)** — copy lives in `ui/src/onboarding/steps.ts`:
-- Welcome *(always)* — RoleMule + tagline **One mule for every role.**
-- Install Chrome Extension *(always)* — Analyze This Job + Match Form To Profile + load-unpacked
-- Set Up Your AI Provider *(only when `needsApiKey` — user lacks `has_credentials` and Vertex is off)* — Gemini / OpenAI / Anthropic / Ollama
-- Analyze Job Postings *(always)* — paste / PDF·TXT·DOCX / extension; five-agent workflow
-- Career Tools & Beyond *(always — last step, "Next" becomes "Get Started ✓")* — Optimize CV, Mock Session, Outreach, Career Tools, CLI (`rolemule`)
-
-**`needsApiKey` condition** is evaluated by `checkServerApiKey()` which calls `GET /api/v1/profile/api-key/status` directly via `fetch()` with the user's auth token from `localStorage`. Prefer **`has_credentials || use_vertex_ai`** (multi-provider readiness). Legacy responses may still expose `has_user_key` / `server_has_key` — treat Vertex / credentials as the source of truth. The old implementation used `window.app.apiCall()` which is `undefined` on dashboard pages — always use direct `fetch()`.
-
-**CSS lives in `ui/dashboard/index.html`** inside the nonce-gated `<style nonce="...">` block — **never inject `<style>` from `ui/src/pages/onboarding.ts`**. Dynamically created `<style>` elements cannot carry a server-issued nonce and are silently blocked by the CSP `style-src` policy.
-
-## Cookie Consent — CSS Location
-
-All cookie banner and preferences modal CSS lives in **`ui/static/css/app.css`** under the `/* ── Cookie Consent Banner ── */` section.
-
-`ui/src/pages/cookie-consent.ts`'s `_addStyles()` method is intentionally emptied — it returns immediately without injecting anything. The old `document.createElement('style')` approach was blocked by CSP.
-
-**Never re-add dynamic style injection to `ui/src/pages/cookie-consent.ts`.**
-
-CSS class reference for cookie banner:
-- `#cookie-consent-banner` — fixed bottom bar, slides up via `.visible` class
-- `.cookie-consent-content` — flex layout, max-width 1200px
-- `.cookie-btn`, `.cookie-btn-accept`, `.cookie-btn-reject`, `.cookie-btn-secondary` — button variants
-- `#cookie-preferences-modal` — full-screen backdrop modal for cookie categories
-- `.cookie-modal-content`, `.cookie-modal-header`, `.cookie-modal-body`, `.cookie-modal-footer` — modal structure
-- `.cookie-category`, `.cookie-category-name`, `.cookie-required`, `.cookie-category-desc` — preference rows
-
-**"Tour" button in Settings → Privacy** calls `restartOnboarding()` which clears `localStorage` and immediately redirects to `/dashboard` — no intermediate banner. The tour fires automatically on arrival.
-
-## Environment Variables
-```bash
-POSTHOG_API_KEY=phc_xxxxx
-POSTHOG_HOST=https://us.i.posthog.com
-POSTHOG_ENABLED=false   # default; set to true to activate
-```
+## Onboarding tour (`ui/src/onboarding/`)
+Init path (`pages/onboarding.ts`): gates on `/dashboard` in pathname → `shouldShow()` → `userHasExistingApplications()` (hardcoded `/api/v1/applications/stats/overview` fetch) → returning users are **silently `markComplete()`d** → otherwise `start()` after 500ms. Stored value is a JSON record `{version: '2.0', completedAt}` — not a bare flag. Steps come from `ALL_STEPS` filtered by `needsApiKey` condition; overlay actions `onboarding-skip/prev/next` (last button “Get Started ✓”). Step copy lives in `onboarding/steps.ts` — **provider lists there are stale** (4 providers named; Settings has 9): the actual gate is `checkServerApiKey()` = `has_credentials || has_user_key || use_vertex_ai` via direct fetch with `getAuthToken()` (never `window.app.apiCall` — landing-only). Restart (`restartOnboarding`, `privacy.ts`): `removeItem('onboarding_completed')` + redirect — **not** a `localStorage` clear.

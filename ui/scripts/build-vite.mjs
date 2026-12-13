@@ -57,7 +57,8 @@ async function buildEntry(manifestKey, relSrc) {
       },
       rollupOptions: {
         output: {
-          inlineDynamicImports: true,
+          // Vite 8 (rolldown): single-file IIFE output is the lib-mode default
+          // (codeSplitting off); the old inlineDynamicImports flag is ignored.
           assetFileNames: 'assets/[name][extname]',
         },
       },

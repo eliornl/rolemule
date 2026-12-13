@@ -75,6 +75,14 @@ router = APIRouter()
 
 _MAX_ASSIGNMENT_VALUE: int = 8000
 
+# Never assign values to these control types server-side — the LLM prompt asks
+# nicely, but a hostile page label (prompt injection) must not be able to aim
+# a value at a password/file/hidden control. Enforced in _validate_assignments,
+# the single choke point for both LLM and deterministic-rule assignments.
+_BLOCKED_INPUT_TYPES = frozenset(
+    {"file", "password", "hidden", "submit", "button", "image", "reset"}
+)
+
 _RATE_LIMIT: int = 15
 _RATE_LIMIT_DEBUG: int = 200
 _RATE_WINDOW_S: int = 3600
@@ -299,6 +307,8 @@ def _validate_assignments(
             val = str(val) if val is not None else ""
         val = _sanitize_form_autofill_value(val)
         meta = fields_by_uid[uid]
+        if (meta.input_type or "").lower() in _BLOCKED_INPUT_TYPES:
+            continue
         if meta.max_length is not None and meta.max_length > 0 and len(val) > meta.max_length:
             val = val[: int(meta.max_length)]
         out.append(

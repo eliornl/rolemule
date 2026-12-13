@@ -31,11 +31,11 @@ def _is_openai_new_param_family(model: str) -> bool:
     """
     Return True for models that reject legacy Chat Completions params.
 
-    GPT-5 / o-series require ``max_completion_tokens`` (not ``max_tokens``)
+    GPT-5+ / o-series require ``max_completion_tokens`` (not ``max_tokens``)
     and typically reject non-default ``temperature``.
     """
     m = (model or "").strip().lower()
-    return m.startswith(("gpt-5", "o1", "o3", "o4"))
+    return m.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
 
 
 def _chat_completions_body(
@@ -49,15 +49,11 @@ def _chat_completions_body(
     payload: Dict[str, Any] = {
         "model": model,
         "messages": messages,
+        "max_completion_tokens": max_tokens,
     }
-    if _is_openai_new_param_family(model):
-        # GPT-5 / reasoning: max_tokens → 400; custom temperature often → 400
-        payload["max_completion_tokens"] = max_tokens
-        if temperature == 1.0:
-            payload["temperature"] = temperature
-    else:
+    # GPT-5+ / reasoning models reject non-default temperature (→ 400).
+    if not _is_openai_new_param_family(model) or temperature == 1.0:
         payload["temperature"] = temperature
-        payload["max_completion_tokens"] = max_tokens
     return payload
 
 
@@ -92,7 +88,7 @@ class OpenAIProvider:
         """Load OpenAI settings."""
         settings = get_settings()
         self.api_key: Optional[str] = getattr(settings, "openai_api_key", None)
-        self.default_model: str = getattr(settings, "openai_model", "gpt-5.6-luna")
+        self.default_model: str = getattr(settings, "openai_model", "gpt-6-luna")
         self.timeout = DEFAULT_TIMEOUT
         logger.info(
             "[LLM] Ready  model=%s  backend=OpenAI  key=%s",
@@ -116,6 +112,7 @@ class OpenAIProvider:
         if not effective_key:
             raise LLMError(
                 "No API key available. Configure OPENAI_API_KEY or provide a user key.",
+                status_code=401,
                 provider="openai",
             )
 
@@ -244,6 +241,7 @@ class OpenAIProvider:
         if not effective_key:
             raise LLMError(
                 "No API key available. Configure OPENAI_API_KEY or provide a user key.",
+                status_code=401,
                 provider="openai",
             )
         model_to_use = model or self.default_model
@@ -358,9 +356,10 @@ class OpenAIProvider:
             "model": model,
             "input": input_items,
             "tools": [{"type": "web_search"}],
-            "temperature": temperature,
             "max_output_tokens": max_tokens,
         }
+        if not _is_openai_new_param_family(model):
+            payload["temperature"] = temperature
         headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",

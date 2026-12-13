@@ -45,7 +45,9 @@ class TestGetInterviewPrep:
         assert resp.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_cache_hit_returns_200(self, authed_client):
+    async def test_cache_hit_foreign_session_returns_404(self, authed_client):
+        # Regression: a warm cache entry must never be served before the
+        # ownership check — the caller does not own this session.
         mock_cached = {
             "data": {"predicted_questions": {"behavioral": []}},
             "cached_at": "2026-01-01T00:00:00+00:00",
@@ -54,10 +56,7 @@ class TestGetInterviewPrep:
                    AsyncMock(return_value=mock_cached)):
             resp = await authed_client.get(f"{BASE}/{SESSION_ID}")
 
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["has_interview_prep"] is True
-        assert data["session_id"] == SESSION_ID
+        assert resp.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -116,10 +115,31 @@ class TestGenerateInterviewPrep:
         assert resp.status_code in (404, 200, 202)
 
     @pytest.mark.asyncio
-    async def test_rate_limited_returns_429(self, authed_client):
+    async def test_rate_limited_returns_429(self, authed_client_with_user):
+        token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
+        sec = get_security_settings()
+        uid = uuid.UUID(
+            jwt.decode(
+                token,
+                sec.jwt_config["secret_key"],
+                algorithms=[sec.jwt_config["algorithm"]],
+            )["sub"]
+        )
+        sid = str(uuid.uuid4())
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uid,
+                    workflow_status="completed",
+                    job_analysis={"job_title": "Dev"},
+                )
+            )
+            await db.commit()
+
         with patch("api.interview_prep.check_rate_limit",
                    AsyncMock(return_value=(False, 0))):
-            resp = await authed_client.post(f"{BASE}/{SESSION_ID}/generate")
+            resp = await authed_client_with_user.post(f"{BASE}/{sid}/generate")
         assert resp.status_code == 429
 
     @pytest.mark.asyncio
@@ -180,7 +200,6 @@ class TestInterviewPrepWithSession:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="completed",
@@ -205,7 +224,6 @@ class TestInterviewPrepWithSession:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="completed",
@@ -214,8 +232,7 @@ class TestInterviewPrepWithSession:
             )
             await db.commit()
 
-        with patch("api.interview_prep._check_api_key_available", AsyncMock(return_value=True)):
-            resp = await authed_client_with_user.post(f"{BASE}/{sid}/generate")
+        resp = await authed_client_with_user.post(f"{BASE}/{sid}/generate")
         assert resp.status_code == 422
 
     @pytest.mark.asyncio
@@ -232,8 +249,7 @@ class TestInterviewPrepWithSession:
             )
             await db.commit()
 
-        with patch("api.interview_prep._check_api_key_available", AsyncMock(return_value=True)):
-            resp = await authed_client_with_user.post(f"{BASE}/{session_id}/generate")
+        resp = await authed_client_with_user.post(f"{BASE}/{session_id}/generate")
         assert resp.status_code == 200
         assert resp.json()["status"] == "exists"
 
@@ -278,7 +294,6 @@ class TestInterviewPrepBackgroundTask:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     job_analysis={"job_title": "Dev"},
@@ -334,33 +349,6 @@ class TestInterviewPrepHelpers:
         uid = uuid.uuid4()
         assert _get_user_uuid({"id": str(uid)}) == uid
 
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_decrypt_failure(self):
-        from api.interview_prep import _get_user_api_key
-
-        mock_db = AsyncMock()
-        mock_db.execute = AsyncMock(side_effect=RuntimeError("decrypt fail"))
-        assert await _get_user_api_key(mock_db, uuid.uuid4()) is None
-
-    @pytest.mark.asyncio
-    async def test_check_api_key_server_vertex(self):
-        from api.interview_prep import _check_api_key_available
-        from utils.llm.availability import UserLLMContext
-
-        mock_db = AsyncMock()
-        ctx = UserLLMContext(
-            provider="gemini",
-            user_api_key=None,
-            preferred_model=None,
-            ready=True,
-        )
-        with patch(
-            "utils.llm_context.require_user_llm_context",
-            AsyncMock(return_value=(MagicMock(), ctx, None)),
-        ):
-            assert await _check_api_key_available(mock_db, uuid.uuid4()) is True
-
-
 class TestInterviewPrepDbEndpoints:
     """GET/POST/DELETE with real WorkflowSession rows."""
 
@@ -383,7 +371,6 @@ class TestInterviewPrepDbEndpoints:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="completed",
@@ -409,6 +396,19 @@ class TestInterviewPrepDbEndpoints:
         assert data["has_interview_prep"] is True
         assert data["interview_prep"]["predicted_questions"]
         cache_mock.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_cache_hit_owned_session_returns_200(
+        self, authed_client_with_user, prep_session,
+    ):
+        sid, prep = prep_session
+        mock_cached = {"data": prep, "cached_at": "2026-01-01T00:00:00+00:00"}
+        with patch("api.interview_prep.get_cached_interview_prep",
+                   AsyncMock(return_value=mock_cached)):
+            resp = await authed_client_with_user.get(f"{BASE}/{sid}")
+        assert resp.status_code == 200
+        assert resp.json()["has_interview_prep"] is True
+        assert resp.json()["session_id"] == sid
 
     @pytest.mark.asyncio
     async def test_status_with_generating_flag(
@@ -438,7 +438,6 @@ class TestInterviewPrepDbEndpoints:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="completed",
@@ -448,8 +447,6 @@ class TestInterviewPrepDbEndpoints:
             await db.commit()
 
         with (
-            patch("api.interview_prep._check_api_key_available", AsyncMock(return_value=True)),
-            patch("api.interview_prep._get_user_api_key", AsyncMock(return_value="key")),
             patch("api.interview_prep.set_interview_prep_generating", AsyncMock(return_value=True)),
             patch("api.interview_prep._generate_interview_prep_background", AsyncMock()),
         ):
@@ -463,8 +460,6 @@ class TestInterviewPrepDbEndpoints:
     ):
         sid, _ = prep_session
         with (
-            patch("api.interview_prep._check_api_key_available", AsyncMock(return_value=True)),
-            patch("api.interview_prep._get_user_api_key", AsyncMock(return_value="key")),
             patch("api.interview_prep.invalidate_interview_prep", AsyncMock()) as inv,
             patch("api.interview_prep.set_interview_prep_generating", AsyncMock(return_value=True)),
             patch("api.interview_prep._generate_interview_prep_background", AsyncMock()),
@@ -493,7 +488,6 @@ class TestInterviewPrepDbEndpoints:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="completed",
@@ -503,7 +497,6 @@ class TestInterviewPrepDbEndpoints:
             await db.commit()
 
         with (
-            patch("api.interview_prep._check_api_key_available", AsyncMock(return_value=True)),
             patch("api.interview_prep.set_interview_prep_generating", AsyncMock(return_value=False)),
         ):
             resp = await authed_client_with_user.post(f"{BASE}/{sid}/generate")
@@ -524,7 +517,6 @@ class TestInterviewPrepDbEndpoints:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="completed",
@@ -544,7 +536,7 @@ class TestInterviewPrepDbEndpoints:
         assert resp.json().get("error_code") == "CFG_6001"
 
     @pytest.mark.asyncio
-    async def test_background_failure_broadcasts_and_persists_error(
+    async def test_background_failure_broadcasts_error(
         self, authed_client_with_user,
     ):
         from api.interview_prep import _generate_interview_prep_background
@@ -563,7 +555,6 @@ class TestInterviewPrepDbEndpoints:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     job_analysis={"job_title": "Dev"},
@@ -624,3 +615,47 @@ class TestInterviewPrepDbEndpoints:
         uid = uuid.uuid4()
         assert _get_user_uuid({"id": uid}) == uid
 
+
+
+class TestDeleteBranchCoverage:
+    @pytest.mark.asyncio
+    async def test_delete_generic_failure_returns_500(
+        self, authed_client_with_user
+    ):
+        import jwt as _jwt
+
+        from config.settings import get_security_settings
+        from models.database import WorkflowSession as _WS
+        from tests.test_api.conftest import _NullSessionLocal as _NSL
+
+        token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
+        sec = get_security_settings()
+        uid = uuid.UUID(
+            _jwt.decode(
+                token, sec.jwt_config["secret_key"], algorithms=[sec.jwt_config["algorithm"]]
+            )["sub"]
+        )
+        sid = str(uuid.uuid4())
+        async with _NSL() as db:
+            db.add(
+                _WS(
+                    session_id=sid,
+                    user_id=uid,
+                    workflow_status="completed",
+                    job_analysis={"job_title": "Engineer", "company_name": "Co"},
+                    interview_prep={"predicted_questions": {}},
+                )
+            )
+            await db.commit()
+        with (
+            patch(
+                "api.interview_prep.invalidate_interview_prep",
+                AsyncMock(side_effect=RuntimeError("kv down")),
+            ),
+            patch(
+                "api.interview_prep.is_interview_prep_generating",
+                AsyncMock(return_value=False),
+            ),
+        ):
+            resp = await authed_client_with_user.delete(f"{BASE}/{sid}")
+        assert resp.status_code == 500

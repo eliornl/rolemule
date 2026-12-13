@@ -63,7 +63,6 @@ async def _ensure_profile_for_token(
         await session.execute(update(User).where(User.id == uid).values(**user_vals))
         session.add(
             UserProfile(
-                id=uuid.uuid4(),
                 user_id=uid,
                 professional_title="Engineer",
                 years_experience=5,
@@ -245,7 +244,6 @@ class TestExtensionAutofillMap:
             await session.execute(update(User).where(User.id == uid).values(profile_completed=True))
             session.add(
                 UserProfile(
-                    id=uuid.uuid4(),
                     user_id=uid,
                     professional_title="Engineer",
                     years_experience=3,
@@ -538,6 +536,26 @@ class TestExtensionAutofillHelpers:
         raw = [{"field_uid": "0", "value": "Roboflow&#x27;s mission"}]
         out = _validate_assignments(raw, fields)
         assert out[0].value == "Roboflow's mission"
+
+    def test_validate_assignments_blocks_sensitive_input_types(self):
+        # Server-side enforcement: assignments to file/password/hidden (and
+        # button-like) controls are dropped even if the LLM proposes them.
+        from api.extension_autofill import AutofillFieldIn, _validate_assignments
+
+        fields = {
+            "0": AutofillFieldIn(field_uid="0", tag="input", input_type="password", label_text="Password"),
+            "1": AutofillFieldIn(field_uid="1", tag="input", input_type="file", label_text="Resume"),
+            "2": AutofillFieldIn(field_uid="2", tag="input", input_type="hidden", label_text="Token"),
+            "3": AutofillFieldIn(field_uid="3", tag="input", input_type="text", label_text="Email"),
+        }
+        raw = [
+            {"field_uid": "0", "value": "secret"},
+            {"field_uid": "1", "value": "resume.pdf"},
+            {"field_uid": "2", "value": "tok"},
+            {"field_uid": "3", "value": "a@b.com"},
+        ]
+        out = _validate_assignments(raw, fields)
+        assert [a.field_uid for a in out] == ["3"]
 
 
 class TestExtensionAutofillDeterministicRules:
@@ -1620,7 +1638,6 @@ class TestExtensionAutofillHelperFunctions:
         async with _NullSessionLocal() as session:
             session.add(
                 UserResumeAsset(
-                    id=uuid.uuid4(),
                     user_id=uid,
                     original_filename="resume.pdf",
                     mime_type="application/pdf",

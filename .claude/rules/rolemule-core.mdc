@@ -1,134 +1,39 @@
 ---
-description: Core RoleMule conventions — app name, error system, JSON serialization, background tasks
+description: Core RoleMule conventions — app name, error system, dedupe invariants, background tasks, workflow-failure invariant
 alwaysApply: true
 ---
 
 # RoleMule Core Conventions
 
-## App Name
-The product name is **RoleMule**. Use `settings.app_name` in templates. The repo/folder name is `rolemule`.
+Canonical-detail map: PAT/auth → `auth-patterns.mdc`; uploads → `security-python.mdc`; BYOK readiness → `llm-integration.mdc`; graph/checkpoint internals → `agent-patterns.mdc`; dashboard UI side → `dashboard-home.mdc`. This file keeps only cross-cutting invariants.
 
-## Standardized Error System
-**Never raise bare `HTTPException` — always use `APIError` or the factory functions from `utils/error_responses.py`.**
+## App name
+Product: **RoleMule** (`settings.app_name` in templates). Repo folder: `rolemule`.
 
-```python
-from utils.error_responses import APIError, ErrorCode, create_error_response
-from utils.error_responses import unauthorized_error, forbidden_error, not_found_error, validation_error, rate_limit_error, internal_error, no_api_key_error
+## Error system — never bare `HTTPException`
+Always `APIError` / factories from `utils/error_responses.py` (`unauthorized_error`, `forbidden_error`, `not_found_error`, `validation_error`, `rate_limit_error`, `internal_error`, `no_api_key_error`, `account_locked_error`, `external_service_error`, `not_implemented_error`). Namespaces: `AUTH_1xxx`, `VAL_2xxx`, `RES_3xxx`, `RATE_4xxx`, `EXT_5xxx`, `CFG_6xxx`, `INT_9xxx`. `ErrorDetail` shape: `{field, message, code}`.
+- `CFG_6001` (no usable LLM context, HTTP 422): use `no_api_key_error()` via the shared gate `require_user_llm_context(db, user_id)` (`utils/llm_context.py`) — **never `validation_error()`** (frontend keys off `error_code === 'CFG_6001'`). Readiness details: `llm-integration.mdc` (9 providers; no legacy-Gemini fallback in `resolve_user_llm_context`).
+- Auth deps beyond `get_current_user`: `require_admin`, `get_current_user_with_complete_profile` (`utils/auth.py`).
 
-# Raise typed errors
-raise APIError(ErrorCode.AUTH_INVALID_CREDENTIALS, "Invalid email or password", status_code=401)
+## Dedupe invariants (`POST /api/v1/workflow/start` + post-start)
+`RES_3002` (409, `ErrorCode.RESOURCE_ALREADY_EXISTS`) when a non-deleted application matches by **any** of: canonical URL (`_canonical_job_url`); normalized title+company (both non-empty, case-insensitive); content fingerprint (SHA-256 of NFKC-normalized, lowercased, whitespace-collapsed text via `_fingerprint_job_content`; only when normalized length **≥ 80**). `details` carries ids as `ErrorDetail`s (`field="application_id"`, `code="DUPLICATE_APPLICATION"`). The `workflow_creating:{user_id}` lock (in-process `LocalKV`, `caching-redis.mdc`) is released before raising — in the duplicate branch **and** the outer `except HTTPException` handler.
+Post-start (analyzer-detected duplicates can still slip start-time checks):
+1. `_is_duplicate_after_analyzer()` (`workflows/job_application_workflow.py`, merged state) via `find_conflicting_job_application()` (`utils/application_dedupe.py`) — effective title/company with `job_analysis` fallback. On conflict the node emits `broadcast_agent_update(status="failed")`; `workflow_error` follows via the error handler. Use `logger.info` — `StructuredLogger` has **no `.info`**.
+2. Final write is guarded by partial unique index `uq_user_job_company_active` on `(user_id, job_title, company_name)`. On `IntegrityError` for a successful run: **never retry without title/company** (leaves duplicate cards). Instead `_revert_workflow_session_after_duplicate_job_constraint()` + `_soft_delete_job_application_for_failed_workflow()` + `broadcast_workflow_error`, return `True`. Note the early title/company write inside `_save_workflow_state` (savepoint) can fire this earlier than the final path.
+Frontend/extension treat `RES_3002` as warning-style, not failure (`dashboard-home.mdc`).
+URL-only starts still create a session (`InputMethod.URL`) that the analyzer **rejects** (“Unknown job input method”) — `job_url` is metadata (dedupe + View-posting link), not a fetch source. Persist only http(s) (`effective_job_url` guard in `start_workflow`); UI shows `#jobUrlLink` only for `/^https?:\/\//` (`ui/src/application-detail/load.ts`).
 
-# Or use convenience constructors
-raise not_found_error("Workflow session")
-raise unauthorized_error()
-raise rate_limit_error(retry_after=3600)
-raise no_api_key_error()   # when neither user key nor server key is configured
-```
+## Job file upload
+Limits/magic/bounded-read: `security-python.mdc` (canonical). Here only: 5 MB max, `.pdf/.txt/.docx`, extracted text < 50 chars rejected (`MIN_EXTRACTED_JOB_FILE_TEXT_LEN`).
 
-Error codes follow a namespace pattern:
-- `AUTH_1xxx` — authentication/authorization
-- `VAL_2xxx` — validation
-- `RES_3xxx` — resource not found/conflict
-- `RATE_4xxx` — rate limiting
-- `EXT_5xxx` — external service errors
-- `CFG_6xxx` — configuration errors (e.g. missing API key)
-- `INT_9xxx` — internal server errors
+## JSON responses
+`CustomJSONResponse` (`main.py`) serializes UUID/datetime via `serialize_object_for_json()` — never manual `.isoformat()`/`str(uuid)` in response dicts.
 
-### Personal access tokens (PAT)
+## Background tasks
+`get_database()` is request-scoped — use `get_session()` (`utils/database.py`; auto-commits on clean exit, so manual `db.commit()` is usually redundant). Top-level `except`: `await report_exception(exc, user_id=user_id)` + `logger.*(..., exc_info=True)` with `%s`/`sanitize_log_value()` (`logging-patterns.mdc`).
 
-Long-lived CLI/automation auth (`rm_pat_` prefix). Implementation: `utils/personal_access_tokens.py`, migration `20260708_024`, API `POST/GET/DELETE /api/v1/auth/tokens`. `get_current_user` and WebSocket auth check PAT before JWT. Plaintext shown once on create; SHA-256 hash stored. Revoke all user PATs on password change, password reset, and account delete (with JWT invalidation).
+## Routes & health
+All routes `/api/v1/{prefix}`; legacy `/api/{prefix}` mounts exist (`include_in_schema=False`) — never add to legacy only. `GET /health` always 200 (status in body). `GET /api/v1/cache/stats` is **admin-only** (`caching-redis.mdc`).
 
-### `CFG_6001` — No API Key (`no_api_key_error()`)
-Use `no_api_key_error()` (HTTP 422, `error_code: "CFG_6001"`) whenever an LLM-backed endpoint is called but the user is not ready to run LLM. **Never use `validation_error()` for this case** — the dedicated code lets the frontend detect it and render a targeted "Add your API key → Settings" prompt instead of a generic error toast.
-
-Prefer the shared gate:
-
-```python
-from utils.llm_context import require_user_llm_context
-
-user, llm_ctx, prefs = await require_user_llm_context(db, user_id)
-# raises no_api_key_error() when not ready
-# llm_ctx.provider / llm_ctx.user_api_key / llm_ctx.preferred_model
-```
-
-Readiness rules (`resolve_user_llm_context`):
-- User must have `preferred_provider` (`gemini` | `openai` | `anthropic` | `ollama`), **or** a legacy Gemini BYOK key (treated as gemini).
-- Cloud providers require a decryptable BYOK key for that provider.
-- Ollama needs no key; `USE_VERTEX_AI=true` forces Gemini without user key.
-- Server `GEMINI_API_KEY` / `LLM_PROVIDER` alone do **not** satisfy user gates.
-
-The frontend (`ui/src/pages/dashboard-new-application.ts`) checks `error_code === 'CFG_6001'` and calls `showApiKeyAlert()`, which renders a dismissible warning banner with a direct link to `/settings?tab=ai-setup`.
-
-### `RES_3002` — Duplicate job application (`POST /api/v1/workflow/start`)
-
-`ErrorCode.RESOURCE_ALREADY_EXISTS` — HTTP **409**, `error_code: "RES_3002"`. Returned when the user already has a **non-deleted** `JobApplication` that matches the new start request by **any** of:
-
-1. **Canonical job URL** — compared after normalizing scheme/host/path/query (see `_canonical_job_url` in `api/workflow.py`).
-2. **Normalized title + company** — both must be non-empty on the request and on the existing row; compared case-insensitively after trim/collapse whitespace.
-3. **Content fingerprint** — SHA-256 of normalized job text, stored under `WorkflowSession.job_input_data["content_fingerprint"]`. Normalization in `_fingerprint_job_content` (`api/workflow.py`) uses Unicode **NFKC**, strips zero-width characters, then collapses whitespace so extension-extracted text and manual paste of the same posting hash the same. Only computed when normalized text length is **≥ 80** characters (constant `_MIN_JOB_CONTENT_FINGERPRINT_CHARS`; short paste-ins are not fingerprinted).
-
-`details` includes `application_id` and, when present, `session_id` (`DUPLICATE_APPLICATION`). The handler **releases** the Redis `workflow_creating:{user_id}` lock before raising so the client is not stuck behind a stale lock.
-
-**Frontend:** `ui/src/pages/dashboard-new-application.ts` (and shared `ui/src/shared/api.ts`), `extension/popup/popup.js`, and `extension/background/service-worker.js` should treat `RES_3002` as a **warning-style** user message (not a hard failure).
-
-### Workflow job file upload (`POST /api/v1/workflow/start` — `job_file`)
-
-Multipart uploads for the job description support **`.pdf`**, **`.txt`**, and **`.docx`**. Limits and validation live in `api/workflow.py`:
-
-- **Max size:** **5 MB** (`MAX_FILE_SIZE`) — stricter than profile resume upload (10 MB).
-- **Magic bytes (`_JOB_FILE_MAGIC`):** `.pdf` → `%PDF`; `.docx` → `PK\x03\x04` (Office Open XML / ZIP); `.txt` → no fixed signature (UTF-8 decode validated).
-- **Extraction:** PDF → `extract_text_from_pdf`; TXT → UTF-8 decode; DOCX → `extract_text_from_docx()` (`docx2txt`, from `utils/resume_parser`).
-- **Not supported:** legacy binary **`.doc`** (Word 97–2003) — users should save as `.docx` or PDF, or paste text.
-
-### Posting URL metadata (`job_url`) — not fetch-from-URL
-
-The app **does not** fetch job descriptions from a pasted URL (that input method was removed). It **does** store an optional **http(s) posting URL** for dedupe and a **View posting** link on the application detail page.
-
-- **Sources:** extension `source_url` (Form/JSON), optional `job_url` on manual/dashboard submit, or canonical URL when the legacy JSON `WorkflowStartRequest.job_url` path is used.
-- **Persist:** `effective_job_url` → `job_applications.job_url` and duplicate check via `_canonical_job_url`.
-- **Guard:** In `start_workflow`, discard `effective_job_url` (and clear `source_url`) when the scheme is not `http://` or `https://` — Form fields are not Pydantic-validated like `WorkflowStartRequest.job_url`.
-- **UI:** `ui/src/pages/application-detail.ts` shows `#jobUrlLink` only when `job_url` matches `/^https?:\/\//`.
-
-### Duplicate job after start (workflow run — not `RES_3002`)
-
-Start-time dedupe can miss when **`detected_title` / `detected_company` are absent** (e.g. extension sends only `job_text`) or fingerprints differ slightly. Two additional layers enforce the same user-facing copy as `RES_3002` (*You already have an application for this job…*):
-
-1. **After Job Analyzer** — In `workflows/job_application_workflow.py`, `_maybe_fail_duplicate_job_after_analyzer()` runs during `_save_workflow_state` when the analyzer has completed. It calls `find_conflicting_job_application()` in `utils/application_dedupe.py`, which compares **effective** title+company the same way the list API does: `job_applications.job_title` / `company_name` with fallback to `workflow_sessions.job_analysis` when columns are empty. If another non-deleted row matches (excluding the current session), the workflow **fails** at the analyzer step (`job_analyzer` → failed, `broadcast_workflow_error`). Use **`logger.info`**, not `structured_logger.info` — `StructuredLogger` has no `.info` method.
-
-2. **Final `job_applications` update** — Active rows are unique per user on **`(user_id, job_title, company_name)`** (`uq_user_job_company`, partial index where `deleted_at IS NULL`). In `api/workflow.py`, `_update_job_application_with_final_state()` applies the completed title/company after `_update_workflow_session_with_state()` commits. If that `UPDATE` raises **`IntegrityError`** for a **successful** workflow (duplicate triple), **do not** retry without title/company — that left duplicate cards visible via `job_analysis` fallbacks. Instead: **`_revert_workflow_session_after_duplicate_job_constraint()`** (failed + strip JSONB + same message), **`_soft_delete_job_application_for_failed_workflow()`**, **`broadcast_workflow_error`**, return **`True`** so the background task does not log a misleading “completed successfully”.
-
-## Custom JSON Response
-The app uses a `CustomJSONResponse` (defined in `main.py`) as `default_response_class`. It calls `serialize_object_for_json()` to handle `uuid.UUID` and `datetime` objects automatically. Do not add manual `.isoformat()` or `str(uuid)` calls in response dicts — they will be serialized correctly.
-
-```python
-from utils.json_utils import serialize_object_for_json
-```
-
-## Background Tasks — Use `get_session()`, not `get_database()`
-FastAPI's `get_database()` is a **request-scoped** dependency. Background tasks run outside the request lifecycle. Always use the context manager:
-
-```python
-from utils.database import get_session
-
-async def _my_background_task(session_id: str):
-    async with get_session() as db:
-        result = await db.execute(select(WorkflowSession).where(...))
-        # ...
-        await db.commit()
-```
-
-## Route Prefixes
-All API routes: `/api/v1/{router_prefix}`. Legacy backward-compat routes at `/api/{router_prefix}` (no version, `include_in_schema=False`). Never add new endpoints to legacy prefix only.
-
-## Health Check
-`GET /health` — always returns HTTP 200, health status in body. `GET /api/v1/cache/stats` — Redis cache stats for monitoring.
-
-## Workflow failure — no partial client data
-
-When **any** workflow agent fails, the run is terminal (`workflow_status = failed`). Do not leave partial agent JSON blobs exposed on `workflow_sessions` or show inconsistent cards on the dashboard.
-
-- **`workflows/job_application_workflow.py`**: `add_error()` stores **plain** user-facing strings (no `[agent_name]` prefix in `error_messages`). The LangGraph graph routes to `_error_handler_node` when profile matching or company research does not complete successfully; parallel resume + cover letter both must succeed or the step fails entirely. **`_clear_agent_outputs_for_failed_workflow()`** clears in-memory outputs; **`_save_workflow_state`** nulls all five agent JSONB columns when status is `failed`.
-- **`api/workflow.py`**: `_update_workflow_session_with_state()` nulls agent JSONB on failed final state; **`_strip_agent_outputs_on_session_model()`** and raw `UPDATE` nulls on background-task error paths; **`_soft_delete_job_application_for_failed_workflow()`** hides the dashboard row when those code paths run.
-- **`api/applications.py`**: **`_dashboard_application_visibility_filter()`** — list + stats **LEFT JOIN** `workflow_sessions` and exclude rows where `workflow_sessions.workflow_status = 'failed'`, so a row still marked `processing` on `job_applications` does not appear as a phantom FAILED card.
-
-Use **`user_facing_message_from_llm_exception()`** (`utils/llm_client.py`) when converting LLM exceptions to user-visible strings.
+## Workflow failure — no partial client data (invariant)
+Any agent failure → terminal `failed`, all five agent outputs nulled, dashboard rows hidden. Mechanism (graph nodes, `_error_handler_node`, `_save_workflow_state` nulling, `EXISTS`-based visibility filter in `api/applications.py` — **not** a LEFT JOIN): `agent-patterns.mdc` + `database-patterns.mdc`. `user_facing_message_from_llm_exception()` (`utils/llm_client.py`) for user-visible LLM errors.

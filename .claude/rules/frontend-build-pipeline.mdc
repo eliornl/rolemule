@@ -1,80 +1,34 @@
 ---
-description: Frontend asset build pipeline — Vite+TS page entries, esbuild CSS, asset_url()
+description: Frontend build — dual Vite/esbuild pipeline, entries manifest, typecheck split, asset_url fallback
 globs: ui/**/*.html,ui/src/**/*.ts,ui/static/css/**/*.css,ui/build.mjs,ui/scripts/**/*.mjs,ui/package.json,ui/vite.entries.json
 alwaysApply: false
 ---
 
 # Frontend Build Pipeline
 
-RoleMule uses a **dual pipeline** unified by `ui/scripts/build-all.mjs`:
+Canonical: `ui/package.json` scripts + `ui/vite.entries.json` + `Dockerfile`. (There is **no macOS-quarantine stripping** in any Makefile/Justfile target — older rule text claiming `make setup`/`build-frontend` handles Gatekeeper was false; `Makefile` build target is a bare `cd ui && npm run build`.)
 
-1. **Legacy esbuild** (`ui/build.mjs`) — minifies and content-hashes **CSS** only.
-2. **Vite** (`ui/scripts/build-vite.mjs`) — bundles each TypeScript page entry from `ui/vite.entries.json` as an IIFE, emits **hidden source maps** (`.js.map` on disk, no `sourceMappingURL` in the bundle), content-hashes JS, and writes `vite-manifest.json`.
-3. **Merge** — Vite keys override legacy keys in `ui/static/dist/manifest.json`.
+## Pipeline
+`scripts/build-all.mjs`: legacy CSS via esbuild → Vite IIFE per entry in `vite.entries.json` (25 entries, all TS) → Vite manifest wins on merge. Built bundles: `ui/static/dist/js/<name>.<hash>.js` (hashed — never reference by bare name in templates; source pages are `ui/src/pages/<name>.ts`). `sourcemap: 'hidden'`.
 
-Jinja templates still use `{{ asset_url('js/...') }}` / `{{ asset_url('css/...') }}`. FastAPI resolves hashed paths via `asset_url()` in `main.py`.
+## Commands (`ui/package.json`)
+- `npm run build` — full dual pipeline. `make build-frontend` is the repo-level wrapper.
+- `npm run build:watch` — **CSS only** (esbuild watch). No Vite watch exists; TS changes need a rebuild.
+- `npm run typecheck` (CI) uses **`tsconfig.ci.json`, which enumerates every page + feature dir explicitly** — a new entry/dir not added there is silently un-typechecked in CI. `typecheck:all` (full `tsconfig.json`) is the local superset. Run both types before adding pages (`ci.yml` typecheck step).
+- Tests: Vitest co-located `*.test.ts` (in `shared/` + `ui/src/toolchain.test.ts`).
 
-## Source of truth
+## Adding a page
+1. Entry in `ui/vite.entries.json` (thin wrapper over a feature dir — see `frontend-js-strict.mdc`).
+2. Add to `ui/tsconfig.ci.json` include list (**CI gate — easy to forget**).
+3. If the entry assigns `window.*`, declare it in `ui/src/vite-env.d.ts`.
+4. Template loads it via `asset_url('js/<name>.js')` (below). CI order: `npm ci → typecheck → test → build`.
 
-| Kind | Location |
-|------|----------|
-| Page / global scripts | `ui/src/pages/*.ts` (registered in `ui/vite.entries.json`) |
-| Shared TS modules | `ui/src/shared/*.ts` |
-| CSS | `ui/static/css/` (still esbuild-minified) |
-| Build output | `ui/static/dist/` (gitignored) |
-
-## Running the Build
-
-```bash
-cd ui
-npm install
-npm run build          # unified: legacy + vite + merge
-npm run typecheck      # tsc --noEmit
-npm run test           # vitest
-```
-
-**macOS** — use Make targets (quarantine strip for `node_modules` binaries):
-
-```bash
-make build-frontend
-make setup
-```
-
-**Windows** — `just build-frontend` / `just setup`.
-
-In development, `asset_url()` re-reads `manifest.json` every request when not in production — hard-refresh after `npm run build`.
-
-## Adding a New Page Script
-
-1. Create `ui/src/pages/my-page.ts`
-2. Add to `ui/vite.entries.json`: `"js/my-page.js": "src/pages/my-page.ts"`
-3. Reference in the template: `{{ asset_url('js/my-page.js') }}`
-4. Run `npm run build` / `make build-frontend`
-
-## Migrating a leftover legacy file
-
-```bash
-cd ui
-node scripts/migrate-js-to-ts.mjs js/some-file.js
-npm run build
-```
-
-## asset_url()
-
-Unchanged: production uses `/static/dist/<hashed>`; missing manifest falls back to `/static/<path>`.
-
-## Source maps (production)
-
-Vite builds use `sourcemap: 'hidden'`: hashed `*.js.map` files are written next to bundles under `ui/static/dist/js/` for server-side debugging, but browsers do not auto-load them (no comment in the bundle). Do not expose `/static/dist/js/*.map` publicly unless you accept revealing TS source structure.
-
-**Legacy note:** hand-authored files under `ui/static/js/` are obsolete once a page is registered in `ui/vite.entries.json`. Prefer deleting orphans (e.g. old `dashboard.js`) rather than editing them.
+## asset_url() (`main.py`)
+Manifest hit → `/static/dist/<hashed>`. **Manifest miss → `/static/<path>` fallback** — vendor assets (fonts/Bootstrap/FontAwesome in `base.html`) and favicons rely on it; screenshots under `/static/img/screenshots/` are hardcoded paths by design (not hashed, not in manifest). Never hardcode `/static/js/` or `/static/css/` in templates.
+Manifest is re-read from disk per request only when `settings.debug` — in dev a rebuild + hard-refresh suffices, no restart.
 
 ## CI / Docker
+Docker stage 0 copies `tsconfig.json` + `vite.config.ts` only (not `tsconfig.ci.json`/`vitest.config.ts`) and runs `npm run build` — **no typecheck/test in the image build**. Don't claim image-verified types.
 
-- CI `frontend-build` job: `npm ci` → `typecheck` → `test` → `build`
-- Dockerfile Stage 0 copies `ui/src`, Vite/TS configs, and runs `npm run build`
-
-## Non-Negotiable
-
-Never write `src="/static/js/..."` or `href="/static/css/..."` in templates.
-Always use `{{ asset_url('js/...') }}` / `{{ asset_url('css/...') }}`.
+## Marketing site mirror
+`scripts/sync_marketing_site_assets.sh` syncs CSS/FA/`landing.js`/screenshots → `site/assets/` (deployed by `.github/workflows/pages.yml`); `site/index.html` is hand-tuned and never overwritten by the sync. Editing only `ui/index.html` desyncs GitHub Pages (`landing-page.mdc`).

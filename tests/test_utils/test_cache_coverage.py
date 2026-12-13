@@ -22,7 +22,6 @@ from utils.cache import (
     get_cache_stats,
     get_login_attempts,
     get_redis_or_none,
-    invalidate_all_user_profile_caches_sync,
     invalidate_user_llm_cache,
     is_cv_optimization_running,
     is_interview_prep_generating,
@@ -183,27 +182,6 @@ async def test_invalidate_user_llm_cache_scan_error() -> None:
     mock_redis.scan = AsyncMock(side_effect=RuntimeError("scan fail"))
     with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
         assert await invalidate_user_llm_cache("u1") == 0
-
-
-def test_invalidate_all_user_profile_caches_sync_batch_and_exception() -> None:
-    mock_client = MagicMock()
-    keys = [f"k{i}" for i in range(501)]
-    mock_client.scan_iter.return_value = iter(keys)
-    mock_client.delete.return_value = 501
-    mock_ctx = MagicMock()
-    mock_ctx.__enter__ = MagicMock(return_value=mock_client)
-    mock_ctx.__exit__ = MagicMock(return_value=False)
-
-    with patch("redis.Redis.from_url", return_value=mock_ctx), \
-         patch("utils.cache.get_settings") as gs:
-        gs.return_value = MagicMock(cache_version="v1", redis_url="redis://localhost")
-        deleted = invalidate_all_user_profile_caches_sync()
-        assert deleted == 1002
-
-    with patch("redis.Redis.from_url", side_effect=RuntimeError("redis down")), \
-         patch("utils.cache.get_settings") as gs:
-        gs.return_value = MagicMock(cache_version="v1", redis_url="redis://localhost")
-        assert invalidate_all_user_profile_caches_sync() == 0
 
 
 @pytest.mark.asyncio

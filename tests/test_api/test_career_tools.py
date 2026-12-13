@@ -16,7 +16,7 @@ Endpoints:
 
 import uuid
 import pytest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from tests.test_api.conftest import _NullSessionLocal
 
@@ -40,7 +40,9 @@ REJECTION_RESULT = {
     "likely_reasons": ["Missing Kubernetes"],
     "improvement_suggestions": [],
     "positive_signals": [],
-    "follow_up_recommended": False,
+    "follow_up_recommended": True,
+    "follow_up_subject": "Re: Engineer Application",
+    "follow_up_body": "Dear Hiring Team,\n\nBest regards,",
     "encouragement": "Keep going!",
     "generated_at": "2026-01-01T00:00:00+00:00",
     "version": "1.0",
@@ -245,6 +247,46 @@ class TestRejectionAnalysis:
             )
         assert resp.status_code == 200
         assert "analysis_summary" in resp.json()
+
+    @pytest.mark.asyncio
+    async def test_follow_up_subject_and_body_reach_response(self, authed_client):
+        """Agent emits subject/body separately; API must not drop them."""
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
+             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
+             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
+             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
+             patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze",
+                   AsyncMock(return_value=REJECTION_RESULT)):
+            resp = await authed_client.post(
+                f"{BASE}/rejection-analysis",
+                json={"rejection_email": "Dear John, we regret to inform you..."},
+            )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["follow_up_subject"] == "Re: Engineer Application"
+        assert body["follow_up_body"] == "Dear Hiring Team,\n\nBest regards,"
+        # Backward-compatible assembled template for existing clients.
+        assert body["follow_up_template"] == (
+            "Subject: Re: Engineer Application\n\nDear Hiring Team,\n\nBest regards,"
+        )
+
+    @pytest.mark.asyncio
+    async def test_filtered_result_is_not_cached(self, authed_client):
+        """Degraded fallbacks must never be written to the tool cache."""
+        cache_mock = AsyncMock(return_value=None)
+        filtered_result = {**REJECTION_RESULT, "filtered": True, "filter_message": "blocked"}
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
+             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
+             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
+             patch("api.tools.cache_tool_result", cache_mock), \
+             patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze",
+                   AsyncMock(return_value=filtered_result)):
+            resp = await authed_client.post(
+                f"{BASE}/rejection-analysis",
+                json={"rejection_email": "Dear John, we regret to inform you..."},
+            )
+        assert resp.status_code == 200
+        cache_mock.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_no_auth_returns_401_or_403(self, api_client):
@@ -703,7 +745,6 @@ class TestCareerToolsCacheAndContext:
         async with _NullSessionLocal() as db:
             db.add(
                 UserProfile(
-                    id=uuid.uuid4(),
                     user_id=uid,
                     professional_title="Engineer",
                     years_experience=8,
@@ -917,3 +958,278 @@ class TestCareerToolsAgentPaths:
             )
         assert resp.status_code == 200
 
+
+
+# ---------------------------------------------------------------------------
+# Branch coverage: key-availability resolution, context lookup, failures
+# ---------------------------------------------------------------------------
+
+
+class TestToolsBranchCoverage:
+    @pytest.mark.asyncio
+    async def test_check_api_key_available_no_key_false(self):
+        from api.tools import _check_api_key_available
+        from utils.error_responses import no_api_key_error
+
+        with patch(
+            "api.tools._resolve_llm",
+            AsyncMock(side_effect=no_api_key_error()),
+        ):
+            assert await _check_api_key_available(AsyncMock(), uuid.uuid4()) is False
+
+    @pytest.mark.asyncio
+    async def test_check_api_key_available_other_api_error_propagates(self):
+        from api.tools import _check_api_key_available
+        from utils.error_responses import validation_error
+
+        with patch(
+            "api.tools._resolve_llm",
+            AsyncMock(side_effect=validation_error("bad state")),
+        ):
+            with pytest.raises(Exception) as exc:
+                await _check_api_key_available(AsyncMock(), uuid.uuid4())
+            assert exc.value.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_check_api_key_available_generic_error_propagates(self):
+        from api.tools import _check_api_key_available
+
+        with patch(
+            "api.tools._resolve_llm",
+            AsyncMock(side_effect=RuntimeError("db down")),
+        ):
+            with pytest.raises(RuntimeError, match="db down"):
+                await _check_api_key_available(AsyncMock(), uuid.uuid4())
+
+    @pytest.mark.asyncio
+    async def test_get_application_context_branches(self):
+        from api.tools import _get_application_context
+
+        uid = uuid.uuid4()
+        # Malformed application id -> None (no server error).
+        assert await _get_application_context(AsyncMock(), uid, "not-a-uuid") is None
+        # DB failure -> None (logged, non-fatal).
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=RuntimeError("db down"))
+        assert await _get_application_context(db, uid, str(uuid.uuid4())) is None
+
+    @pytest.mark.asyncio
+    async def test_rejection_no_api_key_422(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=False)):
+            resp = await authed_client.post(
+                f"{BASE}/rejection-analysis",
+                json={"rejection_email": "Dear John, we regret to inform you..."},
+            )
+        assert resp.status_code == 422
+        assert resp.json().get("error_code") == "CFG_6001"
+
+    @pytest.mark.asyncio
+    async def test_rejection_agent_failure_500(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
+             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
+             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
+             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
+             patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze",
+                   AsyncMock(side_effect=RuntimeError("llm down"))):
+            resp = await authed_client.post(
+                f"{BASE}/rejection-analysis",
+                json={"rejection_email": "Dear John, we regret to inform you..."},
+            )
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_reference_no_api_key_422(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=False)):
+            resp = await authed_client.post(
+                f"{BASE}/reference-request",
+                json={"reference_name": "Bob Smith", "reference_relationship": "Manager"},
+            )
+        assert resp.status_code == 422
+        assert resp.json().get("error_code") == "CFG_6001"
+
+    @pytest.mark.asyncio
+    async def test_job_comparison_value_error_422(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
+             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
+             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
+             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
+             patch("agents.job_comparison.JobComparisonAgent.compare",
+                   AsyncMock(side_effect=ValueError("bad jobs payload"))):
+            resp = await authed_client.post(
+                f"{BASE}/job-comparison",
+                json={"jobs": [
+                    {"title": "Senior Engineer", "company": "TechCorp", "salary": "$180k"},
+                    {"title": "Staff Engineer", "company": "StartupCo", "salary": "$160k"},
+                ]},
+            )
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_followup_no_api_key_422(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=False)):
+            resp = await authed_client.post(
+                f"{BASE}/followup",
+                json={"stage": "after_interview", "job_title": "Engineer", "company_name": "Acme"},
+            )
+        assert resp.status_code == 422
+        assert resp.json().get("error_code") == "CFG_6001"
+
+    @pytest.mark.asyncio
+    async def test_followup_value_error_422(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
+             patch("api.tools._resolve_llm", AsyncMock(return_value=MagicMock(user_api_key=None, provider="gemini"))), \
+             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
+             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
+             patch("agents.followup_generator.FollowUpGeneratorAgent.generate",
+                   AsyncMock(side_effect=ValueError("bad followup payload"))):
+            resp = await authed_client.post(
+                f"{BASE}/followup",
+                json={"stage": "after_interview", "job_title": "Engineer", "company_name": "Acme"},
+            )
+        assert resp.status_code == 422
+
+
+class TestToolsBranchCoverage2:
+    @pytest.mark.asyncio
+    async def test_get_user_api_key_success_and_fallback(self):
+        from api.tools import _get_user_api_key
+
+        ctx = MagicMock(user_api_key="sekrit")
+        with patch("api.tools._resolve_llm", AsyncMock(return_value=ctx)):
+            assert await _get_user_api_key(AsyncMock(), uuid.uuid4()) == "sekrit"
+        with patch(
+            "api.tools._resolve_llm",
+            AsyncMock(side_effect=RuntimeError("ctx boom")),
+        ):
+            assert await _get_user_api_key(AsyncMock(), uuid.uuid4()) is None
+
+    @pytest.mark.asyncio
+    async def test_check_api_key_available_success(self):
+        from api.tools import _check_api_key_available
+
+        ctx = MagicMock(user_api_key="k", provider="gemini")
+        with patch("api.tools._resolve_llm", AsyncMock(return_value=ctx)):
+            assert await _check_api_key_available(AsyncMock(), uuid.uuid4()) is True
+
+    @pytest.mark.asyncio
+    async def test_rejection_with_application_context(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
+             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
+             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
+             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
+             patch(
+                 "api.tools._get_application_context",
+                 AsyncMock(return_value={"job_title": "Ctx Title", "company_name": "Ctx Co"}),
+             ), \
+             patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze",
+                   AsyncMock(return_value=REJECTION_RESULT)) as analyze:
+            resp = await authed_client.post(
+                f"{BASE}/rejection-analysis",
+                json={
+                    "rejection_email": "Dear John, we regret to inform you...",
+                    "application_id": str(uuid.uuid4()),
+                },
+            )
+        assert resp.status_code == 200
+        kwargs = analyze.await_args.kwargs
+        assert kwargs.get("job_title") == "Ctx Title"
+        assert kwargs.get("company_name") == "Ctx Co"
+
+    @pytest.mark.asyncio
+    async def test_reference_agent_failure_500(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
+             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
+             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
+             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
+             patch("agents.reference_request_writer.ReferenceRequestWriterAgent.generate",
+                   AsyncMock(side_effect=RuntimeError("llm down"))):
+            resp = await authed_client.post(
+                f"{BASE}/reference-request",
+                json={"reference_name": "Bob Smith", "reference_relationship": "Manager"},
+            )
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_job_comparison_no_api_key_422(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=False)):
+            resp = await authed_client.post(
+                f"{BASE}/job-comparison",
+                json={"jobs": [
+                    {"title": "Senior Engineer", "company": "TechCorp", "salary": "$180k"},
+                    {"title": "Staff Engineer", "company": "StartupCo", "salary": "$160k"},
+                ]},
+            )
+        assert resp.status_code == 422
+        assert resp.json().get("error_code") == "CFG_6001"
+
+    @pytest.mark.asyncio
+    async def test_job_comparison_generic_failure_500(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
+             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
+             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
+             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
+             patch("agents.job_comparison.JobComparisonAgent.compare",
+                   AsyncMock(side_effect=RuntimeError("compare boom"))):
+            resp = await authed_client.post(
+                f"{BASE}/job-comparison",
+                json={"jobs": [
+                    {"title": "Senior Engineer", "company": "TechCorp", "salary": "$180k"},
+                    {"title": "Staff Engineer", "company": "StartupCo", "salary": "$160k"},
+                ]},
+            )
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_followup_generic_failure_500(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
+             patch("api.tools._resolve_llm", AsyncMock(return_value=MagicMock(user_api_key=None, provider="gemini"))), \
+             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
+             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
+             patch("agents.followup_generator.FollowUpGeneratorAgent.generate",
+                   AsyncMock(side_effect=RuntimeError("followup boom"))):
+            resp = await authed_client.post(
+                f"{BASE}/followup",
+                json={"stage": "after_interview", "job_title": "Engineer", "company_name": "Acme"},
+            )
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_salary_generic_failure_500(self, authed_client):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
+             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
+             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
+             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
+             patch("agents.salary_coach.SalaryCoachAgent.generate_strategy",
+                   AsyncMock(side_effect=RuntimeError("salary boom"))):
+            resp = await authed_client.post(
+                f"{BASE}/salary-coach",
+                json={
+                    "job_title": "Senior Engineer",
+                    "company_name": "TechCorp",
+                    "offered_salary": "$155,000",
+                },
+            )
+        assert resp.status_code == 500
+
+
+class TestToolsBranchCoverage3:
+    @pytest.mark.asyncio
+    async def test_get_user_api_key_cfg6001_returns_none(self):
+        from api.tools import _get_user_api_key
+        from utils.error_responses import no_api_key_error
+
+        with patch(
+            "api.tools._resolve_llm",
+            AsyncMock(side_effect=no_api_key_error()),
+        ):
+            assert await _get_user_api_key(AsyncMock(), uuid.uuid4()) is None
+
+    @pytest.mark.asyncio
+    async def test_get_application_context_not_found(self):
+        from api.tools import _get_application_context
+
+        result = MagicMock()
+        result.scalar_one_or_none = MagicMock(return_value=None)
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=result)
+        assert await _get_application_context(db, uuid.uuid4(), str(uuid.uuid4())) is None

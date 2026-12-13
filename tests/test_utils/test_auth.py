@@ -161,7 +161,6 @@ async def test_get_current_user_uses_header_when_no_query_token(mock_redis) -> N
         auth_method=AuthMethod.LOCAL.value,
         full_name="Ok User",
         profile_completed=True,
-        profile_completion_percentage=100,
     )
     mock_result = MagicMock(spec=Result)
     mock_result.scalar_one_or_none.return_value = user
@@ -298,7 +297,6 @@ async def test_validate_jwt_skips_invalidation_check_on_redis_error() -> None:
         auth_method=AuthMethod.LOCAL.value,
         full_name="Ok User",
         profile_completed=True,
-        profile_completion_percentage=100,
     )
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = user

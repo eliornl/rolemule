@@ -8,7 +8,7 @@ from typing import Any, AsyncIterator, Dict, Optional
 from tenacity import (
     before_sleep_log,
     retry,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential,
 )
@@ -32,6 +32,13 @@ logger = logging.getLogger(__name__)
 
 # Module-level singleton (also mirrored on utils.llm_client for tests)
 _llm_client: Optional["LLMClient"] = None
+
+
+def _is_retryable(exc: BaseException) -> bool:
+    """Retry only transient failures — never bad keys/models (4xx)."""
+    if isinstance(exc, LLMError):
+        return exc.retryable
+    return isinstance(exc, (ConnectionError, TimeoutError))
 
 
 class LLMClient:
@@ -224,7 +231,7 @@ class LLMClient:
     @retry(
         stop=stop_after_attempt(MAX_RETRIES),
         wait=wait_exponential(multiplier=1, min=RETRY_MIN_WAIT, max=RETRY_MAX_WAIT),
-        retry=retry_if_exception_type((LLMError, ConnectionError, TimeoutError)),
+        retry=retry_if_exception(_is_retryable),
         before_sleep=before_sleep_log(logger, logging.WARNING),
         reraise=True,
     )
@@ -291,11 +298,15 @@ class LLMClient:
         temperature: float,
         max_tokens: int,
         use_google_search_grounding: bool,
+        model: Optional[str] = None,
+        system: Optional[str] = None,
     ) -> Any:
         return GeminiProvider._build_generate_config(
             temperature=temperature,
             max_tokens=max_tokens,
             use_google_search_grounding=use_google_search_grounding,
+            model=model,
+            system=system,
         )
 
     async def _generate_with_vertex_ai(self, **kwargs: Any) -> Dict[str, Any]:

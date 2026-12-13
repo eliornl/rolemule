@@ -1,272 +1,46 @@
 ---
-description: PostgreSQL/SQLAlchemy patterns — JSONB, soft delete, indexes, migrations, User model
-globs: models/**/*.py,alembic/**/*.py,api/**/*.py
+description: SQLite/SQLAlchemy patterns — mutable JSON columns, soft delete, partial indexes, schema versioning (no alembic), upserts
+globs: models/**/*.py,api/**/*.py,scripts/init_db.py
 alwaysApply: false
 ---
 
 # Database Patterns
 
-## Soft Delete on `job_applications`
-The `JobApplication` model uses soft-delete via `deleted_at` (nullable `DateTime`). Always filter it in queries:
+## Backend invariants
+- **SQLite is the only backend.** Alembic and PostgreSQL are gone — schema versioning is in-code (`models/schema_version.py`). Models import from `models/database.py` (`Base`, mutable-JSON types). Column type is SQLAlchemy `JSON` over SQLite TEXT — the word "JSONB" in old docs/code comments is Postgres-era terminology; don't write it in new code.
+- SQLite does **not** enforce `VARCHAR(n)` lengths — validate lengths in the API layer.
+- SQLite-loaded datetimes are naive: normalize with `_as_aware_utc` (`utils/personal_access_tokens.py` pattern) before comparing; serialize via `isoformat_utc()` in `to_dict()` (`utils/json_utils.py`).
+- Email identity is case-insensitive: `String(255, collation="NOCASE"), unique` (`models/database.py` User) — login uniqueness depends on it.
+- Engine pragmas (`utils/database.py`): `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`. Test engines may lack FK enforcement — don't rely on cascades in tests.
 
-```python
-# ✅ Always filter soft-deleted records
-select(JobApplication).where(
-    and_(JobApplication.user_id == user_id, JobApplication.deleted_at.is_(None))
-)
+## Soft delete
+All main entities carry `deleted_at`; queries filter `deleted_at IS NULL`. Partial indexes use the same predicate (e.g. `uq_user_job_company_active` on `(user_id, job_title, company_name)` — SQLite partial-index matching is on raw values, so normalize before write: `rolemule-core.mdc`).
+Index/CHECK inventory (canonical: `models/database.py` — read it, don't trust memory): workflow indexes incl. `ix_workflow_user_updated`; non-partial `ix_job_applications_session_id` (`index=True`, no predicate); CHECKs `ck_workflow_status`, `ck_job_applications_status`, password-hash CHECK (below), prefs CHECKs.
+Note tables the old rule inventory missed: `personal_access_tokens` (`token_hash` unique String(64), `expires_at`, `revoked_at`) and `UserResumeAsset` (one row per user, PK/FK to user).
 
-# Delete = set timestamp, never hard DELETE
-application.deleted_at = datetime.now(timezone.utc)
-await db.commit()
-```
+## JSON mutability
+Mutable JSON columns (`_json_list()`/`_json_dict()`, `models/database.py`) auto-track **top-level** assignment. **Nested** dict/list mutations are invisible — keep the existing `flag_modified(obj, "field")` calls after nested edits (harmless where redundant, required where not). Whole-object replacement (`obj.field = new_dict`) needs no flag.
+⚠️ Never add `target_role` or `location_preferences` to `UserProfile` — both fields do not exist (single statement, canonical here). Profile sections: basic info, location, work experience (JSON), education (JSON), skills (JSON), career preferences. `to_dict()` maps NULL JSON lists/dicts → `[]`/`{}` for **all** profile JSON fields.
+Traps worth keeping (full field table lives in `models/database.py` — don't restate it):
+- `years_experience = 0` is **valid** (`ge=0`) — never truthiness-check numeric profile fields.
+- `work_authorization` valid values: validated in `api/profile.py` (read before adding values).
+- NULL vs `[]` is semantic: `NULL` = step incomplete, `[]` = explicitly completed with no entries (work experience + education completion checks in `api/profile.py`). Frontend must PUT `[]`, not skip (see `frontend-js-strict.mdc`).
 
-## `User.is_admin` Field
-`users.is_admin` (Boolean, default False). Check before allowing admin-only operations:
+## Workflow record
+`WorkflowSession` identity fields vs derived fields (title/company fallbacks from `job_analysis`): canonical comments in `models/database.py` — dashboard visibility uses an `EXISTS` subquery excluding `failed` sessions (`api/applications.py`, `rolemule-core.mdc`), not a JOIN.
 
-```python
-if not current_user.get("is_admin"):
-    raise forbidden_error("Admin access required")
-```
+## Schema versioning (replaces Alembic — delete any alembic instruction you meet)
+- Entry: `ensure_schema()` (`models/schema_version.py`, called from `utils/database.py`), `CURRENT_VERSION` stamp via `PRAGMA user_version`; migrations are atomic functions in the contiguous `MIGRATIONS` list; pre-versioning DBs baseline at v1; **newer DB (stamp > current) is rejected before `create_all`**; backup keeps 3.
+- New column: model change with `server_default` mirroring the Python `default=` **+** bump `CURRENT_VERSION` + add `MIGRATIONS[new]` + update `EXPECTED_COLUMNS` pin (`tests/test_db_migrations.py` — also the drift guard; run it). `make migrate` / `scripts/init_db.py` are the entry points.
+- Password CHECK: `password_hash` must be NULL or match the bcrypt pattern (`models/database.py`) — Google-only users have NULL.
 
-## JSONB Fields — Always `flag_modified()`
-SQLAlchemy cannot detect in-place mutations to JSONB columns. Call `flag_modified()` for **every JSONB field update** before `commit()`:
+## Relationships & loading
+Follow the model comments in `models/database.py` (e.g. `noload(User.profile)` where counts must not trigger lazy loads — patterns in `utils/auth.py`, `utils/personal_access_tokens.py`). For admin checks use the `require_admin` dependency (`utils/auth.py`), never inline `is_admin` tests.
 
-```python
-from sqlalchemy.orm.attributes import flag_modified
+## Upserts — prefs canonical pattern (single statement)
+Create-on-first-PATCH only; **GET never writes** a prefs row (`api/profile.py`). Use a savepoint (`begin_nested()`) around insert-and-handle-conflict — never bare `db.add()` blindly (that was a rule bug). Nullable PATCH fields (`preferred_provider`, `preferred_model`) use `model_fields_set` so explicit `null` clears them; valid values/defaults: `api/profile.py` + `models/database.py` (read, don't restate).
 
-user_profile.skills = new_skills
-flag_modified(user_profile, "skills")
-await db.commit()
-```
-
-JSONB columns in this codebase:
-- `UserProfile`: `work_experience`, `education`, `skills`, `job_types`, `work_arrangements`, `desired_salary_range`, `desired_company_sizes`
-
-## `UserProfile` — Field Reference
-
-The `UserProfile` model contains exactly these fields. **There is no `location_preferences` or `target_role` field.**
-
-| Field | Type | Notes |
-|---|---|---|
-| `professional_title` | String | Current job title |
-| `years_experience` | Integer | Total career years; **`0` is valid** (`BasicInfo` `ge=0`). Dashboard JS must not treat `0` as “empty” (see `frontend-js-strict.mdc`, “Required numeric fields”). |
-| `summary` | Text | Professional summary, 3–4 sentences |
-| `city` | String(100) | Optional location |
-| `state` | String(100) | Optional |
-| `country` | String(100) | Optional |
-| `work_experience` | JSONB | List of past roles with title, company, dates, accomplishments (see **completion semantics** below) |
-| `education` | JSONB | List of school/program entries: institution, degree, optional field_of_study, dates, `is_current` (see **education completion** below) |
-| `skills` | JSONB | List of skill strings |
-| `job_types` | JSONB | e.g. `["full-time", "contract"]` |
-| `work_arrangements` | JSONB | e.g. `["remote", "hybrid"]` |
-| `desired_salary_range` | JSONB | `{min, max}` |
-| `desired_company_sizes` | JSONB | e.g. `["startup", "medium"]` |
-| `is_student` | Boolean | |
-| `willing_to_relocate` | Boolean | default False |
-| `requires_visa_sponsorship` | Boolean | default False |
-| `work_authorization` | String(64) nullable | `no_work_authorization` \| `has_work_authorization` \| `us_lawful_permanent_resident` \| `us_citizen`; required for profile completion and extension autofill screening |
-| `has_security_clearance` | Boolean | default False |
-| `max_travel_preference` | String | Optional travel % or category |
-
-### Profile setup — `work_experience` NULL vs `[]` (JSONB)
-
-Used by `api/profile.py` `_check_work_experience_completion()` and `POST /profile/complete`:
-
-| DB value | Meaning |
-|----------|---------|
-| **`NULL`** | Step 2 was never persisted via `PUT /profile/work-experience` — work experience section **not** complete. |
-| **`[]`** (empty JSON array) | User saved step 2 with **no roles** (e.g. checked “no relevant work experience yet” in the UI). Section **complete**. |
-| **Non-empty list** | At least one saved role. Section **complete**. |
-
-### Profile setup — `education` NULL vs `[]` (JSONB)
-
-Used by `_check_education_completion()` and `POST /profile/complete`:
-
-| DB value | Meaning |
-|----------|---------|
-| **`NULL`** | Education step never saved via `PUT /profile/education` — **not** complete. |
-| **`[]`** | User chose “no formal education to add”. Section **complete**. |
-| **Non-empty list** | At least one program. Section **complete**. |
-
-`UserProfile.to_dict()` maps both `NULL` and `[]` to `[]` for API responses for these JSONB lists — ORM checks must distinguish `NULL` vs empty JSONB for completion logic.
-
-**Never add `location_preferences` or `target_role` as profile fields** — they do not exist in the schema. Any content referencing these must be corrected.
-- `WorkflowSession`: `job_analysis`, `company_research`, `profile_matching`, `resume_recommendations`, `cover_letter`, `interview_prep`, `cv_optimization`, `mock_interview`, `hiring_outreach`, `agent_status`, `completed_agents`, `failed_agents`, `error_messages`, `warning_messages`, `job_input_data`, `user_data`, `agent_start_times`, `agent_durations`
-
-When updating multiple JSONB fields, loop:
-```python
-for field in ("job_types", "work_arrangements", "desired_salary_range"):
-    flag_modified(user_profile, field)
-await db.commit()
-```
-
-## Single-Field Updates — Direct SQL UPDATE
-Avoid loading the full ORM object just to set one field (race condition risk):
-
-```python
-from sqlalchemy import update
-
-await db.execute(
-    update(WorkflowSession)
-    .where(WorkflowSession.session_id == session_id)
-    .values(workflow_status="in_progress")
-)
-await db.commit()
-```
-
-## Partial Indexes for Soft-Delete Queries
-`job_applications` has three partial indexes with `WHERE deleted_at IS NULL`. These make every active-record query O(log n) on just the live rows, not the full table:
-
-```python
-# Migration: 20260306_0001_014_add_soft_delete_partial_indexes.py
-Index("ix_job_applications_user_status_active",
-      "user_id", "status",
-      postgresql_where=text("deleted_at IS NULL"))
-
-Index("ix_job_applications_user_created_active",
-      "user_id", "created_at",
-      postgresql_where=text("deleted_at IS NULL"))
-
-Index("ix_job_applications_user_active",
-      "user_id",
-      postgresql_where=text("deleted_at IS NULL"))
-```
-
-When adding new filtered queries on soft-delete tables, always check whether a partial index already covers the filter. If not, add one in a new migration. Never add a full index when a partial one suffices — the partial index is smaller and faster.
-
-## Composite Indexes Pattern
-Follow the existing index naming convention `ix_{table}_{field1}_{field2}`:
-
-```python
-__table_args__ = (
-    Index("ix_workflow_user_status", "user_id", "workflow_status"),
-    Index("ix_workflow_user_created", "user_id", "created_at"),
-)
-```
-
-## Alembic Migration Naming Convention
-Files: `{YYYYMMDD}_0001_{NNN}_{description}.py`
-- Revision ID: `{YYYYMMDD}_{NNN}` (e.g. `20260218_006`)
-- `down_revision` must reference the previous migration
-- Always create an index alongside a new nullable column that will be filtered
-
-## Relationship Loading
-- `lazy="selectin"` — for single-object relationships that are usually needed (e.g. `User.profile`)
-- `lazy="noload"` — for collection relationships to prevent N+1 (e.g. `User.applications`)
-- Load explicitly with `selectinload()` / `joinedload()` when needed in a query
-
-## `password_hash` Constraint — Local Auth Users
-The `password_hash` column is nullable to support OAuth-only accounts. A DB-level `CheckConstraint` enforces the integrity rule:
-
-```python
-# models/database.py — User model
-__table_args__ = (
-    CheckConstraint(
-        "(auth_method = 'google' AND password_hash IS NULL) OR (auth_method != 'google' AND password_hash IS NOT NULL)",
-        name="ck_users_password_hash_auth_method",
-    ),
-)
-```
-
-Never set `password_hash = None` on a local-auth user. Never expect `password_hash` to be non-null for Google-only users.
-
-## Upsert with Concurrent Request Protection
-When doing SELECT-then-INSERT (upsert), two concurrent requests can both see "no row" and both attempt INSERT, causing one to fail with `IntegrityError`. Use `begin_nested()` (savepoint) pattern:
-
-```python
-from sqlalchemy.exc import IntegrityError
-
-result = await db.execute(
-    select(UserWorkflowPreferences).where(UserWorkflowPreferences.user_id == user_id)
-)
-prefs_row = result.scalar_one_or_none()
-
-if prefs_row is None:
-    try:
-        async with db.begin_nested():  # savepoint
-            prefs_row = UserWorkflowPreferences(id=uuid.uuid4(), user_id=user_id)
-            db.add(prefs_row)
-    except IntegrityError:
-        # Savepoint auto-rolled back; parent transaction is still valid.
-        # DO NOT call await db.rollback() here — it would kill the parent transaction.
-        result2 = await db.execute(
-            select(UserWorkflowPreferences).where(UserWorkflowPreferences.user_id == user_id)
-        )
-        prefs_row = result2.scalar_one()
-```
-
-## Orphaned Session Cleanup
-
-`main.py` `lifespan()` calls `_cleanup_orphaned_sessions()` at startup. Resets sessions stuck in `INITIALIZED` or `IN_PROGRESS` older than 2 hours to `FAILED`.
-
-The cleanup endpoint `POST /api/v1/admin/internal/cleanup/orphaned-sessions` can also be called externally (e.g. by a cron job). It is protected by `secrets.compare_digest` on the `CLOUD_SCHEDULER_SECRET` header and is in `MAINTENANCE_BYPASS_PATHS` so it runs during maintenance mode.
-
-## Bulk Deletion for Account Data (GDPR Right to Erasure)
-When deleting a user account, use bulk SQL `DELETE` statements (not ORM `.delete()` loops). One atomic statement per table:
-
-```python
-from sqlalchemy import delete as sa_delete
-
-await db.execute(sa_delete(JobApplication).where(JobApplication.user_id == user_id))
-await db.execute(sa_delete(WorkflowSession).where(WorkflowSession.user_id == user_id))
-await db.execute(sa_delete(UserWorkflowPreferences).where(UserWorkflowPreferences.user_id == user_id))
-await db.execute(sa_delete(UserProfileModel).where(UserProfileModel.user_id == user_id))
-await db.execute(sa_delete(User).where(User.id == user_id))
-await db.commit()
-```
-
-This is atomic (all in one transaction), efficient (single SQL per table), and avoids N+1 ORM delete loops.
-
-## `UserWorkflowPreferences` — Per-User Workflow Settings
-A dedicated 1-to-1 table keyed on `user_id` (unique index + CASCADE delete). **No JSONB** — all fields are typed columns with server-side defaults so queries are indexable and migrating new fields is clean.
-
-```
-Table: user_workflow_preferences
-  id                       UUID PK
-  user_id                  UUID FK → users.id (unique, CASCADE)
-  workflow_gate_threshold  FLOAT   NOT NULL  DEFAULT 0.5
-  auto_generate_documents  BOOLEAN NOT NULL  DEFAULT false
-  cover_letter_tone        VARCHAR(32) NOT NULL DEFAULT 'professional'
-  resume_length            VARCHAR(16) NOT NULL DEFAULT 'concise'
-  preferred_model          VARCHAR(64) NULLABLE DEFAULT NULL
-  preferred_provider       VARCHAR(32) NULLABLE DEFAULT NULL  -- gemini|openai|anthropic|ollama
-  created_at / updated_at  TIMESTAMPTZ
-```
-
-**Upsert pattern** — create the row on first PATCH, never on GET:
-
-```python
-result = await db.execute(
-    select(UserWorkflowPreferences).where(UserWorkflowPreferences.user_id == user_id)
-)
-prefs_row = result.scalar_one_or_none()
-
-if prefs_row is None:
-    prefs_row = UserWorkflowPreferences(id=uuid.uuid4(), user_id=user_id, **defaults)
-    db.add(prefs_row)
-
-# Apply only the fields that were sent in the request
-if request.workflow_gate_threshold is not None:
-    prefs_row.workflow_gate_threshold = request.workflow_gate_threshold
-# … etc
-await db.commit()
-```
-
-**Inject into workflow state** at `start_workflow` (not inside the agents):
-
-```python
-# api/workflow.py — before dispatching background task
-prefs_result = await db.execute(
-    select(UserWorkflowPreferences).where(UserWorkflowPreferences.user_id == user_id)
-)
-prefs_row = prefs_result.scalar_one_or_none()
-user_data["application_preferences"] = prefs_row.to_dict() if prefs_row else {}
-```
-
-The workflow then passes this as `workflow_preferences` in `WorkflowState` so agents can read it without touching the DB.
-
-**Valid values** (enforced in the API layer):
-- `cover_letter_tone`: `professional` | `conversational` | `enthusiastic`
-- `resume_length`: `concise` | `detailed`
-- `preferred_provider`: `gemini` | `openai` | `anthropic` | `ollama`, or `null`
-- `preferred_model`: id from `utils/llm/models.py` allowlist for the **active** provider (`is_valid_model_for_provider`), or `null` (system default). Cleared when `preferred_provider` changes.
+## Deletion & cleanup
+- Account deletion: bulk-delete explicit child tables in FK-safe order (`api/profile.py` — canonical implementation; ordering principle only here). `clear-data` deletes **only** applications + sessions (account/profile/prefs/resume/PATs survive) — never conflate the two.
+- ⚠️ LangGraph checkpoint threads are **not** deleted by account deletion (bulk SQL doesn't touch `checkpoints.db`); only terminal-workflow cleanup exists (`_cleanup_thread_if_terminal`). Known gap — don't claim GDPR-erasure of checkpoints.
+- Orphan-session cleanup at startup marks stale `initialized`/`in_progress` sessions `failed` by **`created_at`** cutoff (`main.py`) — stored status values are lowercase. Don't re-add unauthenticated/internal cleanup callbacks without an auth story.

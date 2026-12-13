@@ -102,7 +102,6 @@ async def _create_user(
                 auth_method=auth_method,
                 full_name="Test User",
                 profile_completed=profile_completed,
-                profile_completion_percentage=100 if profile_completed else 0,
                 email_verified=email_verified,
                 email_verified_at=datetime.now(timezone.utc) if email_verified else None,
                 google_id=google_id,

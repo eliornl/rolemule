@@ -1,255 +1,44 @@
 ---
-description: LangGraph agent patterns — workflow agents vs standalone agents, BYOK, timeouts
+description: LangGraph workflow agents + standalone/on-demand agents — graph contract, two-phase background pattern, BYOK (canonical), Company Research invariants
 globs: agents/**/*.py,workflows/**/*.py
 alwaysApply: false
 ---
 
 # Agent Patterns
 
-## Two Types of Agents
+Canonical split: LLM mechanics (resolver, timeouts, grounding, streaming, caps) → `llm-integration.mdc` (stated once there; this file links). Background-task pattern → **this file** (features keep only diffs). Error system → `rolemule-core.mdc`.
 
-| Type | Examples | Invocation |
-|------|----------|-----------|
-| **Workflow agents** | `job_analyzer`, `profile_matching`, `company_research`, `cover_letter_writer`, `resume_advisor` | Orchestrated by LangGraph in `job_application_workflow.py` |
-| **Standalone agents** | `interview_prep`, `mock_interview`, `hiring_outreach`, `hiring_manager` + `cv_optimizer_loop` (orchestrator), all 6 career tools | Called directly from API endpoint or background task |
+## Workflow graph (5 agents, one LangGraph 1.3.3 graph)
+`job_analyzer → profile_matching (gate) → company_research → [cover_letter_writer ‖ resume_advisor] → documents_join`. There is no “Strategy Advisor” — Strategy-tab fields (`competitive_positioning`, `application_strategy`) are emitted by Profile Matching.
+- Nodes return **partial updates** (never mutate input `state`); channel reducers mirror in `_apply_update`; parallel branches run `save_state=False` and join at `documents_join` — **both must succeed**.
+- Gate: score < threshold **or** recommendation ∈ {NOT_RECOMMENDED, WEAK_MATCH, UNKNOWN}; no profile-matching result ⇒ gate skipped. Default threshold 0.5. Gate + deferred documents are `interrupt()` pauses, `thread_id == session_id`, SQLite checkpointer; legacy paused sessions seeded via `_seed_thread_from_db`; terminal threads cleaned up (`_cleanup_thread_if_terminal`).
+- **Any single agent failure fails the run**: `_error_handler_node` nulls all five outputs (plain user-facing strings, no `[agent]` prefix); `_save_workflow_state` also nulls on `failed` via plain top-level assignment (mutable JSON auto-tracks — **no `flag_modified` needed there**, incl. `agent_durations`). Dashboard visibility: `rolemule-core.mdc`.
+- Invocation: `agent.process(state, ctx)` with `ctx = runtime.context` via `_execute_agent_node(...)`. **BYOK key lives only in `WorkflowContext` — never in `WorkflowState`/checkpoints.**
+- Analyzer captures `additional_locations` (capture-all). Company Research unnamed-employer context: `_format_job_context_for_research` (renamed — old name dead).
 
-Never add a standalone agent to the LangGraph graph — they run independently.
+## BYOK (canonical snippet in `llm-integration.mdc`)
+Workflow agents: `resolve_llm_context(state, ctx)`. Standalone agents: readiness via `require_user_llm_context` / `load_preferred_model(..., has_credentials=True)` at call sites — Ollama honors the model even with no key; only Vertex ignores it. Feature files state only their endpoint's gate ordering.
 
-## Workflow Execution Order (5 agents)
+## Two-phase background pattern (standalone/on-demand — canonical here)
+No DB session is held during the LLM call, in all three background features:
+1. **Load** (short `get_session()`): deepcopy inputs, close session.
+2. **Compute** off-DB: acquire generating lock (LocalKV `SET NX`, TTL per feature) → 409 `RESOURCE_CONFLICT` (`RES_3003`, not 3001) if held; ownership/exists checks **before** lock/cache per feature order.
+3. **Persist**: fresh `get_session()`, `update().values(...)` (no in-place JSON mutation ⇒ no `flag_modified` on this path), sanitize before store (`sanitize_llm_output` recursive where the feature does so).
+Always: lock released in `finally` guarded by claimed-flag; top-level `except` → `await report_exception(exc, user_id=user_id)` + `exc_info=True` logging; error broadcast guarded (`if user_id:`). Stampede (shared computes): return partials (`{"job_analysis": cached}`), never mutate-and-return input; helper in `caching-redis.mdc`.
 
-```
-Step 1 (sequential): Job Analyzer
-         ↓
-Step 2 (sequential): Profile Matcher  ← GATE DECISION
-         │  score >= threshold → continue automatically
-         └  score < threshold  → AWAITING_CONFIRMATION (user must confirm)
-         ↓
-Step 3 (sequential): Company Research
-         ↓
-Step 4 (PARALLEL):   Cover Letter Writer  +  Resume Advisor
-```
+## Degraded ≠ failed
+Filtered/parse-error LLM results often return a **fallback payload with `cacheable=False`** instead of raising (Company Research; Profile Matching degraded UNKNOWN/0.0 is left untouched by deterministic overwrite). Never cache degraded results (`career-tools.mdc` flow) and never treat fallback returns as exceptions.
 
-**Profile Matcher produces the Strategy tab content** — it outputs `competitive_positioning` and `application_strategy` fields in addition to the match score and fit breakdown. There is no separate "Strategy Advisor" agent.
+## Company Research invariants (detail in `agents/company_research.py` + `workflows/state_schema.py`)
+- Usable-company-name gate (`_has_usable_company_name`): unnamed postings use the formatted job context, never a hallucinated employer; disambiguation (domain/industry/location) feeds the cache key (`caching-redis.mdc`).
+- Stored shape is the flat dataclass in `state_schema.py` (`key_products`, `application_insights`, `typical_interview_process`, flat `market_position`, industry/headquarters/leadership/competitors, `confidence_assessment`) — LLM prompt keys ≠ stored shape; `application_tips`/`funding_stage` do not exist.
+- Staffing-agency detection → `research_quality` notices on the detail page (`ui-application-detail.mdc`); grounding provider matrix incl. GLM-allowed: `llm-integration.mdc`.
 
-**Cover Letter Writer and Resume Advisor run in parallel** — they do not depend on each other; do not introduce a sequential dependency between them.
+## Standalone agents inventory
+Workflow-adjacent: `interview_prep`, `cv_optimizer_loop` + `hiring_manager` (separate file), `mock_interview`, `hiring_outreach`. Career tools (6) inherit **`CareerToolAgent._run`** (`agents/_career_tool_base.py`): BYOK as function locals never instance state, `client_getter=get_gemini_client` is the test-patch point, exceptions re-raised after `%s`-sanitized logging. (Extension autofill is an API endpoint, not an agent.)
 
-### Job Analyzer — multiple locations
+## `years_experience` rule
+Total career years only — never domain tenure. Derive domain years from relevant history or omit numbers. All profile-consuming agents carry a version of this rule (texts vary per agent — shortened in places, e.g. mock interview); new agents must carry it, "verbatim everywhere" is not the current reality.
 
-`agents/job_analyzer.py` extracts **`additional_locations`** (`List[str]`) for every office listed beyond the primary `job_city` / `job_state` / `job_country`. Prompt rule: capture **all** listed locations — never drop extras. Stored on `JobAnalysisResult` / `workflow_sessions.job_analysis`. **Profile Matcher** considers all offered locations for location-fit scoring.
-
-### Company Research — missing or placeholder employer name
-
-`agents/company_research.py` uses **`_has_usable_company_name(name)`** before treating `company_name` as a real employer. It returns false for empty/whitespace, common LLM text placeholders (`null`, `unknown`, `n/a`, …), and **dash-only** strings (regex: hyphen / en dash / em dash / Unicode minus, with optional whitespace). When false, research runs in **unnamed-posting** mode using **`_format_job_context_for_unnamed_employer()`** and job-context prompts — the workflow does not fail solely for a missing employer. Frontend **`isPlaceholderCompanyName()`** mirrors this intent for display (see **`dashboard-home.mdc`** / **`ui-application-detail.mdc`**).
-
-### Company Research — disambiguation, staffing, and research quality
-
-Wrong-company research is mitigated before the full research call:
-
-1. **Disambiguation step** (`_run_disambiguation_step`) — lightweight LLM pass using job context + hostname/slug signals from `utils/employer_disambiguation.py`. Skipped when `should_skip_disambiguation_step(...)` says the name is already specific enough.
-2. **Cache keys** — `build_company_research_cache_disambiguators(...)` so generic names with different posting contexts do not share a cached write-up.
-3. **`employer_type`** on job analysis / research output — `direct` | `staffing_agency` | `confidential` | `unknown`. Staffing / confidential postings often force **unnamed-posting** / agency-focused research when the true employer is not named.
-4. **`research_quality`** — derived via `_derive_research_quality(...)` for the UI: e.g. confident vs `uncertain` vs `posting_only`. Application detail shows banners from these fields (see **`ui-application-detail.mdc`**).
-
-Do not invent a specific employer when the posting only names a staffing agency. Prefer honesty (`research_quality=posting_only` / uncertainty banners) over a confident wrong company.
-
-**Any single agent failure fails the entire workflow** — the session ends `failed`, parallel document generation requires **both** agents to succeed, and partial agent JSON is not left on `workflow_sessions` for API clients (see **`rolemule-core.mdc`** workflow failure section).
-
-The default gate threshold is **50%** (`workflow_gate_threshold: 0.5` in `DEFAULT_WORKFLOW_PREFERENCES`). Users can configure it in **Settings → Preferences**.
-
-## Standard Agent Structure
-
-```python
-class MyAgent:
-    def __init__(self):
-        self.gemini_client = None
-        self._current_user_api_key: Optional[str] = None
-
-    async def generate(self, required_field: str, user_api_key: Optional[str] = None) -> Dict[str, Any]:
-        self._current_user_api_key = user_api_key
-        self.gemini_client = await get_gemini_client()  # alias of get_llm_client()
-
-        response = await self.gemini_client.generate(
-            prompt=prompt,
-            system=SYSTEM_CONTEXT,
-            temperature=0.7,
-            max_tokens=16000,  # unified cap — use LLM_MAX_TOKENS in real agents
-            user_api_key=self._current_user_api_key,  # BYOK
-        )
-
-        if response.get("filtered"):
-            return self._create_filtered_result(response.get("response", ""))
-
-        parsed = parse_json_from_llm_response(response.get("response", ""))
-        if not parsed:
-            return self._create_parse_error_result(response.get("response", ""))
-
-        return {**parsed, "generated_at": datetime.now(timezone.utc).isoformat()}
-```
-
-## LLM Call Timeout — Mandatory
-All `run_in_executor` calls for synchronous SDK methods **must** use `asyncio.wait_for()`:
-
-```python
-response = await asyncio.wait_for(
-    asyncio.get_event_loop().run_in_executor(
-        None, lambda: client.models.generate_content(...)
-    ),
-    timeout=self.timeout,  # DEFAULT_TIMEOUT = 180s
-)
-```
-
-Never call `run_in_executor` without `wait_for` — it will hang indefinitely on a slow API.
-
-## Total Workflow Timeout
-In addition to per-call timeouts, the entire `workflow.ainvoke()` call must be wrapped in an outer `asyncio.wait_for()`:
-
-```python
-final_state = await asyncio.wait_for(
-    self.workflow.ainvoke(initial_state),
-    timeout=_WORKFLOW_TOTAL_TIMEOUT_SECONDS,  # 600 s
-)
-```
-
-This prevents LangGraph from hanging in a retry loop or a slow node transition indefinitely.
-
-## Error Handling — `asyncio.TimeoutError` and `exc_info=True`
-Every agent's `except` block must:
-1. Catch `asyncio.TimeoutError` **before** the generic `except Exception` — otherwise it is swallowed by the generic handler
-2. Include `exc_info=True` on **all** error log calls so the full stack trace is captured
-
-```python
-try:
-    result = await asyncio.wait_for(run_in_executor(...), timeout=self.timeout)
-except asyncio.TimeoutError:
-    logger.error(f"Agent timed out after {self.timeout}s", exc_info=True)
-    return self._create_timeout_result()
-except Exception as e:
-    logger.error(f"Agent failed: {e}", exc_info=True)
-    return self._create_error_result(str(e))
-```
-
-## Safe Error Messages — `_safe_error_msg()`
-Never store or return raw `str(e)` from exception objects to clients or to `workflow_session.error_messages`. Raw exception strings can expose SQL error messages, file paths, and internal stack info.
-
-```python
-from api.workflow import _safe_error_msg  # or define locally
-
-# ✅ Correct — generic in production, detailed in debug
-error_msg = _safe_error_msg(exc, debug=settings.debug)
-
-# ❌ Wrong — exposes internals
-error_msg = str(exc)
-```
-
-`_safe_error_msg(exc, debug)` returns a generic message (e.g. `"An internal error occurred"`) in production and the raw exception string only when `settings.debug = True`.
-
-## BYOK Pattern
-```python
-# In workflow agents (state-based)
-self._current_user_api_key = state.get("user_api_key")
-self._current_llm_provider = state.get("llm_provider")
-
-# Pass provider + key to every generate() call
-response = await self.llm_client.generate(
-    prompt=prompt,
-    user_api_key=self._current_user_api_key,
-    provider=self._current_llm_provider,
-)
-```
-
-Users resolve credentials via `resolve_user_llm_context` / `require_user_llm_context` (preferred_provider + BYOK, or Ollama / Vertex). Never rely on server `LLM_PROVIDER` for user generate paths.
-
-## User Workflow Preferences in Agents
-Workflow agents can read per-user preferences from `state["workflow_preferences"]` (a `Dict[str, Any]` injected at workflow start from `UserWorkflowPreferences.to_dict()`). Always use `.get()` with a safe default — the dict may be empty or missing.
-
-```python
-from utils.llm_preferences import preferred_model_from_state
-
-prefs: Dict[str, Any] = state.get("workflow_preferences") or {}
-
-# Cover letter tone: 'professional' | 'conversational' | 'enthusiastic'
-user_tone: str = prefs.get("cover_letter_tone", "professional")
-
-# Resume advice verbosity: 'concise' | 'detailed'
-resume_length: str = prefs.get("resume_length", "concise")
-
-# BYOK model override — ALL agents that call generate() must honor this
-user_model: Optional[str] = preferred_model_from_state(state, self._current_user_api_key)
-```
-
-Pass `model=user_model` to **every** `generate()` / `generate_stream()` call so BYOK users’ Settings → preferred model applies to Job Analyzer, Profile Matcher, Company Research, Cover Letter, Resume Advisor, interview prep, mock interview, hiring outreach, CV optimizer, career tools, and extension autofill:
-
-```python
-response = await self.gemini_client.generate(
-    prompt=prompt,
-    system=SYSTEM_CONTEXT,
-    temperature=LLM_TEMPERATURE,
-    max_tokens=LLM_MAX_TOKENS,
-    user_api_key=self._current_user_api_key,
-    model=user_model,  # None = use system default
-)
-```
-
-Practice Interview speak path uses `generate_stream` + `SpeakFieldStreamer` with the same `provider` / `user_api_key` / `model` kwargs — see **`mock-interview-feature.mdc`** and **`llm-integration.mdc`**.
-
-Standalone agents (no LangGraph state) load the same preference via `await load_preferred_model(db, user_id, user_api_key)`.
-
-**`model` is silently ignored when `user_api_key` is None** (Vertex AI mode always uses the server-configured model). Never override `model` in server-key or Vertex AI mode.
-## Agent Duration Tracking
-Workflow agents store their duration in `state["agent_durations"]` (Dict[str, float] in milliseconds). Use `flag_modified(workflow_session, "agent_durations")` when persisting.
-
-## Years of Experience Rule — Applies to All Content Agents
-The `years_experience` field on the user profile is **total career years**, not domain-specific tenure. Content-generating agents that use profile data must carry this rule in their `SYSTEM_CONTEXT`:
-
-> *"The `Years of Experience` field is TOTAL career years — NEVER use it as domain-specific experience. When claiming 'X years of [skill/domain]', derive that number only from the relevant work history entries where that skill was actually used. If you cannot calculate it, say 'experience with [skill]' without stating a specific year count."*
-
-**Affected agents (all must carry this rule in `SYSTEM_CONTEXT`):**
-- `profile_matching.py`
-- `resume_advisor.py`
-- `cover_letter_writer.py`
-- `interview_prep.py`
-- `mock_interview.py`
-- `hiring_outreach.py`
-- `job_comparison.py`
-- `salary_coach.py`
-
-When adding a new agent that uses profile data, copy the same rule verbatim into its `SYSTEM_CONTEXT`. Never let any agent claim "X years of [domain] experience" without explicitly deriving that number from the work history entries, not from `years_experience`.
-
-## `WorkflowState.user_api_key` — Never Log, Never Persist
-The `user_api_key` field is intentionally excluded from database serialization. It lives only in memory during workflow execution.
-
-## `CompanyResearchAgent` — Output Schema
-The agent does **not** have a dedicated `funding_stage` field. Do not reference "funding stage" in any UI copy or agent description. The fields it reliably outputs are:
-- `overview`: `mission_vision`, `key_products_services`, `business_model`, `notable_facts`
-- `culture_and_values`: `core_values`, `work_environment`, `remote_work_policy`, `employee_satisfaction`
-- `interview_intelligence`: `typical_process`, `timeline`, `interview_format`, `assessment_methods`
-- `market_position`: `competitive_advantages`, `market_challenges`, `growth_opportunities`, `recent_developments`
-- `application_tips`: `key_talking_points`, `culture_fit_signals`
-
-Marketing/UI descriptions of this agent should reference **"recent news"** (maps to `recent_developments`) rather than "funding stage".
-
-## Stampede Protection in Workflow Agents
-Agents that compute shared cached results (job analysis, company research) use a Redis compute lock to prevent N concurrent cache misses from spawning N LLM calls. This is already wired into `JobAnalyzerAgent` and `CompanyResearchAgent`. When adding a new workflow agent that caches shared (non-user-specific) results, follow the same pattern:
-
-```python
-from utils.cache import acquire_compute_lock, release_compute_lock
-
-cache_key = _get_my_cache_key(...)
-lock_claimed = await acquire_compute_lock(cache_key)
-
-if not lock_claimed:
-    for _ in range(6):
-        await asyncio.sleep(0.5)
-        cached = await get_cached_my_result(...)
-        if cached:
-            state["my_result"] = cached
-            return state
-
-try:
-    result = await self._compute_with_llm(...)
-    await cache_my_result(result)
-    state["my_result"] = result
-finally:
-    if lock_claimed:
-        await release_compute_lock(cache_key)
-```
+## Preferences injection
+`workflow_preferences` (tone/resume length/provider/model) flows via ctx/resolver — mechanics in `llm-integration.mdc`; schema/defaults in `database-patterns.mdc`.

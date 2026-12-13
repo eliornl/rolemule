@@ -81,8 +81,7 @@ def _remove_duplicate_bullet_paragraphs(soup: BeautifulSoup) -> None:
             break
 
         for paragraph in list(list_tag.find_all("p", recursive=False)):
-            if paragraph.find_parent(["ul", "ol"]) is not list_tag:
-                continue
+            # Direct children only: the parent list is list_tag by construction.
             para_text = _element_text(paragraph)
             if para_text in list_items:
                 paragraph.decompose()

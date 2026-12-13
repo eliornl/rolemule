@@ -1,178 +1,51 @@
 ---
-description: Python coding style, FastAPI endpoint template, code organisation sections
+description: Python coding style, FastAPI endpoint skeleton, logging discipline, Pydantic v2, background tasks
 globs: **/*.py
 alwaysApply: false
 ---
 
 # Python Conventions
 
-## Style Rules
-- Type hints on **all** function parameters and return values
-- Docstrings with **Args / Returns / Raises** sections on every public function
-- Constants: `UPPERCASE_SNAKE_CASE` at module level
-- `async/await` for all I/O — never mix sync blocking calls in async context
-- Imports: stdlib → third-party → local, blank line between groups
-- Explicit annotations: `List[str]`, `Dict[str, Any]`, `Optional[T]`
+Match the file you're editing — the tree is mixed-style and both styles are live: legacy `List/Dict/Optional` (`models/database.py`) alongside modern `dict[str,str]`/`set | None` (`utils/json_utils.py`). New modules: `from __future__ import annotations`. Do not impose docstring-everything or all-annotated absolutism the codebase doesn't follow. File organization follows the module's domain (section banners like `utils/auth.py`'s), not a fixed template. SQLite only — never write "PostgreSQL session" in docstrings.
 
-## File Section Template
+## Endpoint skeleton
 ```python
-# =============================================================================
-# CONSTANTS AND CONFIGURATION
-# =============================================================================
+from utils.error_responses import APIError, internal_error
+from utils.logging_config import sanitize_log_value
 
-# =============================================================================
-# GLOBAL VARIABLES
-# =============================================================================
-
-# =============================================================================
-# CLASSES/FUNCTIONS
-# =============================================================================
-```
-
-## FastAPI Endpoint Template
-```python
-@router.post("/endpoint", response_model=ResponseModel)
-async def endpoint_handler(
-    request_data: RequestModel,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-    db: AsyncSession = Depends(get_database),
-) -> ResponseModel:
-    """
-    Short description.
-
-    Args:
-        request_data: Description
-        current_user: Authenticated user from JWT
-        db: PostgreSQL database session
-
-    Returns:
-        ResponseModel with result data
-
-    Raises:
-        APIError: 400/404/422/500 depending on failure type
-    """
+@router.post("/thing")
+async def create_thing(payload: ThingCreate, user=Depends(get_current_user), db=Depends(get_database)):
+    """Create a thing."""
     try:
-        # implementation
-        return ResponseModel(...)
+        ...
     except APIError:
-        raise  # re-raise typed errors unchanged
-    except Exception as e:
-        logger.error(f"Operation failed: {e}", exc_info=True)
-        raise internal_error("Operation failed")
+        raise            # never catch and re-wrap typed errors (HTTPException ≡ same idiom)
+    except Exception as exc:
+        logger.error("Thing creation failed: %s", sanitize_log_value(str(exc)), exc_info=True)
+        raise internal_error("Failed to create thing")
 ```
+- Logging: `%s` placeholders + `sanitize_log_value()` on all dynamic values — **no f-string logging anywhere** (canonical: `logging-patterns.mdc`). CodeQL requires call-site sanitization (`codeql-security-scanning.mdc`).
+- `logger` (stdlib) vs `StructuredLogger`: the latter has only `log_*` helpers — no `.info/.error` passthrough. Workflow code uses `structured_logger.log_agent_start/complete/error`.
+- Nullable PATCH fields: test `request.model_fields_set`, not `is not None` — explicit `null` must be able to clear (`api/profile.py`).
 
-**Key rules:**
-- `except APIError: raise` — never catch and re-wrap typed errors
-- Use `raise internal_error(...)` not `raise HTTPException(500, ...)`
-- Always log the exception before re-raising internal errors
-- Check resource ownership before modifying it
-
-## Silent Exception Handlers — Never Use `pass`
-
-`except Exception: pass` silently swallows errors and makes production debugging impossible.
-
+## Silent handlers — never bare `pass`
+Always log. The one sanctioned shape is parse-skip with a debug log:
 ```python
-# ❌ Wrong — error is invisible in logs
 try:
-    await db.rollback()
-except Exception:
-    pass
-
-# ✅ Correct — rollback failures are common (connection already closed); log at DEBUG
-try:
-    await db.rollback()
-except Exception as rb_err:
-    logger.debug("Rollback failed (already closed or rolled back): %s", rb_err)
-```
-
-For genuine parse-or-skip logic in Pydantic validators, use `try/except/else` so the validation
-`ValueError` is never accidentally caught:
-
-```python
-# ❌ Wrong — "End date must be after start date" is silently swallowed
-try:
-    parsed = datetime.strptime(start_date, "%Y-%m")
-    if parsed_end <= parsed:
-        raise ValueError("End date must be after start date")
+    value = parse(item)
 except ValueError:
-    pass
-
-# ✅ Correct — only parse failures are suppressed
-try:
-    parsed = datetime.strptime(start_date, "%Y-%m")
-except ValueError:
-    pass  # unparseable start_date validated separately; skip cross-field check
-else:
-    if parsed_end <= parsed:
-        raise ValueError("End date must be after start date")
+    logger.debug("Skipping unparseable item: %s", sanitize_log_value(str(item)), exc_info=True)
+    continue
 ```
+Rollback-failure logs also take `exc_info=True` (pattern: `models/schema_version.py`).
 
-## Datetime — Always Timezone-Aware When Comparing
+## Datetime
+- `datetime.strptime(...)` → `.replace(tzinfo=timezone.utc)` before any comparison. Never `datetime.utcnow()`; use `datetime.now(timezone.utc)`.
+- SQLite returns naive datetimes: normalize via `_as_aware_utc` / serialize with `isoformat_utc()` (`utils/json_utils.py`) — details in `database-patterns.mdc`.
 
-`datetime.strptime()` always returns a **timezone-naive** datetime. Comparing it to `datetime.now(timezone.utc)` (timezone-aware) raises `TypeError: can't compare offset-naive and offset-aware datetimes` at runtime.
+## Pydantic v2 validators
+API models: module-level validator functions assigned via `@field_validator` (CodeQL). Never `@validator("field") def validate_x(cls, v)`. (Decorator form exists in `config/settings.py` and a few models — match the surrounding file; the ban is on the v1 `@validator` API.) Rule: `codeql-security-scanning.mdc`.
 
-**Always attach `timezone.utc` to every `strptime` result before any comparison:**
-
-```python
-from datetime import datetime, timezone
-
-# ❌ Wrong — strptime returns naive, now(utc) returns aware → TypeError at runtime
-parsed = datetime.strptime(value, "%Y-%m")
-current = datetime.now(timezone.utc)
-if parsed > current:          # TypeError!
-    raise ValueError("...")
-
-# ✅ Correct — both are aware
-parsed = datetime.strptime(value, "%Y-%m").replace(tzinfo=timezone.utc)
-current = datetime.now(timezone.utc)
-if parsed > current:
-    raise ValueError("...")
-```
-
-This applies to **all** parsed datetimes that participate in a comparison, including cross-field validators:
-
-```python
-# ✅ Cross-field comparison — both must be aware
-parsed_end   = datetime.strptime(end_date,   "%Y-%m").replace(tzinfo=timezone.utc)
-parsed_start = datetime.strptime(start_date, "%Y-%m").replace(tzinfo=timezone.utc)
-if parsed_end <= parsed_start:
-    raise ValueError("End date must be after start date")
-```
-
-Also use `datetime.now(timezone.utc)` everywhere — **never `datetime.utcnow()`**, which is deprecated in Python 3.12+ and also returns a naive datetime.
-
-## Pydantic v2 Validators — `@field_validator`, Not `@validator`
-
-Use module-level functions assigned via `@field_validator` (CodeQL `py/not-named-self`, Pydantic v2 API):
-
-```python
-from pydantic import BaseModel, Field, field_validator
-
-def _validate_status(v: str) -> str:
-    if v not in ALLOWED:
-        raise ValueError("Invalid status")
-    return v
-
-class StatusUpdateRequest(BaseModel):
-    new_status: str = Field(...)
-    validate_status = field_validator("new_status")(_validate_status)
-```
-
-**Never** `@validator("field") def validate_x(cls, v)` — deprecated and flagged by CodeQL.
-
-## Background Task Error Pattern
-
-Background tasks bypass FastAPI's global exception handler, so errors must be explicitly
-reported and logged with full traceback:
-
-```python
-from utils.error_reporting import report_exception
-
-async def _my_background_task(session_id: str, user_id: Optional[str] = None) -> None:
-    try:
-        async with get_session() as db:
-            # ... do work
-    except Exception as e:
-        logger.error("Background task failed for session %s: %s", session_id, e, exc_info=True)
-        await report_exception(e, user_id=user_id)
-```
+## Background tasks & LLM calls
+- `get_session()` (canonical; `get_db_session()` also exists — prefer `get_session`), top-level: `await report_exception(exc, user_id=user_id)` + `exc_info=True` logging. Full pattern: `rolemule-core.mdc`.
+- Every `run_in_executor` LLM call wrapped in `asyncio.wait_for()` — neither template above shows this; add it wherever an executor LLM call is written (`llm-integration.mdc`).

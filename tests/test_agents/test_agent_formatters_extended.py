@@ -224,7 +224,7 @@ class TestCoverLetterFormatters:
         slow.generate = _slow
         agent.gemini_client = slow
         with patch("agents.cover_letter_writer.LLM_TIMEOUT", 0.01):
-            with pytest.raises(Exception, match="timed out"):
+            with pytest.raises(asyncio.TimeoutError):
                 await agent._generate_cover_letter(
                     _rich_profile(),
                     _rich_job(),

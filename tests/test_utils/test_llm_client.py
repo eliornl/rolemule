@@ -30,11 +30,11 @@ def _gemini_settings(**overrides):
         gemini_model="gemini-2.5-flash",
         gemini_api_key=DUMMY_GEMINI_API_KEY,
         openai_api_key=None,
-        openai_model="gpt-5.6-luna",
+        openai_model="gpt-6-luna",
         anthropic_api_key=None,
-        anthropic_model="claude-sonnet-5",
+        anthropic_model="claude-sonnet-5-5",
         ollama_base_url="http://127.0.0.1:11434",
-        ollama_model="qwen3.6",
+        ollama_model="gemma4",
     )
     base.update(overrides)
     return MagicMock(**base)
@@ -512,3 +512,98 @@ def test_get_llm_client_alias() -> None:
 
     assert get_llm_client is not None
     assert LLMClient is GeminiClient
+
+
+# ---------------------------------------------------------------------------
+# Branch coverage: retryability, provider resolution, health, config delegate
+# ---------------------------------------------------------------------------
+
+
+class TestLlmClientBranches:
+    def test_is_retryable_matrix(self):
+        from utils.llm.client import _is_retryable
+        from utils.llm.errors import LLMError
+
+        assert _is_retryable(LLMError("x", status_code=500, provider="gemini")) is True
+        assert _is_retryable(LLMError("x", status_code=401, provider="gemini")) is False
+        assert _is_retryable(ConnectionError("down")) is True
+        assert _is_retryable(TimeoutError("slow")) is True
+        assert _is_retryable(ValueError("bad")) is False
+
+    def test_get_provider_resolution_and_cache(self):
+        from utils.llm.client import LLMClient
+
+        client = object.__new__(LLMClient)
+        sentinel_default = MagicMock(name="gemini")
+        client._provider = sentinel_default
+        client._providers = {}
+        assert client._get_provider() is sentinel_default
+        created = MagicMock(name="openai")
+        with patch("utils.llm.client.create_provider", return_value=created) as create:
+            assert client._get_provider("openai") is created
+            assert client._get_provider("openai") is created  # cached
+        create.assert_called_once_with("openai")
+
+    @pytest.mark.asyncio
+    async def test_generate_with_provider_and_cache(self):
+        from utils.llm.client import LLMClient
+
+        client = object.__new__(LLMClient)
+        default_provider = MagicMock(name="gemini")
+        selected = MagicMock(name="openai")
+        selected.generate = AsyncMock(return_value={"response": "hi", "filtered": False})
+        client._provider = default_provider
+        client._providers = {"openai": selected}
+        with patch.object(
+            LLMClient, "_sync_compat_attrs", lambda self, prev: None
+        ):
+            result = await client.generate(
+                prompt="hello",
+                provider="openai",
+                use_cache=True,
+                user_id="u-1",
+            )
+        assert result["response"] == "hi"
+        assert client._provider is default_provider  # restored after swap
+
+    def test_build_generate_config_delegates(self):
+        from utils.llm.client import LLMClient
+
+        cfg = LLMClient._build_generate_config(
+            temperature=0.7,
+            max_tokens=100,
+            use_google_search_grounding=False,
+            model="gemini-2.5-flash",
+            system="be terse",
+        )
+        assert cfg.thinking_config.thinking_budget == 0
+        assert cfg.system_instruction == "be terse"
+
+    @pytest.mark.asyncio
+    async def test_check_llm_health_unresponsive_client(self):
+        from utils.llm.client import check_llm_health
+
+        fake_client = MagicMock()
+        fake_client.health_check = AsyncMock(return_value=False)
+        with patch(
+            "utils.llm.client.get_llm_client",
+            AsyncMock(return_value=fake_client),
+        ):
+            assert await check_llm_health() is False
+
+
+class TestLlmClientHealthOllama:
+    @pytest.mark.asyncio
+    async def test_check_llm_health_ollama_without_server_key(self):
+        from utils.llm.client import check_llm_health
+
+        fake_client = MagicMock()
+        fake_client.health_check = AsyncMock(return_value=True)
+        fake_client.api_key = None
+        fake_client.use_vertex_ai = False
+        fake_client.provider_name = "ollama"
+        with patch(
+            "utils.llm.client.get_llm_client",
+            AsyncMock(return_value=fake_client),
+        ):
+            assert await check_llm_health() is True

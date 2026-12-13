@@ -160,8 +160,7 @@ export default defineConfig({
     reuseExistingServer: !!process.env.REUSE_DEV_SERVER,
     timeout: 120000,
     env: {
-      DATABASE_URL: process.env.DATABASE_URL ?? 'postgresql+asyncpg://applypilot:applypilot@localhost:5432/applypilot',
-      REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379/0',
+      DATABASE_URL: process.env.DATABASE_URL ?? 'sqlite+aiosqlite:///./data/rolemule.db',
       TESTING: 'true',
       DEBUG: 'true',
       DISABLE_EMAIL_VERIFICATION: 'true',

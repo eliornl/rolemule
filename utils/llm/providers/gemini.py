@@ -22,6 +22,20 @@ from utils.logging_config import get_structured_logger, sanitize_log_value
 logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
 
+# Gemini models whose thinking can be dialed to near-off ("minimal").
+_MINIMAL_THINKING_PREFIXES = (
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3-flash-preview",
+)
+
+
+def _sdk_status_code(exc: BaseException) -> Optional[int]:
+    """Best-effort HTTP status from a google-genai SDK exception."""
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    return code if isinstance(code, int) else None
+
 
 class GeminiProvider:
     """
@@ -208,6 +222,7 @@ class GeminiProvider:
             )
             raise LLMError(
                 f"Gemini stream failed: {e}",
+                status_code=_sdk_status_code(e),
                 original_error=e if isinstance(e, Exception) else None,
                 provider="gemini",
             ) from e
@@ -230,22 +245,23 @@ class GeminiProvider:
             project=self.vertex_project,
             location=self.vertex_location,
         )
-        combined_prompt = f"{system}\n\n{prompt}" if system else prompt
         config = self._build_generate_config(
             temperature=temperature,
             max_tokens=max_tokens,
             use_google_search_grounding=False,
+            model=model_to_use,
+            system=system,
         )
         logger.info(
             "[LLM] Vertex AI stream  model=%s  prompt=%s chars",
             sanitize_log_value(model_to_use),
-            sanitize_log_value(len(combined_prompt)),
+            sanitize_log_value(len(prompt) + len(system or "")),
         )
 
         def _factory():
             return client.models.generate_content_stream(
                 model=model_to_use,
-                contents=combined_prompt,
+                contents=prompt,
                 config=config,
             )
 
@@ -273,26 +289,28 @@ class GeminiProvider:
         if not effective_api_key:
             raise LLMError(
                 "No API key available. Please configure your Gemini API key in Settings.",
+                status_code=401,
                 provider="gemini",
             )
         client = google_genai.Client(api_key=effective_api_key)
         model_to_use = model or current_settings.gemini_model
-        combined_prompt = f"{system}\n\n{prompt}" if system else prompt
         config = self._build_generate_config(
             temperature=temperature,
             max_tokens=max_tokens,
             use_google_search_grounding=False,
+            model=model_to_use,
+            system=system,
         )
         logger.info(
             "[LLM] Google AI Studio stream  model=%s  prompt=%s chars",
             sanitize_log_value(model_to_use),
-            sanitize_log_value(len(combined_prompt)),
+            sanitize_log_value(len(prompt) + len(system or "")),
         )
 
         def _factory():
             return client.models.generate_content_stream(
                 model=model_to_use,
-                contents=combined_prompt,
+                contents=prompt,
                 config=config,
             )
 
@@ -309,17 +327,33 @@ class GeminiProvider:
         temperature: float,
         max_tokens: int,
         use_google_search_grounding: bool,
+        model: Optional[str] = None,
+        system: Optional[str] = None,
     ) -> Any:
-        """Build GenerateContentConfig with thinking disabled and optional Search."""
+        """GenerateContentConfig with thinking minimized and optional Search.
+
+        Gemini 4 / 3.8+ reject ``minimal`` (use ``low``); 2.5 uses the legacy
+        ``thinking_budget=0``. Thinking tokens are billed as output, so
+        minimizing them is the cheapest latency win.
+        """
         from google.genai import types
 
+        m = (model or "").lower()
+        if m.startswith("gemini-2.5"):
+            thinking = types.ThinkingConfig(thinking_budget=0)
+        elif m.startswith(_MINIMAL_THINKING_PREFIXES):
+            thinking = types.ThinkingConfig(thinking_level="minimal")
+        else:
+            thinking = types.ThinkingConfig(thinking_level="low")
         config_kwargs: Dict[str, Any] = {
             "temperature": temperature,
             "max_output_tokens": max_tokens,
             "top_p": DEFAULT_TOP_P,
             "top_k": DEFAULT_TOP_K,
-            "thinking_config": types.ThinkingConfig(thinking_budget=0),
+            "thinking_config": thinking,
         }
+        if system:
+            config_kwargs["system_instruction"] = system
         if use_google_search_grounding:
             config_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
         return types.GenerateContentConfig(**config_kwargs)
@@ -344,13 +378,14 @@ class GeminiProvider:
                 project=self.vertex_project,
                 location=self.vertex_location,
             )
-            combined_prompt = f"{system}\n\n{prompt}" if system else prompt
             config = self._build_generate_config(
                 temperature=temperature,
                 max_tokens=max_tokens,
                 use_google_search_grounding=use_google_search_grounding,
+                model=model_to_use,
+                system=system,
             )
-            prompt_chars = len(combined_prompt)
+            prompt_chars = len(prompt) + len(system or "")
             logger.info(
                 "[LLM] Vertex AI  model=%s  prompt=%s chars  temp=%s  grounding=%s",
                 sanitize_log_value(model_to_use),
@@ -365,7 +400,7 @@ class GeminiProvider:
                     None,
                     lambda: client.models.generate_content(
                         model=model_to_use,
-                        contents=combined_prompt,
+                        contents=prompt,
                         config=config,
                     ),
                 ),
@@ -411,6 +446,7 @@ class GeminiProvider:
             )
             raise LLMError(
                 f"Vertex AI generate failed: {str(e)}",
+                status_code=_sdk_status_code(e),
                 original_error=e,
                 provider="gemini",
             ) from e
@@ -434,18 +470,20 @@ class GeminiProvider:
             if not effective_api_key:
                 raise LLMError(
                     "No API key available. Please configure your Gemini API key in Settings.",
+                    status_code=401,
                     provider="gemini",
                 )
 
             client = google_genai.Client(api_key=effective_api_key)
             model_to_use = model or current_settings.gemini_model
-            combined_prompt = f"{system}\n\n{prompt}" if system else prompt
             config = self._build_generate_config(
                 temperature=temperature,
                 max_tokens=max_tokens,
                 use_google_search_grounding=use_google_search_grounding,
+                model=model_to_use,
+                system=system,
             )
-            prompt_chars = len(combined_prompt)
+            prompt_chars = len(prompt) + len(system or "")
             byok_label = "  byok=user-key" if user_api_key else ""
             logger.info(
                 "[LLM] Google AI Studio  model=%s  prompt=%s chars  temp=%s  grounding=%s%s",
@@ -462,7 +500,7 @@ class GeminiProvider:
                     None,
                     lambda: client.models.generate_content(
                         model=model_to_use,
-                        contents=combined_prompt,
+                        contents=prompt,
                         config=config,
                     ),
                 ),
@@ -538,6 +576,7 @@ class GeminiProvider:
             )
             raise LLMError(
                 f"Generate failed: {str(e)}",
+                status_code=_sdk_status_code(e),
                 original_error=e,
                 provider="gemini",
             ) from e

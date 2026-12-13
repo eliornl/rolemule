@@ -75,8 +75,7 @@ def test_log_startup_info_vertex_and_studio() -> None:
         use_vertex_ai=True,
         vertex_project="my-proj",
         vertex_location="us-central1",
-        database_url="postgresql://user:pass@localhost/db",
-        redis_url="rediss://user:pass@redis:6379",
+        database_url="sqlite+aiosqlite:///./data/rolemule.db",
         log_level="INFO",
     )
     log_startup_info(
@@ -90,8 +89,7 @@ def test_log_startup_info_vertex_and_studio() -> None:
         use_vertex_ai=False,
         vertex_project=None,
         vertex_location="us-central1",
-        database_url="postgresql://localhost/db",
-        redis_url="redis://localhost:6379",
+        database_url="sqlite+aiosqlite:///./data/rolemule.db",
         log_level="DEBUG",
     )
 
@@ -150,3 +148,57 @@ def test_structured_logger_agent_methods() -> None:
     slog.log_agent_start("job_analyzer", "wf-1")
     slog.log_agent_complete("job_analyzer", "wf-1", duration_ms=100.0)
     slog.log_agent_error("job_analyzer", "wf-1", ValueError("x"), duration_ms=50.0)
+
+
+class TestLoggingBranchCoverage:
+    def test_colorize_helpers_without_colors(self):
+        formatter = DevelopmentFormatter(use_colors=False, redact_sensitive=False)
+        formatter.use_colors = False
+        assert formatter._colorize_status("200") == "200"
+        assert formatter._colorize_dim("dim") == "dim"
+        assert formatter._colorize_bold("bold") == "bold"
+
+    def test_format_warning_message_colored(self):
+        import logging
+
+        formatter = DevelopmentFormatter(use_colors=True, redact_sensitive=False)
+        formatter.use_colors = True
+        record = logging.LogRecord(
+            name="test.logger",
+            level=logging.WARNING,
+            pathname=__file__,
+            lineno=1,
+            msg="careful now",
+            args=(),
+            exc_info=None,
+        )
+        line = formatter.format(record)
+        assert DevelopmentFormatter.LEVEL_COLORS["WARNING"] in line
+
+    def test_sanitize_log_value_none(self):
+        from utils.logging_config import sanitize_log_value
+
+        assert sanitize_log_value(None) == ""
+
+    def test_structured_logger_failure_and_db_branches(self, caplog):
+        import logging as _logging
+
+        slog = get_structured_logger("test.branch")
+        with caplog.at_level(_logging.DEBUG):
+            slog.log_external_api_call(
+                service="svc", operation="op", duration_ms=1.5,
+                success=False, error="boom",
+            )
+            slog.log_db_operation("SELECT", "users", 2.5)
+        messages = [r.getMessage() for r in caplog.records]
+        assert any("External API call failed" in m for m in messages)
+        assert any("DB SELECT on users" in m for m in messages)
+
+
+class TestColorizeBoldActive:
+    def test_colorize_bold_with_colors(self):
+        formatter = DevelopmentFormatter(use_colors=True, redact_sensitive=False)
+        formatter.use_colors = True
+        result = formatter._colorize_bold("strong")
+        assert DevelopmentFormatter.BOLD in result
+        assert result.endswith(DevelopmentFormatter.RESET)

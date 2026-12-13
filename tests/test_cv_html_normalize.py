@@ -263,3 +263,34 @@ class TestNormalizeCvExportHtmlRemaining:
         out = normalize_cv_export_html(SAMPLE_HTML_PREV_LI_GLOBAL_DUPE)
         assert out.count("Match me") == 1
         assert "Other text" in out
+
+
+class TestHtmlNormalizeBranches:
+    def test_nested_list_paragraph_and_li_paragraph_skipped(self):
+        from bs4 import BeautifulSoup
+
+        from utils.cv_html_normalize import _remove_duplicate_bullet_paragraphs
+
+        html = (
+            "<ul><li>Outer item"
+            "<ul><li><p>Inner para</p></li></ul>"
+            "<p>Outer item</p>"
+            "</li></ul>"
+        )
+        soup = BeautifulSoup(html, "html.parser")
+        _remove_duplicate_bullet_paragraphs(soup)
+        text = soup.get_text()
+        assert "Inner para" in text
+
+    def test_split_headings_skip_section_continues(self):
+        from bs4 import BeautifulSoup
+
+        from utils.cv_html_normalize import _split_combined_role_headings
+
+        html = (
+            "<h2>Education</h2><h2>Professional Summary</h2>"
+            "<h3>MIT — Bachelor of Science</h3>"
+        )
+        soup = BeautifulSoup(html, "html.parser")
+        _split_combined_role_headings(soup)
+        assert "MIT" in soup.get_text()

@@ -1,46 +1,54 @@
-"""
-Main LangGraph workflow orchestrator for the RoleMule.
-Coordinates multi-agent workflow for processing job applications with comprehensive application materials.
+r"""
+Main LangGraph workflow orchestrator for RoleMule.
 
-WORKFLOW STRUCTURE:
-===================
-STEP 1: Job Analyzer (Sequential - runs first, critical)
-         │
-         ▼
-STEP 2: Profile Matcher (Sequential - GATE DECISION)
-         │
-         ├── Match Score >= 50% AND recommendation not (NOT_RECOMMENDED, WEAK_MATCH)
-         │   → Continue automatically to Step 3
-         │
-         └── Match Score < 50% OR recommendation is (NOT_RECOMMENDED, WEAK_MATCH)
-         │   → STOP, set status to AWAITING_CONFIRMATION
-         │   → Frontend asks user "Continue anyway?"
-         │        ├── User clicks "Stop" → End workflow
-         │        └── User clicks "Continue" → Call continue_workflow_after_gate() to proceed
-         │
-         ▼
-STEP 3: Company Research (Sequential - needed for personalized documents)
-         │
-         ▼
-STEP 4: Run in PARALLEL (both at same time)
-         ┌─────────────────┬─────────────────┐
-         │ Resume Advisor  │ Cover Letter    │
-         └─────────────────┴─────────────────┘
+One compiled graph (see ``_build_graph_builder``):
+
+    START -> job_analyzer -> profile_matching -> gate_pause
+                                                      |
+                                        gate triggered +-> gate_wait (interrupt)
+                                                      |            |
+                                                      +------------+-- resume --> company_research
+                                                                           \- stays paused (DB: awaiting_confirmation)
+    company_research --auto_generate--> [resume_advisor || cover_letter_writer] -> documents_join
+                     \- deferred -----> documents_offer -> documents_wait (interrupt)
+                                                                                 \- resume --> fan-out above
+
+Any agent failure routes to ``error_handler``, which clears all agent
+outputs (no partial results) and marks the workflow failed.
+
+Persistence is split in two, deliberately:
+
+* **Checkpointer** (SQLite) owns graph state between super-steps. It makes
+  the two ``interrupt()`` pauses resumable across restarts via
+  ``thread_id == session_id``. The BYOK key is *not* in state (see
+  ``WorkflowContext``) so checkpoints never contain secrets.
+* **``workflow_sessions`` rows** remain the UI/API source of truth (status
+  polling, dashboard, application detail). Nodes save merged state there via
+  ``_save_workflow_state``; parallel branches skip saving (single shared
+  ``AsyncSession`` is not concurrency-safe) and ``documents_join`` saves once.
+
+Legacy sessions paused before this graph existed have no checkpoint; the
+resume methods seed one from the DB row (``aupdate_state``) and then resume
+through the same interrupt — see ``continue_workflow_after_gate``.
 """
 
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from time import perf_counter
-from typing import Dict, Any, Optional, Tuple
+from typing import AsyncIterator, Dict, Any, Optional, Tuple
 import asyncio
-from copy import deepcopy
 
-from langgraph.graph import StateGraph, END
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
+from langgraph.types import Command, interrupt
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
 
 from utils.logging_config import get_structured_logger, session_id_var, set_request_context, clear_request_context, sanitize_log_value
+from utils.runtime_secrets import get_data_dir
 from api.websocket import (
     broadcast_agent_update,
     broadcast_phase_change,
@@ -51,12 +59,12 @@ from api.websocket import (
 from workflows.state_schema import (
     NodeName,
     WorkflowState,
+    WorkflowContext,
     AgentStatus,
     WorkflowPhase,
     WorkflowStatus,
     Agent,
     create_initial_state,
-    add_error,
     get_current_time_string,
     key_to_agent,
 )
@@ -97,7 +105,11 @@ _DUPLICATE_JOB_USER_MESSAGE = (
 MATCH_SCORE_THRESHOLD: float = 0.5  # 50% - below this triggers gate
 
 # Recommendations that trigger gate decision (require user confirmation)
-GATE_RECOMMENDATIONS: Tuple[str, ...] = ("NOT_RECOMMENDED", "WEAK_MATCH")
+GATE_RECOMMENDATIONS: Tuple[str, ...] = ("NOT_RECOMMENDED", "WEAK_MATCH", "UNKNOWN")
+
+# Hard ceiling for one graph invocation (initial run or one resume leg).
+# Per-call LLM timeouts live in the LLM client; this bounds the whole graph.
+_WORKFLOW_TOTAL_TIMEOUT_SECONDS = 600  # 10 min
 
 # Agent configuration for generic execution
 AGENT_CONFIG: Dict[str, Dict[str, Any]] = {
@@ -144,37 +156,42 @@ class JobApplicationWorkflow:
     """
     Main workflow orchestrator for RoleMule.
 
-    This class manages the complete multi-agent workflow using LangGraph,
-    coordinating between different specialized agents to generate comprehensive
-    job application materials including resume recommendations and cover letters.
-
-    The workflow implements a GATE DECISION after profile matching:
-    - If match score >= 50% AND recommendation is positive → continues automatically
-    - If match score < 50% OR weak/not recommended → pauses for user confirmation
+    Runs the 5-agent pipeline as a single LangGraph graph. The gate after
+    profile matching is a real ``interrupt()`` pause: the graph state is
+    checkpointed (``thread_id == session_id``) and resumed with
+    ``Command(resume=True)`` from ``continue_workflow_after_gate`` — no
+    second graph and no manual state reload in the normal path.
 
     Attributes:
         settings: Application settings configuration
-        workflow: LangGraph workflow instance (main workflow with gate)
-        continuation_workflow: LangGraph workflow for resuming after gate
-        job_analyzer: Job analyzer agent instance
-        company_research: Company research agent instance
-        profile_matching: Profile matching agent instance
-        resume_advisor: Resume advisor agent instance
-        cover_letter_writer: Cover letter writer agent instance
+        db: Optional database session for UI-facing state persistence
+        job_analyzer / company_research / profile_matching / resume_advisor /
+        cover_letter_writer: Agent instances (created in ``initialize``)
     """
 
-    def __init__(self, db: Optional[AsyncSession] = None) -> None:
+    def __init__(
+        self,
+        db: Optional[AsyncSession] = None,
+        checkpointer: Optional[Any] = None,
+    ) -> None:
         """
         Initialize the workflow orchestrator.
 
         Args:
             db: Optional database session for state persistence
+            checkpointer: Optional pre-built LangGraph checkpointer. When
+                ``None`` (production), each invocation opens an
+                ``AsyncSqliteSaver`` backed by ``<data_dir>/checkpoints.db``.
+                Tests inject ``InMemorySaver`` here.
         """
         self.settings = get_settings()
 
-        # Initialize workflow components
-        self.workflow: Optional[StateGraph] = None
-        self.continuation_workflow: Optional[StateGraph] = None
+        # Uncompiled graph builder (compiled per invocation with the
+        # call's checkpointer); built in initialize().
+        self._builder: Optional[StateGraph] = None
+
+        # Injected checkpointer (tests) or None → SQLite saver per invoke.
+        self._checkpointer = checkpointer
 
         # Database session (passed in or initialized during initialize)
         self.db: Optional[AsyncSession] = db
@@ -197,7 +214,7 @@ class JobApplicationWorkflow:
             RuntimeError: If critical clients (Gemini) fail to initialize
             Exception: If client initialization fails for any other reason
         """
-        if self.workflow is not None:
+        if self._builder is not None:
             return  # Already initialized
 
         # Initialize critical clients - fail fast if they don't work
@@ -210,12 +227,12 @@ class JobApplicationWorkflow:
                 f"Critical dependency failed: Gemini client initialization failed - {e}"
             )
 
-        # Redis is optional (used for caching), allow graceful degradation
+        # In-process cache (used for caching); failure is non-critical.
         try:
             redis_client = await get_redis_client()
-            logger.info("Redis client initialized successfully")
+            logger.info("Cache client initialized successfully")
         except Exception as e:
-            logger.warning('Redis client initialization failed (non-critical): %s', sanitize_log_value(e))
+            logger.warning('Cache client initialization failed (non-critical): %s', sanitize_log_value(e))
             redis_client = None
 
         # Initialize agents with clients
@@ -232,39 +249,38 @@ class JobApplicationWorkflow:
 
         self.cover_letter_writer = CoverLetterWriterAgent(gemini_client=gemini_client)
 
-        # Build both workflow graphs
-        self.workflow = self._build_main_workflow()
-        self.continuation_workflow = self._build_continuation_workflow()
+        # Build the single graph
+        self._builder = self._build_graph_builder()
 
-    def _build_main_workflow(self) -> StateGraph:
+    # =========================================================================
+    # GRAPH CONSTRUCTION / CHECKPOINTER
+    # =========================================================================
+
+    def _build_graph_builder(self) -> StateGraph:
+        """Build the one application graph (uncompiled).
+
+        Flow: analyzer -> matcher -> gate_pause -> [gate_wait interrupt] ->
+        research -> docs fan-out (parallel) -> documents_join. Deferred
+        document generation goes through documents_offer -> documents_wait.
         """
-        Build the main workflow graph with gate decision after profile matching.
+        builder: StateGraph = StateGraph(WorkflowState, context_schema=WorkflowContext)
 
-        Flow: Job Analyzer → Profile Matcher → [GATE] → Company Research → Documents
+        builder.add_node(NodeName.JOB_ANALYZER.value, self._job_analyzer_node)
+        builder.add_node(NodeName.PROFILE_MATCHING.value, self._profile_matching_node)
+        builder.add_node("gate_pause", self._gate_pause_node)
+        builder.add_node("gate_wait", self._gate_wait_node)
+        builder.add_node(NodeName.COMPANY_RESEARCH.value, self._company_research_node)
+        builder.add_node("documents_offer", self._documents_offer_node)
+        builder.add_node("documents_wait", self._documents_wait_node)
+        builder.add_node(Agent.RESUME_ADVISOR.value, self._resume_advisor_node)
+        builder.add_node(Agent.COVER_LETTER_WRITER.value, self._cover_letter_writer_node)
+        builder.add_node("documents_join", self._documents_join_node)
+        builder.add_node(NodeName.ERROR_HANDLER.value, self._error_handler_node)
 
-        Returns:
-            StateGraph: Configured workflow graph ready for execution
-        """
-        workflow: StateGraph = StateGraph(WorkflowState)
+        builder.add_edge(START, NodeName.JOB_ANALYZER.value)
 
-        # Add agent nodes
-        workflow.add_node(NodeName.JOB_ANALYZER.value, self._job_analyzer_node)
-        workflow.add_node(NodeName.PROFILE_MATCHING.value, self._profile_matching_node)
-        workflow.add_node(NodeName.COMPANY_RESEARCH.value, self._company_research_node)
-        workflow.add_node(
-            NodeName.DOCUMENT_GENERATION.value, self._document_generation_parallel_node
-        )
-        workflow.add_node(NodeName.ANALYSIS_COMPLETE.value, self._analysis_complete_node)
-        workflow.add_node(NodeName.ERROR_HANDLER.value, self._error_handler_node)
-
-        # Gate decision node (handles low match score pause)
-        workflow.add_node("gate_decision", self._gate_decision_node)
-
-        # Set entry point
-        workflow.set_entry_point(NodeName.JOB_ANALYZER.value)
-
-        # Job Analyzer → Profile Matching (or error)
-        workflow.add_conditional_edges(
+        # Job Analyzer -> Profile Matching (or error)
+        builder.add_conditional_edges(
             NodeName.JOB_ANALYZER.value,
             self._route_after_job_analysis,
             {
@@ -273,94 +289,80 @@ class JobApplicationWorkflow:
             },
         )
 
-        # Profile Matching → Gate Decision or terminal failure (no partial results)
-        workflow.add_conditional_edges(
+        # Profile Matching -> Gate or terminal failure (no partial results)
+        builder.add_conditional_edges(
             NodeName.PROFILE_MATCHING.value,
             self._route_after_profile_matching,
             {
-                "success": "gate_decision",
+                "success": "gate_pause",
                 "error": NodeName.ERROR_HANDLER.value,
             },
         )
 
-        # Gate Decision → Continue or Stop at gate
-        workflow.add_conditional_edges(
-            "gate_decision",
+        # Gate Pause -> wait for the user (interrupt) or straight to research
+        builder.add_conditional_edges(
+            "gate_pause",
             self._route_gate_decision,
             {
                 "continue": NodeName.COMPANY_RESEARCH.value,
-                "await_confirmation": END,  # Stops here, frontend will handle
+                "await_confirmation": "gate_wait",
             },
         )
+        # gate_wait / documents_wait route via Command(goto=...) — no edges.
 
-        # Company Research → Document Generation OR Analysis Complete OR failure
-        workflow.add_conditional_edges(
+        # Company Research -> documents fan-out, deferred-docs offer, or failure.
+        # The router returns a *list* of keys to fan out to both doc branches.
+        builder.add_conditional_edges(
             NodeName.COMPANY_RESEARCH.value,
             self._route_after_company_research,
             {
                 "error": NodeName.ERROR_HANDLER.value,
-                "generate_documents": NodeName.DOCUMENT_GENERATION.value,
-                "analysis_complete": NodeName.ANALYSIS_COMPLETE.value,
+                "documents_resume": Agent.RESUME_ADVISOR.value,
+                "documents_cover": Agent.COVER_LETTER_WRITER.value,
+                "offer_documents": "documents_offer",
             },
         )
 
-        # Document Generation → Complete
-        workflow.add_edge(NodeName.DOCUMENT_GENERATION.value, END)
+        builder.add_edge("documents_offer", "documents_wait")
 
-        # Analysis Complete terminal node
-        workflow.add_edge(NodeName.ANALYSIS_COMPLETE.value, END)
-
-        # Error handler → End
-        workflow.add_edge(NodeName.ERROR_HANDLER.value, END)
-
-        return workflow.compile()
-
-    def _build_continuation_workflow(self) -> StateGraph:
-        """
-        Build the continuation workflow for resuming after gate confirmation.
-
-        Flow: Company Research → Documents (Resume + Cover Letter parallel)
-
-        This workflow is used when user confirms they want to continue
-        despite a low match score.
-
-        Returns:
-            StateGraph: Configured continuation workflow graph
-        """
-        workflow: StateGraph = StateGraph(WorkflowState)
-
-        # Add nodes for continuation (post-gate)
-        workflow.add_node(NodeName.COMPANY_RESEARCH.value, self._company_research_node)
-        workflow.add_node(
-            NodeName.DOCUMENT_GENERATION.value, self._document_generation_parallel_node
-        )
-        workflow.add_node(NodeName.ANALYSIS_COMPLETE.value, self._analysis_complete_node)
-        workflow.add_node(NodeName.ERROR_HANDLER.value, self._error_handler_node)
-
-        # Set entry point for continuation
-        workflow.set_entry_point(NodeName.COMPANY_RESEARCH.value)
-
-        # Company Research → Document Generation OR Analysis Complete OR failure
-        workflow.add_conditional_edges(
-            NodeName.COMPANY_RESEARCH.value,
-            self._route_after_company_research,
+        # Both document branches join here; success needs both agents.
+        builder.add_edge(Agent.RESUME_ADVISOR.value, "documents_join")
+        builder.add_edge(Agent.COVER_LETTER_WRITER.value, "documents_join")
+        builder.add_conditional_edges(
+            "documents_join",
+            self._route_after_documents,
             {
+                "complete": END,
                 "error": NodeName.ERROR_HANDLER.value,
-                "generate_documents": NodeName.DOCUMENT_GENERATION.value,
-                "analysis_complete": NodeName.ANALYSIS_COMPLETE.value,
             },
         )
 
-        # Document Generation → Complete
-        workflow.add_edge(NodeName.DOCUMENT_GENERATION.value, END)
+        builder.add_edge(NodeName.ERROR_HANDLER.value, END)
 
-        # Analysis Complete terminal node
-        workflow.add_edge(NodeName.ANALYSIS_COMPLETE.value, END)
+        return builder
 
-        # Error handler → End (same as main workflow)
-        workflow.add_edge(NodeName.ERROR_HANDLER.value, END)
+    def _compile_graph(self, checkpointer: Any):
+        """Compile the builder with the given checkpointer."""
+        if self._builder is None:
+            raise ValueError("Workflow not initialized")
+        return self._builder.compile(checkpointer=checkpointer)
 
-        return workflow.compile()
+    @asynccontextmanager
+    async def _open_checkpointer(self) -> AsyncIterator[Any]:
+        """Yield the checkpointer for one invocation.
+
+        Injected saver (tests) is used as-is; production opens (and sets up)
+        an ``AsyncSqliteSaver`` on ``<data_dir>/checkpoints.db``.
+        """
+        if self._checkpointer is not None:
+            yield self._checkpointer
+            return
+        checkpoint_file = get_data_dir() / "checkpoints.db"
+        checkpoint_file.parent.mkdir(parents=True, exist_ok=True)
+        checkpoint_path = str(checkpoint_file)
+        async with AsyncSqliteSaver.from_conn_string(checkpoint_path) as saver:
+            await saver.setup()
+            yield saver
 
     # =========================================================================
     # PUBLIC METHODS
@@ -379,15 +381,18 @@ class JobApplicationWorkflow:
         Run the initial workflow from start.
 
         Args:
-            session_id: Workflow session ID
+            session_id: Workflow session ID (also the checkpointer thread_id)
             user_id: User ID
             input_method: How job was input (url, text, file)
             job_input: The job content
             user_data: User profile data
-            user_api_key: Optional user-provided API key (BYOK mode)
+            user_api_key: Optional user-provided API key (BYOK mode). Passed
+                via run context — never written into checkpointed state.
 
         Returns:
-            Final workflow state as dictionary
+            Final workflow state as dictionary. When the graph pauses at the
+            gate or the deferred-documents interrupt, ``workflow_status`` is
+            ``awaiting_confirmation`` / ``analysis_complete`` respectively.
         """
         await self.initialize()
 
@@ -409,33 +414,42 @@ class JobApplicationWorkflow:
                 **(user_data.get("application_preferences") or {}),
             }
 
+            # The BYOK key travels in run context only. Strip any copy from
+            # the profile dict so it can never land in checkpointed state.
+            safe_user_data = {
+                k: v for k, v in (user_data or {}).items() if k != "user_api_key"
+            }
+
             # Create initial state
             initial_state: WorkflowState = create_initial_state(
                 user_id=user_id,
                 session_id=session_id,
-                user_profile=user_data,
+                user_profile=safe_user_data,
                 job_input_data={
                     "input_method": input_method,
                     "job_content": job_input,  # Agent expects job_content key
                 },
-                user_api_key=user_api_key,
                 workflow_preferences=workflow_preferences,
                 llm_provider=user_data.get("llm_provider"),
             )
 
-            # Execute the workflow graph
-            if self.workflow is None:
-                raise ValueError("Workflow not initialized")
+            config = {
+                "configurable": {"thread_id": str(session_id)},
+                "recursion_limit": 25,
+            }
+            context = WorkflowContext(user_api_key=user_api_key)
 
-            _WORKFLOW_TOTAL_TIMEOUT_SECONDS = 600  # 10 min hard ceiling
-            try:
-                final_state: WorkflowState = await asyncio.wait_for(
-                    self.workflow.ainvoke(initial_state),
-                    timeout=_WORKFLOW_TOTAL_TIMEOUT_SECONDS,
-                )
-            except asyncio.TimeoutError:
-                logger.error('Workflow timed out after %ss (session=%s...)', sanitize_log_value(_WORKFLOW_TOTAL_TIMEOUT_SECONDS), sanitize_log_value(safe_session), exc_info=True)
-                raise
+            async with self._open_checkpointer() as saver:
+                graph = self._compile_graph(saver)
+                try:
+                    final_state: WorkflowState = await asyncio.wait_for(
+                        graph.ainvoke(initial_state, config, context=context),
+                        timeout=_WORKFLOW_TOTAL_TIMEOUT_SECONDS,
+                    )
+                except asyncio.TimeoutError:
+                    logger.error('Workflow timed out after %ss (session=%s...)', sanitize_log_value(_WORKFLOW_TOTAL_TIMEOUT_SECONDS), sanitize_log_value(safe_session), exc_info=True)
+                    raise
+                await self._cleanup_thread_if_terminal(saver, session_id, final_state)
 
             total_ms = (perf_counter() - workflow_start) * 1000
             durations = final_state.get("agent_durations") or {}
@@ -461,7 +475,7 @@ class JobApplicationWorkflow:
         user_api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Continue a workflow that was paused at the gate decision.
+        Resume a workflow paused at the gate interrupt (user clicked Continue).
 
         Args:
             session_id: The session ID of the paused workflow
@@ -471,93 +485,160 @@ class JobApplicationWorkflow:
             Final workflow state as dictionary
         """
         await self.initialize()
+        config = {
+            "configurable": {"thread_id": str(session_id)},
+            "recursion_limit": 25,
+        }
+        context = WorkflowContext(user_api_key=user_api_key)
 
-        # Load the paused state
-        state = await self._load_workflow_state(session_id, user_api_key=user_api_key)
+        async with self._open_checkpointer() as saver:
+            graph = self._compile_graph(saver)
+            snapshot = await graph.aget_state(config)
 
-        if state is None:
-            raise ValueError(f"Workflow session not found: {session_id}")
-
-        # Set logging context for the workflow continuation
-        user_id = state.get("user_id")
-        context_tokens = set_request_context(
-            session_id=session_id,
-            user_id=str(user_id) if user_id else None,
-        )
-
-        try:
-            # Verify workflow is in the correct state to resume
-            # Note: API endpoint changes status to IN_PROGRESS before calling this background task
-            current_status = state.get("workflow_status")
-            if current_status not in [WorkflowStatus.AWAITING_CONFIRMATION, WorkflowStatus.IN_PROGRESS]:
-                raise ValueError(
-                    f"Workflow cannot be continued. Current status: {current_status}"
+            if not snapshot.values:
+                # Legacy session paused before checkpoints existed: seed the
+                # thread from the DB row, then run into the interrupt so the
+                # resume below is the exact same code path as normal.
+                await self._seed_thread_from_db(
+                    graph, config, session_id, context,
+                    seed_node="gate_pause",
+                    expected_statuses=[WorkflowStatus.AWAITING_CONFIRMATION, WorkflowStatus.IN_PROGRESS],
+                    seeded_status=WorkflowStatus.AWAITING_CONFIRMATION,
                 )
 
-            # Execute the continuation workflow
-            if self.continuation_workflow is None:
-                raise ValueError("Continuation workflow not initialized")
-
-            _WORKFLOW_TOTAL_TIMEOUT_SECONDS = 600
+            # Set logging context for the workflow continuation. (user_id is
+            # read fresh from the checkpoint/seeded state.)
+            state = await graph.aget_state(config)
+            user_id = (state.values or {}).get("user_id")
+            context_tokens = set_request_context(
+                session_id=session_id,
+                user_id=str(user_id) if user_id else None,
+            )
             try:
-                final_state: WorkflowState = await asyncio.wait_for(
-                    self.continuation_workflow.ainvoke(state),
-                    timeout=_WORKFLOW_TOTAL_TIMEOUT_SECONDS,
-                )
-            except asyncio.TimeoutError:
-                logger.error('Continuation workflow timed out after %ss', sanitize_log_value(_WORKFLOW_TOTAL_TIMEOUT_SECONDS), exc_info=True)
-                raise
+                try:
+                    final_state: WorkflowState = await asyncio.wait_for(
+                        graph.ainvoke(Command(resume=True), config, context=context),
+                        timeout=_WORKFLOW_TOTAL_TIMEOUT_SECONDS,
+                    )
+                except asyncio.TimeoutError:
+                    logger.error('Continuation workflow timed out after %ss', sanitize_log_value(_WORKFLOW_TOTAL_TIMEOUT_SECONDS), exc_info=True)
+                    raise
+            finally:
+                clear_request_context(context_tokens)
+            await self._cleanup_thread_if_terminal(saver, session_id, final_state)
 
-            return self._state_to_dict(final_state)
-        finally:
-            # Clear logging context
-            clear_request_context(context_tokens)
+        return self._state_to_dict(final_state)
 
     async def run_document_generation(
         self,
         session_id: str,
         user_api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Generate documents for a session that is in ANALYSIS_COMPLETE state.
+        """Resume at the deferred-documents interrupt.
 
-        Loads the stored state, runs the parallel document generation node, and
-        returns the final state dict.  Called from the background task triggered
-        by POST /api/v1/workflow/{session_id}/generate-documents.
+        Called from the background task triggered by
+        POST /api/v1/workflow/generate-documents/{session_id} for sessions
+        paused with status ANALYSIS_COMPLETE.
 
         Args:
-            session_id: The session ID of an ANALYSIS_COMPLETE workflow
+            session_id: The session ID paused at the documents interrupt
             user_api_key: Optional decrypted user API key (BYOK)
 
         Returns:
             Final workflow state as dictionary
         """
         await self.initialize()
+        config = {
+            "configurable": {"thread_id": str(session_id)},
+            "recursion_limit": 25,
+        }
+        context = WorkflowContext(user_api_key=user_api_key)
 
-        state = await self._load_workflow_state(session_id, user_api_key=user_api_key)
+        async with self._open_checkpointer() as saver:
+            graph = self._compile_graph(saver)
+            snapshot = await graph.aget_state(config)
+
+            if not snapshot.values:
+                # Legacy ANALYSIS_COMPLETE session: seed from DB, then run
+                # into the documents interrupt (same path as continue-after-gate).
+                await self._seed_thread_from_db(
+                    graph, config, session_id, context,
+                    seed_node="documents_offer",
+                    expected_statuses=[WorkflowStatus.ANALYSIS_COMPLETE, WorkflowStatus.IN_PROGRESS],
+                    seeded_status=WorkflowStatus.ANALYSIS_COMPLETE,
+                )
+            elif "documents_wait" not in (snapshot.next or ()):
+                raise ValueError(
+                    f"Documents cannot be generated: workflow is not paused at the documents step (next={snapshot.next})"
+                )
+
+            state = await graph.aget_state(config)
+            user_id = (state.values or {}).get("user_id")
+            context_tokens = set_request_context(
+                session_id=session_id,
+                user_id=str(user_id) if user_id else None,
+            )
+            try:
+                final_state: WorkflowState = await asyncio.wait_for(
+                    graph.ainvoke(Command(resume=True), config, context=context),
+                    timeout=_WORKFLOW_TOTAL_TIMEOUT_SECONDS,
+                )
+            finally:
+                clear_request_context(context_tokens)
+            await self._cleanup_thread_if_terminal(saver, session_id, final_state)
+
+        return self._state_to_dict(final_state)
+
+    async def _cleanup_thread_if_terminal(
+        self, saver: Any, session_id: str, final_state: Dict[str, Any]
+    ) -> None:
+        """Delete the checkpoint thread once the workflow reaches a terminal
+        status (completed/failed). Paused threads (``awaiting_confirmation``,
+        ``analysis_complete``) stay resumable. Keeps ``checkpoints.db`` from
+        growing without bound on long-lived installs."""
+        status = final_state.get("workflow_status")
+        status_value = status.value if hasattr(status, "value") else str(status)
+        if status_value not in (WorkflowStatus.COMPLETED.value, WorkflowStatus.FAILED.value):
+            return
+        try:
+            await saver.adelete_thread(str(session_id))
+        except Exception as exc:
+            logger.debug('Checkpoint thread cleanup skipped: %s', sanitize_log_value(exc), exc_info=True)
+
+    async def _seed_thread_from_db(
+        self,
+        graph: Any,
+        config: Dict[str, Any],
+        session_id: str,
+        context: WorkflowContext,
+        *,
+        seed_node: str,
+        expected_statuses: Any,
+        seeded_status: WorkflowStatus,
+    ) -> None:
+        """Rebuild a checkpoint thread from the ``workflow_sessions`` row.
+
+        Used only for sessions paused before checkpointing existed. Seeds
+        state as of ``seed_node`` (the last node whose side effects are
+        already reflected in the row), then invokes with ``None`` input so
+        execution runs into the following interrupt and pauses normally.
+        """
+        state = await self._load_workflow_state(session_id)
         if state is None:
             raise ValueError(f"Workflow session not found: {session_id}")
 
-        user_id = state.get("user_id")
-        context_tokens = set_request_context(
-            session_id=session_id,
-            user_id=str(user_id) if user_id else None,
+        current_status = state.get("workflow_status")
+        if current_status not in expected_statuses:
+            raise ValueError(
+                f"Workflow cannot be resumed from status: {current_status}"
+            )
+
+        state["workflow_status"] = seeded_status
+        await graph.aupdate_state(config, dict(state), as_node=seed_node)
+        await asyncio.wait_for(
+            graph.ainvoke(None, config, context=context),
+            timeout=_WORKFLOW_TOTAL_TIMEOUT_SECONDS,
         )
-
-        try:
-            current_status = state.get("workflow_status")
-            if current_status not in [
-                WorkflowStatus.ANALYSIS_COMPLETE,
-                WorkflowStatus.IN_PROGRESS,
-            ]:
-                raise ValueError(
-                    f"Documents cannot be generated from status: {current_status}"
-                )
-
-            state["workflow_status"] = WorkflowStatus.IN_PROGRESS
-            state = await self._document_generation_parallel_node(state)
-            return self._state_to_dict(state)
-        finally:
-            clear_request_context(context_tokens)
 
     def _state_to_dict(self, state: WorkflowState) -> Dict[str, Any]:
         """Convert workflow state to serializable dictionary with XSS sanitization."""
@@ -621,23 +702,58 @@ class JobApplicationWorkflow:
         }
 
     # =========================================================================
+    # PARTIAL-UPDATE HELPERS
+    # =========================================================================
+
+    @staticmethod
+    def _apply_update(state: Dict[str, Any], update: Dict[str, Any]) -> Dict[str, Any]:
+        """Merge a node's partial update into a state copy (for DB saves).
+
+        Mirrors the channel reducers declared in ``WorkflowState`` so the
+        ``workflow_sessions`` row matches what the checkpointer holds.
+        """
+        merged: Dict[str, Any] = dict(state)
+        for key, value in (update or {}).items():
+            if key in ("agent_status", "agent_start_times", "agent_durations") and isinstance(value, dict):
+                merged[key] = {**(merged.get(key) or {}), **value}
+            elif key in ("completed_agents", "failed_agents"):
+                combined = list(merged.get(key) or [])
+                for item in value or []:
+                    if item not in combined:
+                        combined.append(item)
+                merged[key] = combined
+            elif key in ("error_messages", "warning_messages"):
+                merged[key] = list(merged.get(key) or []) + list(value or [])
+            else:
+                merged[key] = value
+        return merged
+
+    # =========================================================================
     # AGENT NODE METHODS
     # =========================================================================
 
     async def _execute_agent_node(
         self,
         state: WorkflowState,
+        runtime: Optional[Runtime[WorkflowContext]],
         agent_name: str,
         agent_instance: Optional[Any],
         config: Dict[str, Any],
+        *,
+        result_key: str,
         save_state: bool = True,
-    ) -> WorkflowState:
+    ) -> Dict[str, Any]:
         """
-        Execute an agent node with comprehensive state management and performance logging.
+        Execute one agent and return its partial state update.
+
+        Handles timing, WebSocket broadcasts, status bookkeeping, and (for
+        sequential nodes) persistence of the merged state. Parallel document
+        branches pass ``save_state=False`` — the shared ``AsyncSession`` is
+        not safe for concurrent use; ``documents_join`` saves once both
+        branches have merged via reducers.
         """
         display_name: str = config["display_name"]
         agent_enum: Agent = key_to_agent(agent_name)
-        current_time: str = get_current_time_string()
         workflow_id: str = state.get("session_id", "unknown")
 
         # Set session context for logging
@@ -647,19 +763,17 @@ class JobApplicationWorkflow:
         structured_logger.log_agent_start(agent_name, workflow_id)
         start_time = perf_counter()
 
-        # Update workflow phase if specified (must be first)
-        if config["phase"] is not None:
-            state["current_phase"] = config["phase"]
-
-        state["current_agent"] = agent_enum
-        state["agent_start_times"][agent_name] = current_time
-
         # Persist current_agent immediately so status polls reflect the running agent name
-        # without waiting for the finally-block full save (which only runs after agent completes).
+        # without waiting for the save at node completion.
         if self.db is not None:
             try:
+                # NOTE: `update` is a local variable later in this function
+                # (the partial state update), so the SQLAlchemy `update`
+                # imported at module level is shadowed here — alias it.
+                from sqlalchemy import update as _sa_update
+
                 await self.db.execute(
-                    update(WorkflowSessionModel)
+                    _sa_update(WorkflowSessionModel)
                     .where(WorkflowSessionModel.session_id == workflow_id)
                     .values(current_agent=agent_name)
                 )
@@ -670,14 +784,17 @@ class JobApplicationWorkflow:
         # Get user_id for WebSocket broadcasts
         user_id = str(state.get("user_id", ""))
 
+        base_update: Dict[str, Any] = {
+            "current_phase": config["phase"],
+            "current_agent": agent_enum,
+            "agent_start_times": {agent_name: get_current_time_string()},
+        }
+
         try:
             # Check agent initialization inside try block
             if agent_instance is None:
                 logger.error('%s agent not initialized', sanitize_log_value(display_name))
                 raise ValueError(f"{display_name} agent not initialized")
-
-            # Set agent status to RUNNING
-            state["agent_status"][agent_name] = AgentStatus.RUNNING
 
             # Broadcast agent started via WebSocket
             await broadcast_agent_update(
@@ -688,23 +805,21 @@ class JobApplicationWorkflow:
                 message=f"{display_name} started",
             )
 
-            # Execute agent processing (agent focuses on business logic only)
-            state = await agent_instance.process(state)
+            # Execute agent processing; agents return partial updates
+            # ({"<result_key>": ...}) and receive BYOK creds via context.
+            ctx = runtime.context if runtime is not None else None
+            result = await agent_instance.process(state, ctx)
 
             # Calculate duration
             duration_ms = (perf_counter() - start_time) * 1000
 
-            # Save duration to state for tracking
-            if "agent_durations" not in state:
-                state["agent_durations"] = {}
-            state["agent_durations"][agent_name] = duration_ms
-
-            # Workflow manages success state
-            state["agent_status"][agent_name] = AgentStatus.COMPLETED
-
-            # Add to completed agents list if not already present
-            if agent_enum not in state["completed_agents"]:
-                state["completed_agents"].append(agent_enum)
+            update: Dict[str, Any] = {
+                **base_update,
+                result_key: result.get(result_key) if isinstance(result, dict) else None,
+                "agent_status": {agent_name: AgentStatus.COMPLETED},
+                "agent_durations": {agent_name: duration_ms},
+                "completed_agents": [agent_enum],
+            }
 
             # Log success with timing
             structured_logger.log_agent_complete(agent_name, workflow_id, duration_ms)
@@ -722,24 +837,18 @@ class JobApplicationWorkflow:
             # Calculate duration for error case
             duration_ms = (perf_counter() - start_time) * 1000
 
-            # Save duration even for failed agents
-            if "agent_durations" not in state:
-                state["agent_durations"] = {}
-            state["agent_durations"][agent_name] = duration_ms
-
             # Log error with structured logger
             structured_logger.log_agent_error(agent_name, workflow_id, e, duration_ms)
 
-            # Workflow manages failure state
-            state["agent_status"][agent_name] = AgentStatus.FAILED
-
-            # Add to failed agents list if not already present
-            if agent_enum not in state["failed_agents"]:
-                state["failed_agents"].append(agent_enum)
-
             # Any agent failure fails the whole workflow — no partial results for the client.
             user_msg = user_facing_message_from_llm_exception(e)
-            state = add_error(state, user_msg, agent_name)
+            update = {
+                **base_update,
+                "agent_status": {agent_name: AgentStatus.FAILED},
+                "agent_durations": {agent_name: duration_ms},
+                "failed_agents": [agent_enum],
+                "error_messages": [user_msg],
+            }
 
             # Broadcast agent failed via WebSocket
             await broadcast_agent_update(
@@ -750,47 +859,74 @@ class JobApplicationWorkflow:
                 message=user_msg,
             )
 
-        finally:
-            # Save state only if requested (to prevent race conditions in parallel nodes)
-            if save_state:
-                await self._save_workflow_state(state)
+        if save_state:
+            await self._save_workflow_state(self._apply_update(state, update))
 
-        return state
+        return update
 
-    async def _job_analyzer_node(self, state: WorkflowState) -> WorkflowState:
+    async def _job_analyzer_node(
+        self, state: WorkflowState, runtime: Runtime[WorkflowContext]
+    ) -> Dict[str, Any]:
         """Execute job analyzer agent to analyze job requirements and context."""
-        state["workflow_status"] = WorkflowStatus.IN_PROGRESS
-
-        return await self._execute_agent_node(
+        # save_state=False: the duplicate check below may convert this
+        # update into a failure; persist exactly once, after the check.
+        update = await self._execute_agent_node(
             state,
+            runtime,
             Agent.JOB_ANALYZER.value,
             self.job_analyzer,
             AGENT_CONFIG[Agent.JOB_ANALYZER.value],
+            result_key="job_analysis",
+            save_state=False,
         )
+        update["workflow_status"] = WorkflowStatus.IN_PROGRESS
 
-    async def _profile_matching_node(self, state: WorkflowState) -> WorkflowState:
+        if update.get("agent_status", {}).get(Agent.JOB_ANALYZER.value) == AgentStatus.COMPLETED:
+            merged = self._apply_update(state, update)
+            if await self._is_duplicate_after_analyzer(merged):
+                logger.info('Duplicate job after analyzer: session=%s', sanitize_log_value(state.get("session_id")))
+                update = {
+                    "workflow_status": WorkflowStatus.FAILED,
+                    "current_phase": WorkflowPhase.JOB_ANALYSIS,
+                    "current_agent": Agent.JOB_ANALYZER,
+                    "agent_status": {Agent.JOB_ANALYZER.value: AgentStatus.FAILED},
+                    "failed_agents": [Agent.JOB_ANALYZER],
+                    "error_messages": [_DUPLICATE_JOB_USER_MESSAGE],
+                    "job_analysis": None,
+                    "analyzer_dedupe_checked": True,
+                }
+                await broadcast_agent_update(
+                    user_id=str(state.get("user_id", "")),
+                    session_id=str(state.get("session_id", "")),
+                    agent_name=Agent.JOB_ANALYZER.value,
+                    status="failed",
+                    message=_DUPLICATE_JOB_USER_MESSAGE,
+                )
+            else:
+                update["analyzer_dedupe_checked"] = True
+
+        await self._save_workflow_state(self._apply_update(state, update))
+        return update
+
+    async def _profile_matching_node(
+        self, state: WorkflowState, runtime: Runtime[WorkflowContext]
+    ) -> Dict[str, Any]:
         """Execute profile matching to align user qualifications with job requirements."""
         return await self._execute_agent_node(
             state,
+            runtime,
             Agent.PROFILE_MATCHING.value,
             self.profile_matching,
             AGENT_CONFIG[Agent.PROFILE_MATCHING.value],
+            result_key="profile_matching",
         )
 
-    async def _gate_decision_node(self, state: WorkflowState) -> WorkflowState:
-        """Evaluate profile matching results and determine if workflow should continue."""
-        logger.info("Evaluating gate decision based on profile matching results")
-
-        # Extract profile matching results
-        profile_result = state.get("profile_matching", {})
-        if not profile_result:
-            # If profile matching failed, continue anyway (no gate)
-            logger.warning("No profile matching results - skipping gate decision")
-            return state
-
-        # Get the key decision factors
-        exec_summary = profile_result.get("executive_summary", {})
-        final_scores = profile_result.get("final_scores", {})
+    @staticmethod
+    def _extract_gate_factors(state: WorkflowState) -> Tuple[str, float, float]:
+        """Return (recommendation, overall_fit, gate_threshold) from state."""
+        profile_result = state.get("profile_matching") or {}
+        exec_summary = profile_result.get("executive_summary", {}) if profile_result else {}
+        final_scores = profile_result.get("final_scores", {}) if profile_result else {}
 
         recommendation = exec_summary.get("recommendation", "UNKNOWN")
 
@@ -805,7 +941,6 @@ class JobApplicationWorkflow:
             or 0.0
         )
 
-        # Ensure overall_fit is a float
         try:
             overall_fit = float(overall_fit)
         except (ValueError, TypeError):
@@ -818,6 +953,23 @@ class JobApplicationWorkflow:
         )
         # Clamp to valid range
         gate_threshold = max(0.0, min(1.0, gate_threshold))
+
+        return str(recommendation), overall_fit, gate_threshold
+
+    async def _gate_pause_node(self, state: WorkflowState) -> Dict[str, Any]:
+        """Evaluate the gate and, when triggered, persist/broadcast the pause.
+
+        Side effects live here (not in ``gate_wait``) so the interrupt node
+        contains nothing but the ``interrupt()`` call — resume replays only
+        that node, never the broadcasts/saves.
+        """
+        profile_result = state.get("profile_matching", {})
+        if not profile_result:
+            # If profile matching failed, continue anyway (no gate)
+            logger.warning("No profile matching results - skipping gate decision")
+            return {}
+
+        recommendation, overall_fit, gate_threshold = self._extract_gate_factors(state)
 
         logger.info('Gate decision check: recommendation=%s, overall_fit=%s, threshold=%s', sanitize_log_value(recommendation), sanitize_log_value(overall_fit), sanitize_log_value(gate_threshold))
 
@@ -833,8 +985,8 @@ class JobApplicationWorkflow:
 
         if should_gate:
             logger.info('GATE TRIGGERED: Low match score (%s) or weak recommendation (%s). Awaiting user confirmation.', sanitize_log_value(overall_fit), sanitize_log_value(recommendation))
-            state["workflow_status"] = WorkflowStatus.AWAITING_CONFIRMATION
-            await self._save_workflow_state(state)
+            update: Dict[str, Any] = {"workflow_status": WorkflowStatus.AWAITING_CONFIRMATION}
+            await self._save_workflow_state(self._apply_update(state, update))
 
             # Broadcast gate decision via WebSocket
             await broadcast_gate_decision(
@@ -843,46 +995,67 @@ class JobApplicationWorkflow:
                 match_score=overall_fit,
                 recommendation=recommendation,
             )
-        else:
-            logger.info('GATE PASSED: Good match score (%s) and positive recommendation (%s). Continuing workflow.', sanitize_log_value(overall_fit), sanitize_log_value(recommendation))
+            return update
 
-            # Broadcast phase change via WebSocket
-            await broadcast_phase_change(
-                user_id=user_id,
-                session_id=session_id,
-                phase="company_research",
-                progress_percentage=40,
+        logger.info('GATE PASSED: Good match score (%s) and positive recommendation (%s). Continuing workflow.', sanitize_log_value(overall_fit), sanitize_log_value(recommendation))
+
+        # Broadcast phase change via WebSocket
+        await broadcast_phase_change(
+            user_id=user_id,
+            session_id=session_id,
+            phase="company_research",
+            progress_percentage=40,
+        )
+        return {}
+
+    async def _gate_wait_node(self, state: WorkflowState) -> Command:
+        """Pause at the gate until the user confirms (interrupt-only node).
+
+        The decline branch saves state *after* the interrupt (runs once, on
+        resume) so the DB row returns to ``awaiting_confirmation`` even if a
+        caller flipped it to ``in_progress`` before resuming.
+        """
+        recommendation, overall_fit, _ = self._extract_gate_factors(state)
+        approved = interrupt(
+            {"match_score": overall_fit, "recommendation": recommendation}
+        )
+        if approved:
+            return Command(
+                goto=NodeName.COMPANY_RESEARCH.value,
+                update={"workflow_status": WorkflowStatus.IN_PROGRESS},
             )
+        update: Dict[str, Any] = {"workflow_status": WorkflowStatus.AWAITING_CONFIRMATION}
+        await self._save_workflow_state(self._apply_update(state, update))
+        return Command(goto=END, update=update)
 
-        return state
-
-    async def _company_research_node(self, state: WorkflowState) -> WorkflowState:
+    async def _company_research_node(
+        self, state: WorkflowState, runtime: Runtime[WorkflowContext]
+    ) -> Dict[str, Any]:
         """Execute company research to gather organizational context and insights."""
-        # If resuming from gate, update status back to IN_PROGRESS
-        if state.get("workflow_status") == WorkflowStatus.AWAITING_CONFIRMATION:
-            state["workflow_status"] = WorkflowStatus.IN_PROGRESS
-
         return await self._execute_agent_node(
             state,
+            runtime,
             Agent.COMPANY_RESEARCH.value,
             self.company_research,
             AGENT_CONFIG[Agent.COMPANY_RESEARCH.value],
+            result_key="company_research",
         )
 
-    async def _analysis_complete_node(self, state: WorkflowState) -> WorkflowState:
-        """Terminal node when auto_generate_documents is disabled.
+    async def _documents_offer_node(self, state: WorkflowState) -> Dict[str, Any]:
+        """Terminal pause prep when auto_generate_documents is disabled.
 
-        Sets status to ANALYSIS_COMPLETE so the frontend knows analysis is ready
-        but documents have not been generated yet.  The user can trigger document
-        generation on-demand via POST /api/v1/workflow/{session_id}/generate-documents.
+        Sets status to ANALYSIS_COMPLETE so the frontend knows analysis is
+        ready but documents have not been generated yet; ``documents_wait``
+        then interrupts until POST /generate-documents resumes it.
         """
         logger.info("Analysis complete — document generation deferred by user preference")
 
-        state["current_phase"] = WorkflowPhase.ANALYSIS_COMPLETE
-        state["workflow_status"] = WorkflowStatus.ANALYSIS_COMPLETE
-        state["processing_end_time"] = get_current_time_string()
-
-        await self._save_workflow_state(state)
+        update: Dict[str, Any] = {
+            "current_phase": WorkflowPhase.ANALYSIS_COMPLETE,
+            "workflow_status": WorkflowStatus.ANALYSIS_COMPLETE,
+            "processing_end_time": get_current_time_string(),
+        }
+        await self._save_workflow_state(self._apply_update(state, update))
 
         user_id = str(state.get("user_id", ""))
         session_id = state.get("session_id", "")
@@ -907,121 +1080,107 @@ class JobApplicationWorkflow:
             result_summary=result_summary,
         )
 
-        return state
+        return update
 
-    async def _document_generation_parallel_node(
-        self, state: WorkflowState
-    ) -> WorkflowState:
-        """Execute document generation agents in parallel for optimal performance."""
-        logger.info("Executing document generation agents in parallel")
-
-        # Update workflow phase to document generation
-        state["current_phase"] = WorkflowPhase.DOCUMENT_GENERATION
-
-        ra_key = Agent.RESUME_ADVISOR.value
-        cl_key = Agent.COVER_LETTER_WRITER.value
-
-        # Create parallel tasks for document generation agents
-        async def run_resume_advisor() -> WorkflowState:
-            """Execute resume advisor with deep copy of state."""
-            agent_state: WorkflowState = deepcopy(state)
-            return await self._execute_agent_node(
-                agent_state,
-                Agent.RESUME_ADVISOR.value,
-                self.resume_advisor,
-                AGENT_CONFIG[Agent.RESUME_ADVISOR.value],
-                save_state=False,
+    async def _documents_wait_node(self, state: WorkflowState) -> Command:
+        """Pause until the user asks for documents (pure interrupt node)."""
+        generate = interrupt({"action": "generate_documents"})
+        if generate:
+            return Command(
+                goto=[
+                    Agent.RESUME_ADVISOR.value,
+                    Agent.COVER_LETTER_WRITER.value,
+                ],
+                update={"workflow_status": WorkflowStatus.IN_PROGRESS},
             )
+        return Command(goto=END)
 
-        async def run_cover_letter_writer() -> WorkflowState:
-            """Execute cover letter writer with deep copy of state."""
-            agent_state: WorkflowState = deepcopy(state)
-            return await self._execute_agent_node(
-                agent_state,
-                Agent.COVER_LETTER_WRITER.value,
-                self.cover_letter_writer,
-                AGENT_CONFIG[Agent.COVER_LETTER_WRITER.value],
-                save_state=False,
-            )
-
-        # Execute both agents in parallel
-        results: Tuple[WorkflowState, WorkflowState] = await asyncio.gather(
-            run_resume_advisor(),
-            run_cover_letter_writer(),
+    async def _resume_advisor_node(
+        self, state: WorkflowState, runtime: Runtime[WorkflowContext]
+    ) -> Dict[str, Any]:
+        """Resume advisor branch (parallel; reducers merge its update)."""
+        return await self._execute_agent_node(
+            state,
+            runtime,
+            Agent.RESUME_ADVISOR.value,
+            self.resume_advisor,
+            AGENT_CONFIG[Agent.RESUME_ADVISOR.value],
+            result_key="resume_recommendations",
+            save_state=False,
         )
 
-        # Process results from each agent
-        resume_state: WorkflowState = results[0]
-        cover_letter_state: WorkflowState = results[1]
+    async def _cover_letter_writer_node(
+        self, state: WorkflowState, runtime: Runtime[WorkflowContext]
+    ) -> Dict[str, Any]:
+        """Cover letter branch (parallel; reducers merge its update)."""
+        return await self._execute_agent_node(
+            state,
+            runtime,
+            Agent.COVER_LETTER_WRITER.value,
+            self.cover_letter_writer,
+            AGENT_CONFIG[Agent.COVER_LETTER_WRITER.value],
+            result_key="cover_letter",
+            save_state=False,
+        )
 
-        ra_ok = resume_state["agent_status"].get(ra_key) == AgentStatus.COMPLETED
-        cl_ok = cover_letter_state["agent_status"].get(cl_key) == AgentStatus.COMPLETED
+    async def _documents_join_node(self, state: WorkflowState) -> Dict[str, Any]:
+        """Join point for the parallel document branches.
+
+        Both agents must have completed (any failure fails the workflow —
+        no partial documents). Runs after both branches' updates have been
+        merged into state by the channel reducers.
+        """
+        agent_status = state.get("agent_status") or {}
+        ra_ok = agent_status.get(Agent.RESUME_ADVISOR.value) == AgentStatus.COMPLETED
+        cl_ok = agent_status.get(Agent.COVER_LETTER_WRITER.value) == AgentStatus.COMPLETED
         if not (ra_ok and cl_ok):
-            self._merge_parallel_branch_into_main(state, resume_state, ra_key)
-            self._merge_parallel_branch_into_main(state, cover_letter_state, cl_key)
-            self._clear_agent_outputs_for_failed_workflow(state)
-            state["current_phase"] = WorkflowPhase.ERROR
-            state["workflow_status"] = WorkflowStatus.FAILED
-            state["processing_end_time"] = get_current_time_string()
-            await self._save_workflow_state(state)
-            err_list = state.get("error_messages") or []
-            err_msg = err_list[-1] if err_list else "Document generation failed"
-            await broadcast_workflow_error(
-                user_id=str(state.get("user_id", "")),
-                session_id=str(state.get("session_id", "")),
-                error_message=err_msg,
-                failed_agent=None,
-            )
-            return state
+            # Router sends us to error_handler, which clears outputs.
+            return {}
 
-        # Merge results into main state (both agents succeeded)
-        self._process_parallel_agent_result(
-            state, ra_key, resume_state, "resume_recommendations"
-        )
+        logger.info("Document generation agents completed successfully")
 
-        self._process_parallel_agent_result(
-            state, cl_key, cover_letter_state, "cover_letter"
-        )
-
-        # Set completion status
-        state["current_phase"] = WorkflowPhase.COMPLETED
-        state["workflow_status"] = WorkflowStatus.COMPLETED
-        state["processing_end_time"] = get_current_time_string()
-
-        # Save the final merged state after all parallel operations
-        await self._save_workflow_state(state)
+        update: Dict[str, Any] = {
+            "current_phase": WorkflowPhase.COMPLETED,
+            "workflow_status": WorkflowStatus.COMPLETED,
+            "processing_end_time": get_current_time_string(),
+        }
+        await self._save_workflow_state(self._apply_update(state, update))
 
         # Broadcast workflow completion via WebSocket
         user_id = str(state.get("user_id", ""))
         session_id = state.get("session_id", "")
-        
-        # Build result summary for broadcast
+
         profile_matching = state.get("profile_matching", {})
-        final_scores = profile_matching.get("final_scores", {})
+        final_scores = (profile_matching or {}).get("final_scores", {})
         result_summary = {
             "match_score": final_scores.get("overall_fit", 0.0),
             "has_resume_recommendations": bool(state.get("resume_recommendations")),
             "has_cover_letter": bool(state.get("cover_letter")),
             "completed_agents": len(state.get("completed_agents", [])),
         }
-        
+
         await broadcast_workflow_complete(
             user_id=user_id,
             session_id=session_id,
             result_summary=result_summary,
         )
 
-        return state
+        return update
 
-    async def _error_handler_node(self, state: WorkflowState) -> WorkflowState:
-        """Execute error handling and recovery processing."""
+    async def _error_handler_node(self, state: WorkflowState) -> Dict[str, Any]:
+        """Terminal failure: clear all agent outputs, mark failed, broadcast."""
         logger.info("Executing error handler")
 
-        self._clear_agent_outputs_for_failed_workflow(state)
-
-        # Update workflow status
-        state["current_phase"] = WorkflowPhase.ERROR
-        state["workflow_status"] = WorkflowStatus.FAILED
+        update: Dict[str, Any] = {
+            "job_analysis": None,
+            "company_research": None,
+            "profile_matching": None,
+            "resume_recommendations": None,
+            "cover_letter": None,
+            "current_phase": WorkflowPhase.ERROR,
+            "workflow_status": WorkflowStatus.FAILED,
+            "processing_end_time": get_current_time_string(),
+        }
 
         completed_agents = state.get("completed_agents", [])
         if completed_agents:
@@ -1030,15 +1189,13 @@ class JobApplicationWorkflow:
         else:
             logger.info("Workflow failed before any agent completed")
 
-        # Always set end time for metrics
-        state["processing_end_time"] = get_current_time_string()
-
-        await self._save_workflow_state(state)
+        merged = self._apply_update(state, update)
+        await self._save_workflow_state(merged)
 
         # Broadcast workflow error via WebSocket
         user_id = str(state.get("user_id", ""))
-        session_id = state.get("session_id", "")
-        error_messages = state.get("error_messages", [])
+        session_id = str(state.get("session_id", ""))
+        error_messages = merged.get("error_messages", [])
 
         error_message = error_messages[-1] if error_messages else "Workflow failed"
 
@@ -1049,105 +1206,7 @@ class JobApplicationWorkflow:
             failed_agent=None,
         )
 
-        return state
-
-    # =========================================================================
-    # HELPER METHODS
-    # =========================================================================
-
-    def _clear_agent_outputs_for_failed_workflow(self, state: WorkflowState) -> None:
-        """Strip all agent-generated content — failed workflows must not expose partial results."""
-        state["job_analysis"] = None
-        state["company_research"] = None
-        state["profile_matching"] = None
-        state["resume_recommendations"] = None
-        state["cover_letter"] = None
-
-    def _merge_parallel_branch_into_main(
-        self,
-        main: WorkflowState,
-        branch: WorkflowState,
-        agent_key: str,
-    ) -> None:
-        """Merge status, timings, and messages from one parallel branch into the main state."""
-        self._merge_messages(main, branch)
-        st = branch.get("agent_status", {}).get(agent_key)
-        if st is not None:
-            main["agent_status"][agent_key] = st
-        start_t = branch.get("agent_start_times", {}).get(agent_key)
-        if start_t:
-            main["agent_start_times"][agent_key] = start_t
-        dur = branch.get("agent_durations", {}).get(agent_key)
-        if dur is not None:
-            if "agent_durations" not in main:
-                main["agent_durations"] = {}
-            main["agent_durations"][agent_key] = dur
-        for item in branch.get("failed_agents") or []:
-            if item not in main["failed_agents"]:
-                main["failed_agents"].append(item)
-        for item in branch.get("completed_agents") or []:
-            if item not in main["completed_agents"]:
-                main["completed_agents"].append(item)
-
-    def _process_parallel_agent_result(
-        self,
-        state: WorkflowState,
-        agent_name: str,
-        result: WorkflowState,
-        result_key: str,
-        default_value: Any = None,
-    ) -> None:
-        """Process result from a parallel agent execution."""
-        state["current_phase"] = WorkflowPhase.DOCUMENT_GENERATION
-        state["current_agent"] = key_to_agent(agent_name)
-
-        # Safely get agent status with fallback
-        agent_status = result.get("agent_status", {}).get(
-            agent_name, AgentStatus.FAILED
-        )
-        state["agent_status"][agent_name] = agent_status
-
-        agent_enum: Agent = key_to_agent(agent_name)
-        if agent_status == AgentStatus.COMPLETED:
-            if agent_enum not in state["completed_agents"]:
-                state["completed_agents"].append(agent_enum)
-            logger.info('%s completed successfully', sanitize_log_value(agent_name))
-        else:
-            if agent_enum not in state["failed_agents"]:
-                state["failed_agents"].append(agent_enum)
-            logger.warning('%s failed', sanitize_log_value(agent_name))
-
-        self._merge_messages(state, result)
-
-        # Safely get agent start time with fallback
-        agent_start_time = result.get("agent_start_times", {}).get(agent_name)
-        if agent_start_time:
-            state["agent_start_times"][agent_name] = agent_start_time
-
-        # Merge agent duration
-        agent_duration = result.get("agent_durations", {}).get(agent_name)
-        if agent_duration is not None:
-            if "agent_durations" not in state:
-                state["agent_durations"] = {}
-            state["agent_durations"][agent_name] = agent_duration
-
-        state[result_key] = result.get(result_key, default_value)
-
-    def _merge_messages(
-        self, target_state: WorkflowState, source_state: WorkflowState
-    ) -> None:
-        """Merge error and warning messages from source state into target state."""
-        # Merge error messages if they exist in source state
-        if source_state.get("error_messages"):
-            for error_msg in source_state["error_messages"]:
-                if error_msg not in target_state["error_messages"]:
-                    target_state["error_messages"].append(error_msg)
-
-        # Merge warning messages if they exist in source state
-        if source_state.get("warning_messages"):
-            for warning_msg in source_state["warning_messages"]:
-                if warning_msg not in target_state["warning_messages"]:
-                    target_state["warning_messages"].append(warning_msg)
+        return update
 
     # =========================================================================
     # ROUTING FUNCTIONS
@@ -1173,44 +1232,53 @@ class JobApplicationWorkflow:
         else:
             return "continue"
 
-    def _route_after_company_research(self, state: WorkflowState) -> str:
-        """Route after company research: fail fast, or analysis vs document generation."""
+    def _route_after_company_research(self, state: WorkflowState) -> list:
+        """Route after company research: fail fast, fan out to documents, or defer."""
         if state["agent_status"].get(Agent.COMPANY_RESEARCH.value) != AgentStatus.COMPLETED:
             return "error"
         prefs = state.get("workflow_preferences") or {}
         if prefs.get("auto_generate_documents", False):
-            return "generate_documents"
-        return "analysis_complete"
+            return ["documents_resume", "documents_cover"]
+        return "offer_documents"
+
+    def _route_after_documents(self, state: WorkflowState) -> str:
+        """Route after the document join: complete only if both agents did."""
+        agent_status = state.get("agent_status") or {}
+        if (
+            agent_status.get(Agent.RESUME_ADVISOR.value) == AgentStatus.COMPLETED
+            and agent_status.get(Agent.COVER_LETTER_WRITER.value) == AgentStatus.COMPLETED
+        ):
+            return "complete"
+        return "error"
 
     # =========================================================================
-    # STATE PERSISTENCE (PostgreSQL/SQLAlchemy)
+    # STATE PERSISTENCE (SQLAlchemy — workflow_sessions row)
     # =========================================================================
 
-    async def _maybe_fail_duplicate_job_after_analyzer(self, state: WorkflowState) -> None:
+    async def _is_duplicate_after_analyzer(self, state: WorkflowState) -> bool:
         """
-        After Job Analyzer returns structured title+company, fail this workflow if
-        another non-deleted application already has the same normalized pair.
+        True when another non-deleted application already has the same
+        normalized (title, company) as this session's job analysis.
 
-        Extension / manual submit often skip start-time title+company dedupe; this
-        catches duplicates once the analyzer output is known (first write wins).
+        Extension / manual submit often skip start-time title+company dedupe;
+        this catches duplicates once the analyzer output is known (first
+        write wins). Non-fatal: lookup errors answer False (workflow runs).
         """
         if self.db is None:
-            return
-        if state.get("_analyzer_dedupe_checked") is True:
-            return
+            return False
         if state.get("agent_status", {}).get(Agent.JOB_ANALYZER.value) != AgentStatus.COMPLETED:
-            return
+            return False
         ja = state.get("job_analysis")
         if not ja:
-            return
+            return False
         title = ja.get("job_title")
         company = ja.get("company_name")
         if not isinstance(title, str) or not isinstance(company, str):
-            return
+            return False
         try:
             uid = uuid.UUID(str(state["user_id"]))
         except (ValueError, TypeError):
-            return
+            return False
 
         try:
             conflict = await find_conflicting_job_application(
@@ -1222,36 +1290,16 @@ class JobApplicationWorkflow:
             )
         except Exception as exc:
             logger.debug('Duplicate job check after analyzer failed (non-fatal): %s', sanitize_log_value(exc), exc_info=True)
-            return
+            return False
 
-        if conflict is None:
-            state["_analyzer_dedupe_checked"] = True
-            return
-
-        logger.info('Duplicate job after analyzer: user=%s session=%s conflicts with application id=%s', sanitize_log_value(uid), sanitize_log_value(state.get("session_id")), sanitize_log_value(conflict.id))
-
-        state["agent_status"][Agent.JOB_ANALYZER.value] = AgentStatus.FAILED
-        state["completed_agents"] = [
-            a for a in state.get("completed_agents", []) if a != Agent.JOB_ANALYZER
-        ]
-        if Agent.JOB_ANALYZER not in state.get("failed_agents", []):
-            state.setdefault("failed_agents", []).append(Agent.JOB_ANALYZER)
-
-        state["workflow_status"] = WorkflowStatus.FAILED
-        state["job_analysis"] = None
-        add_error(state, _DUPLICATE_JOB_USER_MESSAGE, Agent.JOB_ANALYZER.value)
-
-        await broadcast_agent_update(
-            user_id=str(state.get("user_id", "")),
-            session_id=str(state.get("session_id", "")),
-            agent_name=Agent.JOB_ANALYZER.value,
-            status="failed",
-            message=_DUPLICATE_JOB_USER_MESSAGE,
-        )
+        return conflict is not None
 
     async def _save_workflow_state(self, state: WorkflowState) -> None:
         """
-        Save complete workflow state to PostgreSQL database for persistence and recovery.
+        Save complete workflow state to the database for persistence and recovery.
+
+        ``state`` must be a fully merged state (see ``_apply_update``) — nodes
+        pass their partial update applied onto the state they received.
         """
         try:
             if self.db is None:
@@ -1269,9 +1317,9 @@ class JobApplicationWorkflow:
             workflow_session = result.scalar_one_or_none()
 
             if workflow_session:
-                await self._maybe_fail_duplicate_job_after_analyzer(state)
-
-                # Update existing session
+                # Update existing session. Completed/failed agent lists are
+                # derived from agent_status by the model (not stored), and
+                # processing times come from created_at/updated_at.
                 wf_status_raw = (
                     state["workflow_status"].value
                     if hasattr(state["workflow_status"], "value")
@@ -1289,45 +1337,15 @@ class JobApplicationWorkflow:
                     if state["current_agent"] and hasattr(state["current_agent"], "value")
                     else state.get("current_agent")
                 )
+                # All JSON writes below are top-level assignments on mutable
+                # JSON columns (MutableDict/MutableList), which SQLAlchemy
+                # tracks automatically — no flag_modified() needed.
                 workflow_session.agent_status = {
                     agent: status.value if hasattr(status, "value") else status
                     for agent, status in state["agent_status"].items()
                 }
-                workflow_session.completed_agents = [
-                    agent.value if hasattr(agent, "value") else agent
-                    for agent in state["completed_agents"]
-                ]
-                workflow_session.failed_agents = [
-                    agent.value if hasattr(agent, "value") else agent
-                    for agent in state["failed_agents"]
-                ]
                 workflow_session.error_messages = state["error_messages"]
-                workflow_session.warning_messages = state["warning_messages"]
-                # Convert ISO string to datetime for database storage
-                end_time_str = state.get("processing_end_time")
-                if end_time_str:
-                    from datetime import datetime as dt
-                    try:
-                        workflow_session.processing_end_time = dt.fromisoformat(end_time_str)
-                    except (ValueError, TypeError):
-                        workflow_session.processing_end_time = None
-                workflow_session.agent_start_times = state.get("agent_start_times", {})
                 workflow_session.agent_durations = state.get("agent_durations", {})
-                
-                # Force SQLAlchemy to detect mutations on all JSONB fields.
-                # Without flag_modified(), SQLAlchemy may skip JSONB fields in
-                # the UPDATE statement because dict/list identity hasn't changed.
-                from sqlalchemy.orm.attributes import flag_modified
-                for _jsonb_field in (
-                    "agent_status",
-                    "completed_agents",
-                    "failed_agents",
-                    "error_messages",
-                    "warning_messages",
-                    "agent_start_times",
-                    "agent_durations",
-                ):
-                    flag_modified(workflow_session, _jsonb_field)
 
                 # Failed workflows: never persist agent output blobs (no partial results).
                 if wf_status_norm == WorkflowStatus.FAILED.value:
@@ -1339,11 +1357,9 @@ class JobApplicationWorkflow:
                         "cover_letter",
                     ):
                         setattr(workflow_session, _col, None)
-                        flag_modified(workflow_session, _col)
                 else:
                     if state.get("job_analysis"):
                         workflow_session.job_analysis = state["job_analysis"]
-                        flag_modified(workflow_session, "job_analysis")
 
                         # Early-write title/company to job_applications so the dashboard
                         # card shows real names as soon as Job Analyzer finishes (~4 s in).
@@ -1370,16 +1386,12 @@ class JobApplicationWorkflow:
                                 logger.debug('Early title/company update skipped: %s', sanitize_log_value(_upd_err))
                     if state.get("company_research"):
                         workflow_session.company_research = state["company_research"]
-                        flag_modified(workflow_session, "company_research")
                     if state.get("profile_matching"):
                         workflow_session.profile_matching = state["profile_matching"]
-                        flag_modified(workflow_session, "profile_matching")
                     if state.get("resume_recommendations"):
                         workflow_session.resume_recommendations = state["resume_recommendations"]
-                        flag_modified(workflow_session, "resume_recommendations")
                     if state.get("cover_letter"):
                         workflow_session.cover_letter = state["cover_letter"]
-                        flag_modified(workflow_session, "cover_letter")
 
                 await self.db.commit()
                 logger.debug('Updated workflow session: %s', sanitize_log_value(session_id))
@@ -1398,14 +1410,14 @@ class JobApplicationWorkflow:
             # Don't raise exception - state saving failures shouldn't break the workflow
 
     async def _load_workflow_state(
-        self, session_id: str, user_api_key: Optional[str] = None
+        self, session_id: str
     ) -> Optional[WorkflowState]:
         """
-        Load workflow state from PostgreSQL database for resumption.
-        
-        Args:
-            session_id: The session ID to load
-            user_api_key: Optional user API key to include in the state (BYOK mode)
+        Load workflow state from the database for resumption.
+
+        Only used to seed a checkpoint thread for legacy sessions paused
+        before checkpointing existed (see ``_seed_thread_from_db``). The
+        BYOK key is never restored here — it arrives via run context.
         """
         try:
             if self.db is None:
@@ -1429,18 +1441,20 @@ class JobApplicationWorkflow:
                 )
                 return None
 
-            # Reconstruct WorkflowState from database record
-            # Convert datetime to ISO string for workflow state
-            start_time = (
-                doc.processing_start_time.isoformat()
-                if doc.processing_start_time
-                else None
-            )
-            end_time = (
-                doc.processing_end_time.isoformat()
-                if doc.processing_end_time
-                else None
-            )
+            # Reconstruct WorkflowState from database record. Completed/failed
+            # lists are derived from agent_status (not stored); processing
+            # times come from created_at/updated_at.
+            start_time = doc.created_at.isoformat() if doc.created_at else None
+            end_time = doc.updated_at.isoformat() if doc.updated_at else None
+            _status_map = doc.agent_status or {}
+            _completed_raw = [
+                name for name, value in _status_map.items()
+                if str(value) == AgentStatus.COMPLETED.value
+            ]
+            _failed_raw = [
+                name for name, value in _status_map.items()
+                if str(value) == AgentStatus.FAILED.value
+            ]
             restored_user_data = doc.user_data or {}
             restored_prefs = {
                 **DEFAULT_WORKFLOW_PREFERENCES,
@@ -1450,7 +1464,6 @@ class JobApplicationWorkflow:
                 user_id=str(doc.user_id),
                 session_id=doc.session_id,
                 user_profile=restored_user_data,
-                user_api_key=user_api_key,  # Include user API key from parameter
                 llm_provider=restored_user_data.get("llm_provider"),
                 workflow_preferences=restored_prefs,
                 job_input_data=doc.job_input_data or {},
@@ -1467,15 +1480,14 @@ class JobApplicationWorkflow:
                     Agent(doc.current_agent) if doc.current_agent else None
                 ),
                 agent_status={
-                    k: AgentStatus(v) for k, v in (doc.agent_status or {}).items()
+                    k: AgentStatus(v) for k, v in _status_map.items()
                 },
-                completed_agents=[
-                    Agent(a) for a in (doc.completed_agents or [])
-                ],
-                failed_agents=[Agent(a) for a in (doc.failed_agents or [])],
+                completed_agents=[Agent(a) for a in _completed_raw],
+                failed_agents=[Agent(a) for a in _failed_raw],
+                analyzer_dedupe_checked=True,
                 error_messages=doc.error_messages or [],
-                warning_messages=doc.warning_messages or [],
-                agent_start_times=doc.agent_start_times or {},
+                warning_messages=[],
+                agent_start_times={},
                 agent_durations=doc.agent_durations or {},
             )
 

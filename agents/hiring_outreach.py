@@ -15,6 +15,8 @@ from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.logging_config import get_structured_logger, sanitize_log_value
 from utils.security import sanitize_llm_output
+from utils.llm.constants import DEFAULT_MAX_TOKENS
+from utils.llm.errors import should_retry_without_grounding
 
 from agents.company_research import (
     _grounding_hint_for_provider,
@@ -29,7 +31,7 @@ logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
 
 LLM_TEMPERATURE: float = 0.4
-LLM_MAX_TOKENS: int = 16000
+LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS
 
 MAX_CONTACTS: int = 4
 VALID_ROLE_TYPES = frozenset({"hiring_manager", "recruiter", "team_peer", "generic"})
@@ -41,6 +43,12 @@ _LINKEDIN_URL_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _BRACKET_PLACEHOLDER_PATTERN = re.compile(r"\[[^\]]+\]")
+# Only placeholder-shaped bracket contents are stripped; legitimate bracketed
+# text (citations, scores like [85/100], tech tags like [C++]) is preserved.
+_PLACEHOLDER_INNER_PATTERN = re.compile(
+    r"(?i)\b(your|name|company|position|date|title|details?|insert|enter|specify|"
+    r"mention|achievement|placeholder|tbd|todo|lorem|fill|xxx+)\b|_{2,}|\.\.\."
+)
 
 # =============================================================================
 # PROMPT TEMPLATES
@@ -131,7 +139,7 @@ def _should_enable_grounding(llm_provider: Optional[str]) -> bool:
     Returns:
         Whether to pass use_google_search_grounding=True to generate()
     """
-    if llm_provider == "ollama":
+    if llm_provider in ("ollama", "deepseek", "meta", "kimi", "huggingface", "glm"):
         return False
     settings = get_settings()
     return bool(getattr(settings, "hiring_outreach_grounding_enabled", True))
@@ -146,19 +154,31 @@ def _strip_linkedin_urls(text: str) -> str:
 
 
 def _reject_placeholders(text: str) -> str:
-    """Strip bracket placeholders like [Your Name] from user-facing strings."""
+    """Strip bracket placeholders like [Your Name] from user-facing strings.
+
+    Only placeholder-shaped contents (vocabulary like your/name/company, or
+    fill markers like ``[___]``/``[...]``) are removed; other bracketed text
+    is legitimate content and kept.
+    """
     if not text:
         return text
-    cleaned = _BRACKET_PLACEHOLDER_PATTERN.sub("", text)
+
+    def _replace(match: re.Match) -> str:
+        inner = match.group(0)[1:-1]
+        return "" if _PLACEHOLDER_INNER_PATTERN.search(inner) else match.group(0)
+
+    cleaned = _BRACKET_PLACEHOLDER_PATTERN.sub(_replace, text)
     cleaned = re.sub(r"\s{2,}", " ", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()
 
 
-def _sanitize_string_field(value: Any) -> Any:
-    """Apply LinkedIn strip and placeholder rejection to a string field."""
+def _sanitize_string_field(value: Any) -> str:
+    """Coerce to str, then apply LinkedIn strip and placeholder rejection."""
+    if value is None:
+        return ""
     if not isinstance(value, str):
-        return value
+        value = str(value)
     return _reject_placeholders(_strip_linkedin_urls(value))
 
 
@@ -312,15 +332,15 @@ class HiringOutreachAgent:
         self._current_user_model = model
         self.gemini_client = await get_gemini_client()
 
-        job_analysis = job_analysis or {}
-        company_research = company_research or {}
-        profile_matching = profile_matching or {}
-        user_profile = user_profile or {}
+        job_analysis = job_analysis if isinstance(job_analysis, dict) else {}
+        company_research = company_research if isinstance(company_research, dict) else {}
+        profile_matching = profile_matching if isinstance(profile_matching, dict) else {}
+        user_profile = user_profile if isinstance(user_profile, dict) else {}
 
-        raw_company = (job_analysis.get("company_name") or "").strip()
+        raw_company = str(job_analysis.get("company_name") or "").strip()
         company_usable = _has_usable_company_name(raw_company)
         company_name = raw_company if company_usable else "Unknown employer"
-        job_title = (job_analysis.get("job_title") or "").strip() or "the open role"
+        job_title = str(job_analysis.get("job_title") or "").strip() or "the open role"
 
         degraded_note = ""
         if not company_usable:
@@ -443,7 +463,7 @@ class HiringOutreachAgent:
             )
             return response, use_grounding
         except Exception as grounding_exc:
-            if not use_grounding:
+            if not use_grounding or not should_retry_without_grounding(grounding_exc):
                 raise
             logger.warning(
                 "Grounded hiring outreach failed, retrying without grounding: %s",
@@ -495,6 +515,8 @@ class HiringOutreachAgent:
             Sanitized contact dicts
         """
         contacts: List[Dict[str, Any]] = []
+        if not isinstance(raw_contacts, list):
+            return contacts
         for item in raw_contacts[:MAX_CONTACTS]:
             if not isinstance(item, dict):
                 continue
@@ -509,11 +531,11 @@ class HiringOutreachAgent:
                 "likely_title": _sanitize_string_field(item.get("likely_title") or ""),
                 "why_them": _sanitize_string_field(item.get("why_them") or ""),
                 "confidence": _normalize_confidence(item.get("confidence")),
-                "evidence": _sanitize_string_field(item.get("evidence") or ""),
+                "evidence": _sanitize_string_field(item.get("evidence") or "")[:500],
                 "source_hint": _normalize_source_hint(item.get("source_hint")),
                 "short_message": _sanitize_string_field(item.get("short_message") or "")[:300],
                 "subject_line": _sanitize_string_field(item.get("subject_line") or ""),
-                "email_body": _sanitize_string_field(item.get("email_body") or ""),
+                "email_body": _sanitize_string_field(item.get("email_body") or "")[:4000],
             }
             contacts.append(contact)
         return contacts
@@ -548,8 +570,8 @@ class HiringOutreachAgent:
 
     def _format_job_info(self, job: Dict[str, Any]) -> str:
         """Format job analysis for the prompt."""
-        title = (job.get("job_title") or "Not specified").strip()
-        company = (job.get("company_name") or "Not specified").strip()
+        title = str(job.get("job_title") or "Not specified").strip()
+        company = str(job.get("company_name") or "Not specified").strip()
         lines = [
             f"Title: {title}",
             f"Company: {company}",
@@ -566,7 +588,7 @@ class HiringOutreachAgent:
             lines.append("Responsibilities (excerpt):")
             for item in responsibilities[:8]:
                 lines.append(f"  • {str(item)[:400]}")
-        reporting_to = (job.get("reporting_to") or "").strip()
+        reporting_to = str(job.get("reporting_to") or "").strip()
         if reporting_to:
             lines.append(f"Reports to: {reporting_to[:300]}")
         return "\n".join(lines)
@@ -578,13 +600,15 @@ class HiringOutreachAgent:
 
         overview = company.get("company_overview") or {}
         if isinstance(overview, dict):
-            mission = overview.get("mission_vision") or ""
+            # Stored research is flat (mission_vision/website at top level);
+            # raw LLM shape nests them under company_overview.
+            mission = overview.get("mission_vision") or company.get("mission_vision") or ""
             industry = overview.get("industry") or company.get("industry") or "N/A"
-            website = overview.get("website") or "Unknown"
+            website = overview.get("website") or company.get("website") or "Unknown"
         else:
-            mission = ""
+            mission = company.get("mission_vision") or ""
             industry = company.get("industry") or "N/A"
-            website = "Unknown"
+            website = company.get("website") or "Unknown"
 
         lines = [
             f"Industry: {industry}",

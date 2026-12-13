@@ -42,7 +42,7 @@ Requirements:
 - 3+ years of experience in software development
 - Proficiency in Python and JavaScript
 - Experience with React or Vue.js
-- Familiarity with PostgreSQL and Redis
+- Familiarity with SQLite (no external DB/cache services)
 - Experience with cloud platforms (AWS, GCP)
 - Strong problem-solving skills
 

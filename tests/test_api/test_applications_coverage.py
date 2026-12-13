@@ -127,7 +127,6 @@ class TestApplicationHelpers:
             job_title="",
             company_name="",
             status=ApplicationStatus.PROCESSING.value,
-            match_score=None,
             created_at=now,
             updated_at=now,
         )
@@ -175,6 +174,39 @@ class TestApplicationHelpers:
         result = await _format_application_response(app, mock_db)
         assert result.status == ApplicationStatus.FAILED.value
         assert result.match_score == 0.5
+
+    @pytest.mark.asyncio
+    async def test_format_without_workflow_data_keeps_fallbacks(self) -> None:
+        # List endpoint: full session dict must not be serialized, but
+        # title/company/score/status fallbacks from the session still apply.
+        uid = uuid.uuid4()
+        session_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+        app = JobApplication(
+            id=uuid.uuid4(),
+            user_id=uid,
+            session_id=session_id,
+            job_title="",
+            company_name="",
+            status=ApplicationStatus.PROCESSING.value,
+            created_at=now,
+            updated_at=now,
+        )
+        ws = WorkflowSession(
+            session_id=session_id,
+            user_id=uid,
+            workflow_status="completed",
+            job_analysis={"job_title": "From Analysis", "company_name": "From Co"},
+            profile_matching={"final_scores": {"overall_fit_score": 0.72}},
+        )
+        result = await _format_application_response(
+            app, AsyncMock(), {session_id: ws}, include_workflow_data=False
+        )
+        assert result.workflow_data == {}
+        assert result.job_title == "From Analysis"
+        assert result.company_name == "From Co"
+        assert result.status == ApplicationStatus.COMPLETED.value
+        assert result.match_score == 0.72
 
     @pytest.mark.asyncio
     async def test_format_application_response_session_fetch_error(self) -> None:

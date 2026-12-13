@@ -36,14 +36,15 @@ def _anthropic_omits_temperature(model: str) -> bool:
     """
     Return True when the model rejects or deprecates ``temperature``.
 
-    Claude 5 / recent Opus & Haiku return HTTP 400 if ``temperature`` is sent.
+    Claude 5.x / recent Opus & Haiku return HTTP 400 if ``temperature`` is sent.
     """
     m = (model or "").strip().lower()
     return m.startswith(
         (
             "claude-sonnet-5",
-            "claude-opus-4",
+            "claude-opus-",
             "claude-haiku-4-5",
+            "claude-haiku-5",
             "claude-fable",
         )
     )
@@ -59,7 +60,7 @@ class AnthropicProvider:
         settings = get_settings()
         self.api_key: Optional[str] = getattr(settings, "anthropic_api_key", None)
         self.default_model: str = getattr(
-            settings, "anthropic_model", "claude-sonnet-5"
+            settings, "anthropic_model", "claude-sonnet-5-5"
         )
         self.timeout = DEFAULT_TIMEOUT
         logger.info(
@@ -84,6 +85,7 @@ class AnthropicProvider:
         if not effective_key:
             raise LLMError(
                 "No API key available. Configure ANTHROPIC_API_KEY or provide a user key.",
+                status_code=401,
                 provider="anthropic",
             )
 
@@ -205,6 +207,7 @@ class AnthropicProvider:
         if not effective_key:
             raise LLMError(
                 "No API key available. Configure ANTHROPIC_API_KEY or provide a user key.",
+                status_code=401,
                 provider="anthropic",
             )
         model_to_use = model or self.default_model

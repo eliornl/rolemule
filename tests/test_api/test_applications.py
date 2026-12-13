@@ -13,6 +13,7 @@ and the `sort` parameter added during the history-page consolidation.
 """
 
 import pytest
+from unittest.mock import patch as _patch
 
 BASE = "/api/v1/applications"
 
@@ -185,4 +186,113 @@ class TestListApplicationsPagination:
     @pytest.mark.asyncio
     async def test_page_zero_returns_422(self, authed_client):
         resp = await authed_client.get(f"{BASE}/", params={"page": 0})
+        assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Branch coverage: invalid ids + generic failure paths
+# ---------------------------------------------------------------------------
+
+
+
+class TestApplicationsBranchCoverage:
+    @pytest.mark.asyncio
+    async def test_list_generic_failure_returns_500(self, authed_client):
+        with _patch(
+            "api.applications.select", side_effect=RuntimeError("db down")
+        ):
+            resp = await authed_client.get(f"{BASE}/")
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_update_notes_invalid_id_422(self, authed_client):
+        resp = await authed_client.patch(
+            f"{BASE}/not-a-uuid/notes", json={"notes": "hello"}
+        )
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_update_notes_generic_failure_500(self, authed_client_with_user):
+        with _patch(
+            "api.applications.select", side_effect=RuntimeError("db down")
+        ):
+            resp = await authed_client_with_user.patch(
+                f"{BASE}/{__import__('uuid').uuid4()}/notes", json={"notes": "hello"}
+            )
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_delete_invalid_id_422(self, authed_client):
+        resp = await authed_client.delete(f"{BASE}/not-a-uuid")
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_delete_generic_failure_500(self, authed_client_with_user):
+        import uuid as _uuid
+
+        with _patch(
+            "api.applications.select", side_effect=RuntimeError("db down")
+        ):
+            resp = await authed_client_with_user.delete(f"{BASE}/{_uuid.uuid4()}")
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_stats_generic_failure_500(self, authed_client):
+        with _patch(
+            "api.applications.select", side_effect=RuntimeError("db down")
+        ):
+            resp = await authed_client.get(f"{BASE}/stats/overview")
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_download_not_found_404(self, authed_client_with_user):
+        import uuid as _uuid
+
+        resp = await authed_client_with_user.get(
+            f"{BASE}/{_uuid.uuid4()}/download"
+        )
+        assert resp.status_code == 404
+
+
+class TestApplicationsReraise:
+    @pytest.mark.asyncio
+    async def test_list_api_error_reraises(self, authed_client):
+        from utils.error_responses import validation_error
+
+        with _patch(
+            "api.applications.select", side_effect=validation_error("boom")
+        ):
+            resp = await authed_client.get(f"{BASE}/")
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_stats_api_error_reraises(self, authed_client):
+        from utils.error_responses import validation_error
+
+        with _patch(
+            "api.applications.select", side_effect=validation_error("boom")
+        ):
+            resp = await authed_client.get(f"{BASE}/stats/overview")
+        assert resp.status_code == 422
+
+
+class TestApplicationsReraise2:
+    @pytest.mark.asyncio
+    async def test_list_api_error_reraises(self, authed_client):
+        from utils.error_responses import validation_error
+
+        with _patch(
+            "api.applications.select", side_effect=validation_error("boom")
+        ):
+            resp = await authed_client.get(f"{BASE}/")
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_stats_api_error_reraises(self, authed_client):
+        from utils.error_responses import validation_error
+
+        with _patch(
+            "api.applications.select", side_effect=validation_error("boom")
+        ):
+            resp = await authed_client.get(f"{BASE}/stats/overview")
         assert resp.status_code == 422

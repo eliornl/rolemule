@@ -76,15 +76,11 @@ def mock_gemini_client():
 class TestSalaryCoachInit:
     """Tests for SalaryCoachAgent initialization."""
 
-    def test_init_starts_with_none_client(self):
-        """Agent starts without a Gemini client (lazy-loaded)."""
+    def test_init_has_no_per_call_state(self):
+        """BYOK credentials travel as locals, never instance state."""
         agent = SalaryCoachAgent()
-        assert agent.gemini_client is None
-
-    def test_init_starts_with_none_api_key(self):
-        """Agent starts with no user API key."""
-        agent = SalaryCoachAgent()
-        assert agent._current_user_api_key is None
+        assert not hasattr(agent, "gemini_client")
+        assert not hasattr(agent, "_current_user_api_key")
 
 
 # =============================================================================

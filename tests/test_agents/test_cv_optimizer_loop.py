@@ -62,7 +62,15 @@ def _make_hiring_manager_mock(evaluations):
 
 def _make_cv_optimizer_mock(revised_cv="# Revised CV"):
     mock = AsyncMock()
-    mock.revise = AsyncMock(return_value=revised_cv)
+    calls = {"n": 0}
+
+    async def _revise(**_kwargs):
+        # Distinct text per call: a constant return is a genuine no-change
+        # revision, which the orchestrator now short-circuits.
+        calls["n"] += 1
+        return revised_cv if calls["n"] == 1 else f"{revised_cv} v{calls['n']}"
+
+    mock.revise = AsyncMock(side_effect=_revise)
     return mock
 
 

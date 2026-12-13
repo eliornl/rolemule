@@ -14,6 +14,8 @@ from typing import Dict, Any, Optional
 from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.logging_config import get_structured_logger
+from utils.text_processing import as_dict, join_strs
+from utils.llm.constants import DEFAULT_MAX_TOKENS
 
 logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
@@ -24,7 +26,7 @@ structured_logger = get_structured_logger(__name__)
 
 # LLM Configuration
 LLM_TEMPERATURE: float = 0.4  # Slightly creative for question generation
-LLM_MAX_TOKENS: int = 16000  # Unified agent output cap
+LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS  # Unified agent output cap
 
 # =============================================================================
 # PROMPTS
@@ -288,6 +290,10 @@ class InterviewPrepAgent:
     - Interview logistics and preparation tips
     """
 
+    # Shared coercion helpers (implemented in utils.text_processing).
+    _join_strs = staticmethod(join_strs)
+    _as_dict = staticmethod(as_dict)
+
     def __init__(self) -> None:
         """Initialize Interview Prep Agent."""
         self.gemini_client = None
@@ -423,12 +429,12 @@ class InterviewPrepAgent:
         # Required skills
         required_skills = job.get('required_skills', [])
         if required_skills:
-            sections.append(f"\n### REQUIRED SKILLS\n{', '.join(required_skills)}")
+            sections.append(f"\n### REQUIRED SKILLS\n{join_strs(required_skills)}")
         
         # Soft skills
         soft_skills = job.get('soft_skills', [])
         if soft_skills:
-            sections.append(f"\n### SOFT SKILLS\n{', '.join(soft_skills)}")
+            sections.append(f"\n### SOFT SKILLS\n{join_strs(soft_skills)}")
         
         # Responsibilities
         responsibilities = job.get('responsibilities', [])
@@ -459,7 +465,7 @@ class InterviewPrepAgent:
         # Culture
         core_values = company.get('core_values', [])
         if core_values:
-            sections.append(f"\n### CORE VALUES\n{', '.join(core_values[:5])}")
+            sections.append(f"\n### CORE VALUES\n{join_strs(core_values, limit=5)}")
         
         work_environment = company.get('work_environment')
         if work_environment:
@@ -476,15 +482,15 @@ class InterviewPrepAgent:
             sections.append(f"\n### INTERVIEW FORMAT\n{interview_format}")
         
         # Application insights
-        app_insights = company.get('application_insights', {})
+        app_insights = as_dict(company.get('application_insights'))
         if app_insights:
             what_to_emphasize = app_insights.get('what_to_emphasize', [])
             if what_to_emphasize:
-                sections.append(f"\n### WHAT TO EMPHASIZE\n{', '.join(what_to_emphasize)}")
-            
+                sections.append(f"\n### WHAT TO EMPHASIZE\n{join_strs(what_to_emphasize)}")
+
             culture_fit = app_insights.get('culture_fit_signals', [])
             if culture_fit:
-                sections.append(f"\n### CULTURE FIT SIGNALS\n{', '.join(culture_fit)}")
+                sections.append(f"\n### CULTURE FIT SIGNALS\n{join_strs(culture_fit)}")
         
         return ''.join(sections)
 
@@ -505,23 +511,25 @@ class InterviewPrepAgent:
         # Summary
         summary = profile.get('summary')
         if summary:
-            sections.append(f"\n### PROFESSIONAL SUMMARY\n{summary}")
-        
+            sections.append(f"\n### PROFESSIONAL SUMMARY\n{str(summary)[:1000]}")
+
         # Skills
         skills = profile.get('skills', [])
         if skills:
-            sections.append(f"\n### SKILLS\n{', '.join(skills)}")
+            sections.append(f"\n### SKILLS\n{join_strs(skills, limit=30)}")
         
         # Work experience (crucial for STAR answers)
         work_exp = profile.get('work_experience', [])
         if work_exp:
             sections.append("\n### WORK EXPERIENCE (for STAR answers)")
             for i, exp in enumerate(work_exp[:4], 1):  # Limit to 4 most recent
+                if not isinstance(exp, dict):
+                    continue
                 job_title = exp.get('job_title', 'N/A')
                 company = exp.get('company', 'N/A')
                 start = exp.get('start_date', 'N/A')
                 end = exp.get('end_date', 'Present') if exp.get('is_current') else exp.get('end_date', 'N/A')
-                description = exp.get('description', 'No description')
+                description = str(exp.get('description') or 'No description')
                 
                 sections.append(f"""
 **Experience {i}: {job_title} at {company}**
@@ -533,6 +541,8 @@ class InterviewPrepAgent:
         if edu_rows:
             sections.append("\n### EDUCATION")
             for i, edu in enumerate(edu_rows[:4], 1):
+                if not isinstance(edu, dict):
+                    continue
                 inst = edu.get("institution", "N/A")
                 deg = edu.get("degree", "N/A")
                 fos = edu.get("field_of_study") or ""
@@ -557,7 +567,7 @@ class InterviewPrepAgent:
         sections = []
         
         # Executive summary
-        exec_summary = matching.get('executive_summary', {})
+        exec_summary = as_dict(matching.get('executive_summary'))
         if exec_summary:
             sections.append(f"""
 ### OVERALL FIT
@@ -566,20 +576,22 @@ class InterviewPrepAgent:
 """)
         
         # Skills gaps (important for addressing concerns)
-        qual_analysis = matching.get('qualification_analysis', {})
-        skills_assessment = qual_analysis.get('skills_assessment', {})
-        
+        qual_analysis = as_dict(matching.get('qualification_analysis'))
+        skills_assessment = as_dict(qual_analysis.get('skills_assessment'))
+
         missing_skills = skills_assessment.get('missing_critical_skills', [])
-        if missing_skills:
-            skills_list = '\n'.join([
-                f"- {s.get('skill', 'N/A')} ({s.get('importance', 'N/A')})"
-                for s in missing_skills[:5]
-            ])
+        if isinstance(missing_skills, list) and missing_skills:
+            def _skill_line(s: Any) -> str:
+                if isinstance(s, dict):
+                    return f"- {s.get('skill', 'N/A')} ({s.get('importance', 'N/A')})"
+                return f"- {s}"
+
+            skills_list = '\n'.join(_skill_line(s) for s in missing_skills[:5])
             sections.append(f"\n### SKILL GAPS TO ADDRESS\n{skills_list}")
-        
+
         # Experience gaps
-        exp_assessment = qual_analysis.get('experience_assessment', {})
-        years_eval = exp_assessment.get('years_evaluation', {})
+        exp_assessment = as_dict(qual_analysis.get('experience_assessment'))
+        years_eval = as_dict(exp_assessment.get('years_evaluation'))
         if years_eval:
             sections.append(f"""
 ### EXPERIENCE ASSESSMENT
@@ -589,30 +601,32 @@ class InterviewPrepAgent:
 """)
         
         # Deal breakers to address
-        deal_breaker = matching.get('deal_breaker_analysis', {})
+        deal_breaker = as_dict(matching.get('deal_breaker_analysis'))
         found_breakers = deal_breaker.get('deal_breakers_found', [])
-        if found_breakers:
-            breakers_list = '\n'.join([
-                f"- {b.get('issue', 'N/A')} ({b.get('severity', 'N/A')})"
-                for b in found_breakers
-            ])
+        if isinstance(found_breakers, list) and found_breakers:
+            def _breaker_line(b: Any) -> str:
+                if isinstance(b, dict):
+                    return f"- {b.get('issue', 'N/A')} ({b.get('severity', 'N/A')})"
+                return f"- {b}"
+
+            breakers_list = '\n'.join(_breaker_line(b) for b in found_breakers)
             sections.append(f"\n### CONCERNS TO ADDRESS\n{breakers_list}")
-        
+
         # Risk assessment
-        risk = matching.get('risk_assessment', {})
+        risk = as_dict(matching.get('risk_assessment'))
         candidate_risks = risk.get('candidate_risks', [])
-        if candidate_risks:
+        if isinstance(candidate_risks, list) and candidate_risks:
             risks_list = '\n'.join([
-                f"- {r.get('risk', 'N/A')}"
+                f"- {r.get('risk', 'N/A')}" if isinstance(r, dict) else f"- {r}"
                 for r in candidate_risks[:3]
             ])
             sections.append(f"\n### EMPLOYER CONCERNS TO PROACTIVELY ADDRESS\n{risks_list}")
-        
+
         # Strengths (for confidence)
-        comp_positioning = matching.get('competitive_positioning', {})
+        comp_positioning = as_dict(matching.get('competitive_positioning'))
         strengths = comp_positioning.get('strengths_vs_typical_applicant', [])
         if strengths:
-            sections.append(f"\n### STRENGTHS TO LEVERAGE\n{', '.join(strengths)}")
+            sections.append(f"\n### STRENGTHS TO LEVERAGE\n{join_strs(strengths, limit=6)}")
         
         uvp = comp_positioning.get('unique_value_proposition')
         if uvp:

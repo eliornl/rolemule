@@ -25,6 +25,7 @@ from sqlalchemy.exc import IntegrityError as _SQLIntegrityError
 from config.settings import get_settings, get_security_settings
 from models.database import User, AuthMethod
 from utils.database import get_database
+from utils.json_utils import isoformat_utc
 from utils.cache import (
     check_account_lockout,
     record_failed_login,
@@ -491,7 +492,6 @@ async def register_user(
             auth_method=AuthMethod.LOCAL.value,
             full_name=user_data.full_name,
             profile_completed=False,
-            profile_completion_percentage=0,
             last_login=now,
             email_verified=auto_verified,
             email_verified_at=now if auto_verified else None,
@@ -725,7 +725,7 @@ async def logout_user(request: Request) -> Dict[str, str]:
     if token:
         revoked = await revoke_token(token)
         if not revoked:
-            logger.warning("Logout: token could not be added to blocklist (Redis may be down)")
+            logger.warning("Logout: token could not be added to blocklist (cache may be down)")
 
     logger.info("User logout requested")
     return {"message": SUCCESS_MESSAGE_LOGOUT}
@@ -766,7 +766,7 @@ async def refresh_token(
         if old_token:
             revoked = await revoke_token(old_token)
             if not revoked:
-                logger.warning("refresh_token: could not revoke old token (Redis may be down)")
+                logger.warning("refresh_token: could not revoke old token (cache may be down)")
 
         # Generate new token with fresh expiry
         access_token = _make_jwt(
@@ -922,7 +922,7 @@ async def google_login(
             )
             state_stored = True
     except Exception as e:
-        logger.error("Failed to store OAuth state in Redis: %s", sanitize_log_value(str(e)), exc_info=True)
+        logger.error("Failed to store OAuth state in cache: %s", sanitize_log_value(str(e)), exc_info=True)
 
     if not state_stored:
         raise external_service_error("Authentication service temporarily unavailable. Please try again.")
@@ -994,7 +994,7 @@ async def google_callback(
         import json as _json
         redis_client = await get_redis_client()
         if not redis_client:
-            logger.error("OAuth callback: Redis unavailable for state verification")
+            logger.error("OAuth callback: cache unavailable for state verification")
             return RedirectResponse(
                 url="/auth/login?error=service_unavailable",
                 status_code=status.HTTP_302_FOUND,
@@ -1194,7 +1194,6 @@ async def google_callback(
                 full_name=full_name,
                 google_id=google_id,
                 profile_completed=False,
-                profile_completion_percentage=0,
                 last_login=datetime.now(timezone.utc),
             )
             db.add(user)
@@ -1233,7 +1232,7 @@ async def google_callback(
             if rc:
                 await rc.setex(f"oauth_code:{exchange_code}", 30, jwt_token)
             else:
-                logger.error("Redis unavailable: cannot store OAuth exchange code")
+                logger.error("Cache unavailable: cannot store OAuth exchange code")
                 return RedirectResponse(
                     url="/auth/login?error=service_unavailable",
                     status_code=status.HTTP_302_FOUND,
@@ -1586,11 +1585,10 @@ async def forgot_password(
         # Store token in Redis
         token_stored = await _store_reset_token(email, reset_token)
         if not token_stored:
+            # Indistinguishable from success — a distinct shape here would
+            # confirm the account exists.
             logger.error("Failed to store password reset token for: %s", mask_email(email))
-            return {
-                "message": "Something went wrong. Please try again later.",
-                "email_sent": "false"
-            }
+            return _generic_reset_response
 
         # Build reset URL
         base_url = settings.base_url.rstrip("/")
@@ -1613,22 +1611,22 @@ async def forgot_password(
                 else:
                     logger.warning("Failed to send password reset email to: %s", mask_email(email))
             else:
-                # No SMTP configured — surface the reset URL directly so self-hosted
-                # users are not permanently locked out without an email service.
-                logger.warning('Email service not configured. Returning reset URL directly for %s (self-hosted mode).', mask_email(email))
-                return {
-                    "message": (
-                        "Email is not configured on this server. "
-                        "Use the link below to reset your password."
-                    ),
-                    "reset_url": reset_url,
-                }
+                # No SMTP configured — never return the reset URL: this branch
+                # is only reached for existing accounts, so handing the caller
+                # a working reset token would be unauthenticated account
+                # takeover. Self-hosted operators reset via the admin CLI
+                # (scripts/reset_password.py). Response stays generic.
+                logger.warning('Email service not configured; password reset email not sent for %s.', mask_email(email))
         except Exception as email_error:
             logger.error("Error sending password reset email: %s", sanitize_log_value(str(email_error)), exc_info=True)
 
         # Always return the same generic message to prevent email enumeration
         return _generic_reset_response
 
+    except HTTPException:
+        # Rate-limit (and any other deliberate APIError) must surface as-is,
+        # not be flattened into the enumeration-safe 200.
+        raise
     except Exception as e:
         logger.error("Password reset request failed: %s", sanitize_log_value(str(e)), exc_info=True)
         return {
@@ -2244,6 +2242,8 @@ async def resend_verification_email(
 
         return success_message
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Resend verification failed: %s", sanitize_log_value(str(e)), exc_info=True)
         return {
@@ -2278,7 +2278,7 @@ async def get_verification_status(
         return {
             "email": user.email,
             "email_verified": user.email_verified,
-            "email_verified_at": user.email_verified_at.isoformat() if user.email_verified_at else None,
+            "email_verified_at": isoformat_utc(user.email_verified_at),
         }
 
     except HTTPException:

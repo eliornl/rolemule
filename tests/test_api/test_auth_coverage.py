@@ -931,15 +931,18 @@ class TestOAuthCoverage:
 class TestPasswordCoverage:
     @pytest.mark.asyncio
     async def test_forgot_password_rate_limited(self):
-        """Rate limit raise is caught by forgot_password's broad except — still covers line 1566."""
+        """Rate-limit APIError must surface as 429, not flatten into the generic 200."""
+        from utils.error_responses import APIError
+
         with patch("api.auth.check_rate_limit", AsyncMock(return_value=(False, 0))):
             async with _NullSessionLocal() as db:
-                result = await forgot_password(
-                    ForgotPasswordRequest(email="a@b.com"),
-                    _mock_request(),
-                    db,
-                )
-        assert "message" in result
+                with pytest.raises(APIError) as exc:
+                    await forgot_password(
+                        ForgotPasswordRequest(email="a@b.com"),
+                        _mock_request(),
+                        db,
+                    )
+        assert exc.value.status_code == 429
 
     @pytest.mark.asyncio
     async def test_forgot_password_google_user_generic(self):
@@ -965,24 +968,37 @@ class TestPasswordCoverage:
                 result = await forgot_password(
                     ForgotPasswordRequest(email=email), _mock_request(), _NullSessionLocal()
                 )
-            assert result.get("email_sent") == "false"
+            # Indistinguishable from success (no account-existence leak).
+            assert "email_sent" not in result
+            assert "If an account exists" in result["message"]
         finally:
             await _delete_user(uid)
 
     @pytest.mark.asyncio
-    async def test_forgot_password_smtp_not_configured_returns_url(self, patch_redis):
-        uid, email = await _create_user()
-        try:
-            with patch("utils.email_service.get_email_service") as mock_svc:
-                svc = MagicMock()
-                svc.is_configured.return_value = False
-                mock_svc.return_value = svc
-                result = await forgot_password(
-                    ForgotPasswordRequest(email=email), _mock_request(), _NullSessionLocal()
-                )
-            assert "reset_url" in result
-        finally:
-            await _delete_user(uid)
+    async def test_forgot_password_smtp_not_configured_hides_url(self, patch_redis):
+        # Regression: with no SMTP, the reset URL must NEVER be returned to
+        # the unauthenticated caller (account-takeover + enumeration leak).
+        mock_user = MagicMock()
+        mock_user.password_hash = "hashed"
+        mock_user.auth_method = "local"
+        mock_user.full_name = "Test User"
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = mock_user
+        mock_db = AsyncMock()
+        mock_db.execute = AsyncMock(return_value=mock_result)
+
+        with (
+            patch("api.auth._store_reset_token", AsyncMock(return_value=True)),
+            patch("utils.email_service.get_email_service") as mock_svc,
+        ):
+            svc = MagicMock()
+            svc.is_configured.return_value = False
+            mock_svc.return_value = svc
+            result = await forgot_password(
+                ForgotPasswordRequest(email="victim@example.com"), _mock_request(), mock_db
+            )
+        assert "reset_url" not in result
+        assert "If an account exists" in result["message"]
 
     @pytest.mark.asyncio
     async def test_forgot_password_email_send_failure(self, patch_redis):
@@ -1340,12 +1356,17 @@ class TestVerificationCoverage:
 
     @pytest.mark.asyncio
     async def test_resend_verification_rate_limited(self):
+        # Rate limiting is keyed by the submitted email (checked before any
+        # user lookup), so a 429 here leaks nothing about account existence.
+        from utils.error_responses import APIError
+
         with patch("api.auth.check_rate_limit", AsyncMock(return_value=(False, 0))):
             async with _NullSessionLocal() as db:
-                result = await resend_verification_email(
-                    ResendVerificationRequest(email="a@b.com"), db
-                )
-        assert "message" in result
+                with pytest.raises(APIError) as exc:
+                    await resend_verification_email(
+                        ResendVerificationRequest(email="a@b.com"), db
+                    )
+        assert exc.value.status_code == 429
 
     @pytest.mark.asyncio
     async def test_resend_verification_already_verified(self):

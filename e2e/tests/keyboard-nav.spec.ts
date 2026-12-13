@@ -385,6 +385,7 @@ test.describe('G. Focus Trap & Modal Behaviour', () => {
     await page.waitForLoadState('domcontentloaded');
     await page.locator('[data-section="apiKeys"]').click();
     await page.waitForTimeout(300);
+    await page.selectOption('#preferredProviderSelect', 'gemini');
     const apiKeyInput = page.locator('#geminiApiKey');
     await expect(apiKeyInput).toBeVisible({ timeout: 5000 });
     await apiKeyInput.focus();

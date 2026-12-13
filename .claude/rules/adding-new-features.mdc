@@ -1,196 +1,44 @@
 ---
-description: Checklists for adding new API endpoints, agents, database columns, and career tools
+description: Checklists — new endpoint, DB column, workflow agent, on-demand feature, regenerate endpoint, preference
 alwaysApply: false
 ---
 
-# Adding New Features — Checklists
+# Adding New Features
 
-## New API Endpoint
+Detail lives in the linked canonical files; checklists state only the touchpoints that are easy to miss. Delete-on-sight in any old copy: Alembic, `_maybe_fail_duplicate_job_after_analyzer`, `agents.{module}.genai` patching.
 
-1. Add Pydantic request/response models
-2. Add route handler with `Depends(get_current_user)` + `Depends(get_database)`
-3. Check ownership — verify the resource belongs to `current_user`
-4. Apply rate limiting for sensitive or expensive operations
-5. Log operations with `logger.info()`, errors with `logger.error()`
-6. Use `APIError` / `create_error_response` for all errors — **never bare `HTTPException`**
-7. Register router in `main.py` under `/api/v1/` prefix
-8. If the endpoint is also in the legacy `/api/` prefix, add `include_in_schema=False`
-9. Add API integration tests in `tests/test_api/` using `authed_client` (mocked user) or `authed_client_with_user` (real DB user) as appropriate
-10. Add E2E mocked coverage in `api-validation.spec.ts` — add a test that mocks the endpoint and verifies the frontend renders its response without JS errors
-11. If the endpoint returns 429, add a matching test in `rate-limit.spec.ts`
+## New API endpoint
+1. Router function with ownership check (load → verify `user_id` → act), rate limit (`caching-redis.mdc`), typed `APIError` only.
+2. Register in **both** mounts in `include_routers` (`main.py`): `/api/v1/…` and legacy `/api/…` (`include_in_schema=False`). Never legacy-only.
+3. Tests: `authed_client` vs `authed_client_with_user` fixtures (pick per what the endpoint needs); e2e `api-validation.spec.ts` / `rate-limit.spec.ts` when user-facing (`unit-testing.mdc`, `e2e-testing.mdc`).
+4. If the CLI should reach it: `rolemule_client` resource too (`cli.mdc`).
 
-## Workflow start — duplicate detection (`POST /api/v1/workflow/start`)
+## Dedupe touchpoints (new start-path inputs)
+Backend invariants + the two post-start layers: `rolemule-core.mdc` (canonical — incl. `_is_duplicate_after_analyzer`, fingerprint ≥80 chars, lock release in both branches). Tests: `tests/test_api/test_workflow.py`, `tests/test_utils/test_application_dedupe.py`.
 
-Before changing how jobs are keyed or deduplicated:
+## New DB column
+Model (`server_default` mirrors Python `default=`) → bump `CURRENT_VERSION` → append `MIGRATIONS[new]` (contiguous, enforced) → update `EXPECTED_COLUMNS` (`tests/test_db_migrations.py`) → CHECK constraint for new enum-ish columns. Mechanics: `database-patterns.mdc`. **No Alembic** — `models/schema_version.py` replaced it.
 
-1. **`api/workflow.py`** — `_find_duplicate_active_application` / `_fingerprint_job_content` / `_canonical_job_url`; `normalize_title_company_key` is **`utils/application_dedupe.py`** (imported where needed). Duplicate responses use **`RES_3002`** (409) and must **release** `workflow_creating:{user_id}` on that path.
-2. **Fingerprint** — stored on `WorkflowSession.job_input_data["content_fingerprint"]` only when normalized text length **≥ 80** (constant `_MIN_JOB_CONTENT_FINGERPRINT_CHARS`). Do not weaken NFKC / zero-width stripping without re-checking extension vs paste dedupe.
-3. **Post-start duplicate handling** — see `rolemule-core.mdc` § *Duplicate job after start* (`find_conflicting_job_application` in `utils/application_dedupe.py`, `_maybe_fail_duplicate_job_after_analyzer` in `workflows/job_application_workflow.py`, integrity handling in `api/workflow.py` `_update_job_application_with_final_state`).
-4. **Tests** — extend `tests/test_api/test_workflow.py` and `tests/test_application_dedupe.py` as appropriate; **frontend** must handle `RES_3002` in `ui/src/pages/dashboard-new-application.ts`, `ui/src/shared/api.ts`, and the Chrome extension (`popup.js`, `service-worker.js`).
-5. **Docs** — `rolemule-core.mdc` § `RES_3002` and § *Duplicate job after start*; `dashboard-home.mdc` § *Toast Deduplication — `notifyReady`* (`c:` / `f:` keys vs legacy bare `sessionId`).
+## New workflow agent
+1. Signature `process(state, ctx: WorkflowContext)`; invoked via `_execute_agent_node(state, runtime, …, save_state=…)` in the graph (`StateGraph(..., context_schema=WorkflowContext)`). **BYOK key rides in `ctx` only — never in checkpointed state** (`agent-patterns.mdc`).
+2. Wire node + channel reducers in `_apply_update`; parallel branches use `save_state=False` and join at `documents_join` (both branches must succeed).
+3. Any failure fails the whole run; new result fields must be added to **all three nulling touchpoints**: `_error_handler_node`, `_save_workflow_state` failed-branch, `api/workflow.py` `_update_workflow_session_with_state`. (`_save_workflow_state` uses plain top-level assignment — no `flag_modified` there.)
+4. Cache: named helper `_get_<feature>_cache_key` (convention in `utils/cache.py`) + `_CACHE_REQUIRED_FIELDS` entry; stampede via `wait_for_computed_cache` (`caching-redis.mdc`).
+5. Readiness gate `require_user_llm_context(db, user_id)` (correct signature — `llm-integration.mdc`), `asyncio.wait_for` around executor calls (`python-conventions.mdc`).
 
-## New Database Column
+## New standalone / on-demand feature or career tool
+Canonical writing/implementation rules: `career-tools.mdc` (tools) and the feature files (`interview-prep-feature.mdc`, `cv-optimizer-feature.mdc`, `mock-interview-feature.mdc`, `hiring-outreach-feature.mdc`). Non-obvious mechanics:
+- Generating lock: LocalKV `SET NX` + `*_GENERATING` key + release in `finally` guarded by claimed flag; ownership check **before** cache read.
+- WS: open socket before triggering (or use the persistent navbar `/ws/user` bus — `websocket-patterns.mdc`), defensive `ws_user_id = user_id or str(session.user_id)`, 5s polling fallback (pattern: `ui/src/interview-prep/poll.ts`).
+- Tests patch `agents.<module>.get_gemini_client` (observed pattern), not `genai` internals.
+- Copy button: real helper is `clipboardWrite` (`ui/src/dashboard-tools/clipboard.ts`, per-feature copies exist) — `_clipboardWrite` does not exist.
+- Docs sweep when adding a tab/feature: feature rule file, `ui-application-detail.mdc`, `USER_GUIDE.md`, `CLAUDE.md`. Screenshot inventory: `landing-page.mdc` (canonical; 10+ assets under `ui/static/img/screenshots/`).
 
-1. Add mapped column to the SQLAlchemy model in `models/database.py`
-2. Create Alembic migration: `alembic revision --autogenerate -m "description"`
-3. Verify migration file naming: `{YYYYMMDD}_0001_{NNN}_{description}.py`
-4. Update `to_dict()` method on the model
-5. If the column is JSONB, add `flag_modified()` calls everywhere it is updated
-6. If the column is a soft-delete timestamp, add an index and filter in all list queries
+## New regenerate-style endpoint
+Mirror `api/workflow.py` regenerate invariants: auth = `get_current_user_with_complete_profile`; status gate (`completed|awaiting_confirmation|analysis_complete`); `CFG_6001` gate **before** agent run; `sanitize_llm_output` before persist; `_raise_if_agent_soft_failure`; rate limit 5/h (verify in endpoint).
 
-## New Agent (Workflow)
+## New workflow preference
+Model column + `_PREFERENCE_DEFAULTS` (`api/profile.py`) + Pydantic request/response pair move together. PATCH uses `model_fields_set` (explicit `null` clears) — never `if request.field is not None` alone. Frontend names are un-underscored: `applyPreferencesToUI` / `readPrefsFromUI` / `schedulePreferencesSave` (`ui/src/dashboard-settings/preferences.ts`). Semantics: `database-patterns.mdc`, `settings-page.mdc`.
 
-1. Create agent class in `agents/` following the standard structure
-2. Add `process()` or equivalent async method with BYOK support
-3. Add state fields in `workflows/state_schema.py`
-4. Add node and edges in `workflows/job_application_workflow.py` — **any failure in the node must fail the workflow** per `rolemule-core.mdc` (workflow failure — route to error handling, no partial outputs on `failed`)
-5. Add `flag_modified()` for the new JSONB result field in `_save_workflow_state`
-6. Add agent timing tracking (`agent_durations`)
-7. If the agent caches shared (non-user-specific) results, add stampede protection via `acquire_compute_lock()` / `release_compute_lock()` (see `agent-patterns.mdc`)
-8. Add a `get_cached_*` / `cache_*` helper pair in `utils/cache.py` using versioned keys (`_get_my_cache_key()` with `CACHE_VERSION` prefix) and register required fields in `_CACHE_REQUIRED_FIELDS`
-9. Add unit tests in `tests/test_agents/test_{agent_name}.py` — patch `agents.{module}.genai` or the LLM client directly; test success, LLM JSON parse failure (fallback), BYOK override, and empty-input edge cases
-
-## New Standalone Agent (Career Tool or On-Demand)
-
-1. Create agent class in `agents/`
-2. Add `CRITICAL WRITING RULES` to agent prompt — **no bracket placeholders** (`[Your Name]`, `[Company]`, etc.); use first name only for greetings, `Best regards,` close without sender name (see `career-tools.mdc`)
-3. If the tool outputs an email, split into separate `subject` and `body` JSON fields — never a single `template` string
-4. Add API endpoint in `api/tools.py` (career tools) or a dedicated router
-5. Add rate limiting (recommended: 10/hour for tools, 5/hour for expensive ops)
-6. Register router in `main.py`
-7. Add frontend form/tab to `ui/dashboard/tools.html` following the sectioned card layout (`.salary-content-section` / `.salary-section-title` pattern)
-8. For email outputs: add a copy button using `data-action="copyXxx"` that calls `_clipboardWrite(subject + '\n\n' + body)` — never `navigator.clipboard` directly
-9. For large text inputs (>1000 chars): add `maxlength` + live `.char-counter` element (see `career-tools.mdc`)
-10. Add unit tests in `tests/test_agents/test_{tool_name}.py` (mock the LLM client)
-11. Add API integration tests in `tests/test_api/test_career_tools.py` using `authed_client`
-12. Add E2E coverage in `e2e/tests/dashboard-pages.spec.ts` — form field visibility, input fillability, tab switching; mock the API and verify 200/429 responses do not crash the page (add matching test in `rate-limit.spec.ts`)
-
-**Application-detail on-demand tabs** (Interview Prep, CV Optimizer, Practice Interview, Hiring Outreach pattern): also update **`mock-interview-feature.mdc` / `interview-prep-feature.mdc` / `cv-optimizer-feature.mdc` / `hiring-outreach-feature.mdc`** as appropriate; **`ui-application-detail.mdc`** tab count; **`USER_GUIDE.md`**, **`ui/help.html`**, **`README.md`**; indexes in **`CLAUDE.md`** / **`.cursorrules`**; **`e2e-testing.mdc`** / **`e2e/README.md`** tab count; **`CHANGELOG.md`**. If using LLM streaming, document in **`llm-integration.mdc`** + **`websocket-patterns.mdc`**.
-
-## New Content Regeneration Endpoint
-
-1. `POST /api/v1/workflow/regenerate-{name}/{session_id}`
-2. Validate session ownership
-3. Load existing state from DB
-4. Re-invoke the target agent with existing state
-5. Save with `flag_modified()` on the relevant JSONB field
-6. Rate limit: 5/hour per user
-7. Add regenerate button to `application.html` and wire to re-render function
-
-## Adding a New Field to an Existing Agent Result
-
-When adding a new field to an agent (e.g. `CompanyResearchResult`, `ProfileMatchingResult`):
-
-1. Add the field to the dataclass in `workflows/state_schema.py` with an appropriate default
-2. Update the agent prompt in `agents/*.py` to instruct the LLM to populate it
-3. Map it in the agent's `_map_to_result()` method (if one exists)
-4. Render it in `ui/src/application-detail/` (e.g. `render-*.ts`) inside the appropriate render function
-5. Add CSS for any new UI components in `ui/dashboard/application.html`
-6. Update `ui-application-detail.mdc` to document the new field and its CSS classes
-
-## Adding a New Tab Section to application.html
-
-1. Add the HTML section within the correct `#pane-*` container
-2. Render data in `renderMainContent()` or the appropriate render function
-3. Always use `escapeHtml()` for all LLM-generated strings
-4. Always use `ensureArray()` for any field that could be null, undefined, or an object
-5. Add CSS classes in `application.html` — use CSS variables, no inline colors
-6. Update `ui-application-detail.mdc` with the new field mapping and CSS class list
-
-## New Database Migration Checklist
-
-- [ ] `revision` ID matches filename date prefix
-- [ ] `down_revision` correctly references previous revision
-- [ ] `upgrade()` and `downgrade()` are both implemented
-- [ ] New indexes created in `upgrade()` and dropped in `downgrade()`
-- [ ] Nullable columns get a `server_default` or `nullable=True`
-
-## Updating Landing Page Screenshots
-
-The landing page "See It In Action" section shows real app screenshots. Refresh them when the application UI changes meaningfully (new tabs, redesigned sections, colour changes).
-
-1. Run the app locally and open any completed job analysis
-2. For **each tab** that changed (Job Details, Your Fit, Strategy, Company, Cover Letter, Resume, Interview):
-   - Expand or scroll through the entire tab content to load all sections
-   - Take a **full-page / scrolling screenshot** that captures the whole tab in one shot
-   - If your tool produces multiple images, merge them into a **single tall PNG** before saving — never stack multiple images inside one `.ss-panel`
-3. Save the merged PNG as `ui/static/img/screenshots/tab-{name}.png` — overwrite the existing file
-   - Names: `tab-job-details.png`, `tab-your-fit.png`, `tab-strategy.png`, `tab-company.png`, `tab-cover-letter.png`, `tab-resume.png`, `tab-interview.png`
-4. No build step required — screenshots are raw static files, not processed by esbuild
-5. Hard-refresh the landing page (`Cmd+Shift+R`) and verify each tab in the showcase
-6. Update `CHANGELOG.md` with a note about the refreshed screenshots
-
-See `landing-page.mdc` for the full showcase structure and CSS/JS reference.
-
-## Adding a New Static JS or CSS File
-
-1. Create the page entry in `ui/src/pages/` (or `ui/static/css/` for styles) and register in `ui/vite.entries.json`
-2. Reference it in the template with `{{ asset_url('js/my-file.js') }}` — **never** a raw `/static/` path
-3. Run `make build-frontend` (macOS/Linux) or `just build-frontend` (Windows) to regenerate the manifest with the new file
-4. The Dockerfile and CI handle the build automatically on deploy
-
-See `frontend-build-pipeline.mdc` for full details.
-
-## Adding a New Workflow Preference
-
-1. **Model** — Add a typed column to `UserWorkflowPreferences` in `models/database.py` with a `default=` and update `to_dict()`
-2. **Migration** — Create `alembic/versions/{date}_00{N}_{N+1}_{name}.py` with `server_default` matching the Python default
-3. **API defaults dict** — Add the new field to `_PREFERENCE_DEFAULTS` in `api/profile.py`
-4. **Pydantic models** — Add `Optional[T]` field to `ApplicationPreferencesRequest` and a required field to `ApplicationPreferencesResponse`
-5. **Validation** — If the field has an allowed-values set, add a `_VALID_*` set and validate in the PATCH handler
-6. **PATCH handler** — Apply the new field only when it is explicitly set (use `if request.field is not None:` pattern)
-7. **GET handler** — Return the new field in `ApplicationPreferencesResponse(...)`
-8. **UI** — Add a card to `preferencesSection` in `ui/dashboard/settings.html`. Use `.pref-select.pref-select-inline` for dropdowns (right-aligned inline) or `.pref-toggle` for booleans
-9. **TS** — Update `_applyPreferencesToUI()` and `_readPrefsFromUI()` in `ui/src/dashboard-settings/`; the debounced auto-save (`_schedulePreferencesSave`) and event listener wiring happen in `DOMContentLoaded`
-10. **Agent wiring** — If the preference affects LLM output, read it from `state.get("workflow_preferences") or {}` inside the relevant agent's `process()` and inject it into the prompt or pass it as a `generate()` parameter
-
-See `settings-page.mdc` for settings UI patterns and `database-patterns.mdc` for the upsert pattern.
-
-## New Background Task with WebSocket Broadcasts
-
-When adding a new background task that runs an LLM or long operation:
-
-1. **Add broadcast functions** to `api/websocket.py` following the existing pattern:
-   - `broadcast_{feature}_started` — sent before the work begins
-   - `broadcast_{feature}_complete` — sent after saving to DB
-   - `broadcast_{feature}_error` — sent in the except block
-2. **Pass `user_id` from the endpoint** when scheduling the task — never rely solely on a DB lookup inside the task:
-   ```python
-   background_tasks.add_task(_my_task, session_id=session_id, user_id=str(user_id))
-   ```
-3. **Resolve `user_id` defensively** inside the task in case the parameter is missing:
-   ```python
-   ws_user_id = user_id or str(workflow_session.user_id)
-   ```
-4. **Broadcast in the right order**:
-   ```python
-   await broadcast_feature_started(ws_user_id, session_id)
-   try:
-       # ... do work, save to DB ...
-       await broadcast_feature_complete(ws_user_id, session_id)
-   except Exception as e:
-       await broadcast_feature_error(ws_user_id, session_id, str(e))
-       raise
-   ```
-5. **Update `websocket-patterns.mdc`** — add the new message types to the reference table.
-6. **Frontend**: open the WebSocket **before** calling the trigger endpoint, handle the complete/error events, and keep a slow polling loop (5 s) as a fallback:
-   ```javascript
-   connectWs();           // open WS first
-   await triggerApi();    // then fire the task
-   startPollingFallback(); // slow poll as safety net
-   ```
-
-## BYOK Check Before LLM Call
-
-Any endpoint that triggers an LLM call must resolve the user's provider + credentials first. Use `require_user_llm_context()` / `no_api_key_error()` — **never bare `HTTPException`** — so the frontend can detect `CFG_6001` and show a targeted prompt:
-
-```python
-from utils.llm_context import require_user_llm_context
-
-llm_ctx = await require_user_llm_context(user, prefs)  # raises CFG_6001 if not ready
-# llm_ctx.provider / llm_ctx.user_api_key / llm_ctx.preferred_model
-```
-
-Do **not** gate only on `user.gemini_api_key_encrypted` + server `GEMINI_API_KEY` — users may use OpenAI, Anthropic, or Ollama. Vertex (`USE_VERTEX_AI`) is the only admin path that skips personal keys.
-
-The frontend (`ui/src/pages/dashboard-new-application.ts`) reads `error_code` from the 422 response body. When it equals `"CFG_6001"` it skips the generic danger toast and instead shows `showApiKeyAlert()` — a dismissible amber warning banner with a direct link to `/settings?tab=ai-setup`.
+## Frontend asset
+Canonical: `frontend-build-pipeline.mdc` (Vite entries `ui/vite.entries.json`, `asset_url()`, `make build-frontend`). Decode rules for new text rendering: `decodeEntities()` for `.textContent` (`frontend-js-strict.mdc`).

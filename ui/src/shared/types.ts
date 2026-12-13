@@ -13,7 +13,6 @@ export interface User {
   email: string;
   full_name: string;
   profile_completed: boolean;
-  profile_completion_percentage?: number;
   created_at?: string;
   last_login?: string;
 }

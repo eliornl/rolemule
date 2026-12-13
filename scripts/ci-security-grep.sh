@@ -5,6 +5,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# rg is preinstalled on GitHub runners. Guard anyway: inside `if rg ...`
+# a missing/failing rg reads as "no match" and would pass vacuously.
+if ! command -v rg >/dev/null 2>&1; then
+  echo "::error title=ripgrep missing::Install ripgrep to run the security grep checks."
+  exit 1
+fi
+
 fail=0
 
 check_absent() {
@@ -39,9 +46,12 @@ if rg -n 'window\.confirm\(' ui/src --glob '*.ts' >/dev/null 2>&1; then
   fail=1
 fi
 
-if rg -n '(?<![\w.])alert\(' ui/src --glob '*.ts' >/dev/null 2>&1; then
+# No lookbehind: ripgrep's default regex engine cannot compile it (the
+# check used to fail silently and always pass). `(^|[^.\w])` excludes
+# `word.alert(` / `xalert(` while still catching bare `alert(`.
+if rg -n '(^|[^.\w])alert\(' ui/src --glob '*.ts' >/dev/null 2>&1; then
   echo "::error title=No native dialogs::Use notify() / showNotification() instead of alert()"
-  rg -n '(?<![\w.])alert\(' ui/src --glob '*.ts' || true
+  rg -n '(^|[^.\w])alert\(' ui/src --glob '*.ts' || true
   fail=1
 fi
 

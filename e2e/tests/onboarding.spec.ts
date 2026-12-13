@@ -34,15 +34,16 @@ async function setupNewUser(page: any) {
 /** Inject auth + cookie consent WITH onboarding_completed so the tour is suppressed */
 async function setupReturningUser(page: any) {
   const token = getE2EAuthToken();
-  await page.addInitScript((t: string, key: string) => {
-    localStorage.setItem('access_token', t);
-    localStorage.setItem('authToken', t);
+  // Playwright >=1.62 addInitScript accepts a single arg — pass an object.
+  await page.addInitScript((args: { token: string; key: string }) => {
+    localStorage.setItem('access_token', args.token);
+    localStorage.setItem('authToken', args.token);
     localStorage.setItem('cookie_consent', JSON.stringify({
       essential: true, functional: true, analytics: false,
       version: '1.0', timestamp: new Date().toISOString(),
     }));
-    localStorage.setItem(key, JSON.stringify({ version: '2.0', completedAt: new Date().toISOString() }));
-  }, token, ONBOARDING_KEY);
+    localStorage.setItem(args.key, JSON.stringify({ version: '2.0', completedAt: new Date().toISOString() }));
+  }, { token, key: ONBOARDING_KEY });
 }
 
 /** Mock profile and API-key endpoints */

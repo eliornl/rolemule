@@ -1,0 +1,157 @@
+# Self-hosting RoleMule
+
+RoleMule runs as **one Docker container, one volume, one port**. That is all
+you need to install.
+
+> Redis, PostgreSQL, PostHog, SMTP, Google OAuth, and Cloud Tasks are **not
+> required** — and are not part of the self-hosted build at all. There is one
+> SQLite database file and an in-process cache. The only optional outbound
+> connection is the AI provider you pick in **Settings → AI Setup** (Gemini,
+> OpenAI, Anthropic, or a local Ollama — Ollama needs no account and no key).
+
+No `.env` file, no `make`, no Python, and no Node.js are needed on the host.
+
+## Requirements
+
+- [Docker](https://docs.docker.com/get-docker/) (Docker Desktop on macOS/Windows)
+
+## Install
+
+With the published image (no clone needed):
+
+```bash
+docker run -d --name rolemule \
+  -p 127.0.0.1:8000:8000 \
+  -v rolemule-data:/app/data \
+  ghcr.io/eliornl/rolemule:latest
+```
+
+Or with Compose (the repo includes `docker-compose.yml`):
+
+```bash
+docker compose up -d
+```
+
+Then open <http://localhost:8000>, register an account, complete your
+profile, and add an AI provider key in **Settings → AI Setup** — or select
+**Ollama** for a fully local setup.
+
+On first start RoleMule creates, inside the data volume:
+
+- `rolemule.db` — the SQLite database
+- `secrets.json` — auto-generated login/encryption secrets (mode `0600`)
+- `user_resumes/`, `backups/`, `logs/` (logs only if file logging is enabled)
+
+There is nothing to configure in a file. Optional overrides (LAN host,
+server mode, provider keys) are documented in [`.env.local.example`](../.env.local.example).
+
+## Install with Python (pipx / uvx)
+
+No Docker and no Node — only Python 3.11+:
+
+```bash
+uvx rolemule serve                          # ephemeral, nothing installed
+# or persistent:
+pipx install rolemule && rolemule serve
+```
+
+Same behaviour as Docker: one process, data in `./data` (override with `--data-dir` or `ROLEMULE_DATA_DIR`), http://127.0.0.1:8000. Options: `rolemule serve --help` (`--host`, `--port`, `--data-dir`). Update with `pipx upgrade rolemule` — schema upgrades apply on startup, with a pre-upgrade backup in `data/backups/`.
+
+The Chrome extension is not in the Python package — clone the repo (or download the `extension/` folder) and load it unpacked as described in the README.
+
+## Update
+
+```bash
+docker compose pull && docker compose up -d    # Compose
+# or: docker pull ghcr.io/eliornl/rolemule:latest && docker restart rolemule
+```
+
+Upgrades are automatic: on startup the container applies any schema steps
+the database has not seen yet (`scripts/init_db.py`). Before applying steps
+it copies the database to `data/backups/` (keeps the 3 most recent).
+
+## Stop / remove
+
+```bash
+docker compose down          # stop; data volume is kept
+docker compose down -v         # stop AND delete all data (full reset)
+```
+
+## Backup & restore
+
+Back up the whole data directory — database, `secrets.json`, and resumes:
+
+```bash
+# Native checkout:
+make backup
+# → data/backups/rolemule-backup-<timestamp>.tar.gz
+
+# Docker (no checkout):
+docker run --rm -v rolemule-data:/data -v "$PWD":/backup alpine \
+  tar czf /backup/rolemule-backup-$(date +%F).tgz -C /data .
+```
+
+> ⚠️ `secrets.json` is part of the backup on purpose. Without it, your stored
+> AI provider keys cannot be decrypted and must be re-entered in Settings.
+
+Restore = stop the container, extract the tarball into the `rolemule-data`
+volume (or replace `./data`), start again.
+
+## Data directory
+
+```
+ROLEMULE_DATA_DIR   (default ./data locally, /app/data in Docker)
+  rolemule.db       SQLite database (WAL mode)
+  secrets.json      auto-generated secrets — back this up!
+  user_resumes/     uploaded resumes
+  exports/          generated exports
+  logs/             only when LOG_FILE_ENABLED=true (console logs otherwise: docker logs rolemule)
+  backups/          automatic pre-upgrade database snapshots
+```
+
+Run exactly **one** container against a data directory. RoleMule is a
+single-process app (one uvicorn worker); the in-process cache, rate limits,
+and workflow locks do not survive a restart, and two containers sharing one
+volume are not supported.
+
+## Access from your LAN / a server
+
+By default the port is published on loopback only (`127.0.0.1:8000`).
+
+- **LAN:** change the port mapping to `8000:8000` and set
+  `ALLOWED_HOSTS=localhost,127.0.0.1,<your-machine-LAN-IP>` in the container
+  environment.
+- **Server:** set `ROLEMULE_MODE=server` and put the container behind an
+  HTTPS reverse proxy. Secure cookies and HSTS are enabled only in server
+  mode (and only with an HTTPS `BASE_URL`), so plain-HTTP local installs
+  never get broken by them.
+
+## Forgot your password (no email configured)
+
+SMTP is optional, so password-reset email may not exist on your install.
+Reset it directly:
+
+```bash
+docker exec -it rolemule python scripts/reset_password.py you@example.com
+```
+
+## Native install (contributors / no Docker)
+
+```bash
+git clone https://github.com/eliornl/rolemule.git && cd rolemule
+make setup && make start-local    # → http://127.0.0.1:8000
+```
+
+Same zero-config behaviour; all data lands in `./data`.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Port already in use | Stop the other process, or map a different host port: `-p 127.0.0.1:8080:8000`. |
+| Container exits immediately | `docker logs rolemule` — usually a read-only or wrongly-owned data volume (see below). |
+| Bind-mount permission errors on Linux | Use the named volume (default), or `mkdir -p data && sudo chown 1000:1000 data` for a `./data` bind mount. |
+| "Database schema version X is newer than this build" | Your data was written by a newer RoleMule. Update the image (`docker compose pull`) instead of downgrading. |
+| Lost `secrets.json` | Restore it from backup, or accept re-entering AI keys in Settings (logins also reset). |
+| Workflows marked failed after a restart | Expected: in-flight workflows cannot resume across a restart and are closed out on startup. Start a new application. |
+| Page loads without styling | You are likely on an old cached page — hard-refresh. All assets (Bootstrap, fonts) are served locally; no internet is needed. |

@@ -15,6 +15,7 @@ from api.tools import (
     FollowUpStage,
     RejectionAnalysisRequest,
     ReferenceRequestRequest,
+    SalaryCoachRequest,
     ThankYouNoteRequest,
     _check_api_key_available,
     _get_user_api_key,
@@ -70,7 +71,6 @@ async def _seed_ollama_user() -> tuple[uuid.UUID, str]:
         )
         db.add(
             UserWorkflowPreferences(
-                id=uuid.uuid4(),
                 user_id=uid,
                 preferred_provider="ollama",
             )
@@ -205,7 +205,6 @@ class TestToolsDirectHandlers:
             )
             db.add(
                 UserProfile(
-                    id=uuid.uuid4(),
                     user_id=uid,
                     professional_title="Engineer",
                     years_experience=7,
@@ -812,3 +811,43 @@ class TestToolsDirectHandlers:
             assert exc.value.status_code == 500
         finally:
             await _delete_user(uid)
+
+
+class TestToolsBoundsAndApiKeyCheck:
+    """Regression: unbounded list fields are capped; only CFG_6001 maps to False."""
+
+    @pytest.mark.asyncio
+    async def test_check_api_key_available_cfg_only(self) -> None:
+        from utils.error_responses import no_api_key_error
+
+        uid = uuid.uuid4()
+        with patch(
+            "api.tools._resolve_llm",
+            AsyncMock(side_effect=no_api_key_error()),
+        ):
+            assert await _check_api_key_available(AsyncMock(), uid) is False
+
+        with patch(
+            "api.tools._resolve_llm",
+            AsyncMock(side_effect=RuntimeError("db down")),
+        ):
+            with pytest.raises(RuntimeError):
+                await _check_api_key_available(AsyncMock(), uid)
+
+    def test_list_field_caps(self) -> None:
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            FollowUpRequest(
+                stage="after_application",
+                company_name="Co",
+                job_title="Dev",
+                key_points=[f"p{i}" for i in range(21)],
+            )
+        with pytest.raises(ValidationError):
+            SalaryCoachRequest(
+                job_title="Dev",
+                company_name="Co",
+                offered_salary="$1",
+                achievements=[f"a{i}" for i in range(21)],
+            )

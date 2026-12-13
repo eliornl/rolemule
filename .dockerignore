@@ -43,8 +43,14 @@ docs/
 
 # Development files
 .env
-.env.local
-.env.local.example
+.env.*
+
+# Secrets / certs that must never enter the build context
+*.pem
+*.key
+*.p12
+credentials*.json
+.venv/
 
 # Logs
 *.log
@@ -54,15 +60,32 @@ logs/
 tmp/
 temp/
 
-# Runtime directories — user uploads and server-generated files
+# Runtime directories — user uploads, generated files, databases, secrets
 uploads/
 generated/
+data/
+*.db
+*.db-wal
+*.db-shm
+secrets.json
+
+# Coverage / test artefacts
+coverage.json
+coverage.xml
+coverage_test_api.json
+htmlcov/
+coverage_html/
+.pytest_cache/
+sandbox-just-test/
 
 # Extension source (can be built separately)
 extension/
 
 # E2E tests (not needed in production)
 e2e/
+
+# Marketing site (GitHub Pages only; the app does not serve it)
+site/
 
 # Frontend build tooling — node_modules rebuilt inside Docker; source files needed by multi-stage build
 ui/node_modules/

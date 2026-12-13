@@ -1,182 +1,33 @@
 ---
-description: Python-side security — XSS sanitization, file upload MIME validation, security headers, global rate limit
+description: Python-side security — XSS sanitization, file uploads, SSRF reality, error safety
 globs: **/*.py
 alwaysApply: false
 ---
 
-# Python Security Patterns
+# Python Security
 
-## XSS Sanitization (always sanitize LLM and user content)
-```python
-from utils.security import sanitize_text, sanitize_html, sanitize_llm_output
+Canonical homes (this file links, never restates): headers/CSP/CORS/global rate limit → `security-middleware.mdc`; log sanitization → `logging-patterns.mdc` (+ `codeql-security-scanning.mdc`); secrets/JWT-in-URL/enumeration/timing/lockout → `auth-patterns.mdc`; cache/KV semantics → `caching-redis.mdc` (in-process `LocalKV` — counters/locks reset on restart, there is no Redis server).
 
-clean = sanitize_text(user_input)          # strips all HTML
-clean = sanitize_html(html_content)        # allows safe tags only
-clean = sanitize_llm_output(llm_response)  # recursive sanitize for LLM dicts
-```
-Always call `sanitize_llm_output()` before returning agent results to the client.
+## XSS / output sanitization (`utils/security.py`)
+- `sanitize_llm_output()`, `sanitize_html()` (bleach, escape-fallback — version-dependent), `sanitize_text()`: use **selectively** at the boundaries code already uses. ⚠️ `sanitize_llm_output` HTML-escapes — it must **not** be applied to extension-autofill JSON (`api/extension_autofill.py` warns explicitly). Do not blanket-wrap every agent return.
+- Strip only ASCII control chars (`[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]`) in `sanitizeText()`/description patterns — never an ASCII allowlist (LLM Unicode bullets `■ ▪ ▸ – —` must survive).
 
-## File Upload MIME Validation
-Never trust the file extension — always check magic bytes.
+## File uploads — magic bytes, never extension
+| Path | Max | Types | Magic map |
+|---|---|---|---|
+| Profile resume (`api/profile.py`) | 10 MB | `.pdf/.txt/.docx` | no-dot keys (`pdf`: `%PDF`, `docx`: `PK\x03\x04`) |
+| Workflow job file (`api/workflow.py`) | 5 MB | `.pdf/.txt/.docx` | dot-prefixed keys (`_JOB_FILE_MAGIC`) |
+- **Bounded read only:** `await upload.read(MAX + 1)`, reject if `> MAX`. Never unbounded `read()`.
+- `.txt`: UTF-8 decodability is the check (no signature). Legacy `.doc` rejected — OLE magic gets the dedicated "save as .docx/PDF" message where implemented.
+- Generic pattern details: `rolemule-core.mdc` (job file), `email-and-misc-utils.mdc` (resume parser limits).
 
-**Two main upload paths** (do not mix limits):
+## SSRF — reality check
+There is **no** `_validate_job_url`/private-IP blocker anywhere in the tree — do not cite or invent one. Actual defenses: scheme+host check (`_is_http_or_https_url`, `api/workflow.py`) and discard of non-http(s) `source_url`/`job_url` on workflow start (Form fields bypass Pydantic). The app never fetches job URLs (`rolemule-core.mdc`). If real SSRF protection is ever added, it needs its own tests — it does not exist today.
 
-| Path | Where | Max size | Magic / constants |
-|------|--------|----------|-------------------|
-| **Profile resume** | `POST /api/v1/profile/parse-resume`, resume upload in profile setup / settings | **10 MB** | `_RESUME_MAGIC` in `api/profile.py` |
-| **Workflow job description** | `POST /api/v1/workflow/start` (`job_file`), New Application → Upload File | **5 MB** | `_JOB_FILE_MAGIC` in `api/workflow.py` |
-
-Both allow **`.pdf`**, **`.txt`**, **`.docx`** (ZIP signature for DOCX). Workflow job uploads do **not** support legacy binary **`.doc`**.
-
-Use **`APIError` / `validation_error()`** from `utils/error_responses.py` in app code — never bare `HTTPException` (the snippet below illustrates the magic-bytes pattern only):
-
-```python
-MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB — profile resume; workflow `job_file` uses 5 MB in api/workflow.py
-_FILE_MAGIC = { "pdf": b"%PDF", "docx": b"PK\x03\x04", "txt": None }
-
-content = await upload_file.read()
-if len(content) > MAX_UPLOAD_SIZE_BYTES:
-    raise HTTPException(status_code=413, detail="File too large.")
-magic = _FILE_MAGIC.get(ext)
-if magic is not None and not content.startswith(magic):
-    raise HTTPException(status_code=400, detail="File content does not match declared type.")
-if ext == "txt":
-    try: content.decode("utf-8")
-    except UnicodeDecodeError:
-        raise HTTPException(status_code=400, detail="TXT files must be UTF-8 encoded.")
-```
-
-## Security Headers (auto-applied — never add manually)
-`main.py` security_headers_middleware adds these to every response:
-- `X-Content-Type-Options: nosniff`
-- `X-Frame-Options: DENY`
-- `X-XSS-Protection: 1; mode=block`
-- `Referrer-Policy: strict-origin-when-cross-origin`
-- `Permissions-Policy: camera=(), microphone=(self), geolocation=()`
-- `Strict-Transport-Security` (production only)
-
-## Global API Rate Limit (auto-applied)
-`main.py` `api_rate_limit_middleware`: **100 req/min** per authenticated user (token hash) or IP for all `/api/` paths.
-Exempt: `/api/health`, `/api/ws/`, `/api/v1/auth/login`, `/api/v1/auth/register`.
-Per-endpoint limits (see `utils/cache.py`) are **additional** on top of the global limit.
-
-## Cryptographically Secure Random Values
-**Always use `secrets`, never `random`, for any security-sensitive value.**
-
-```python
-import secrets
-
-# URL-safe token (password reset, OAuth state, exchange codes, etc.)
-token = secrets.token_urlsafe(32)
-
-# Numeric code (email verification)
-code = str(secrets.randbelow(900000) + 100000)  # 100000–999999
-```
-
-`random.randint` / `random.choice` are **not cryptographically secure** — they are seeded from system time and are predictable under attack.
-
-## JWT Tokens — Never in URLs
-JWTs must never appear in HTTP redirect URLs or query parameters — they leak into server logs, browser history, and Referer headers.
-
-- **HTTP API auth**: `Authorization: Bearer <token>` header only.
-- **WebSocket auth**: `?token=` query param is the **only** exception (WS has no headers).
-- **OAuth post-login**: Use a 30-second one-time exchange code in the redirect URL; the frontend exchanges it for the JWT via `POST /api/v1/auth/oauth/exchange-code`.
-
-## User Enumeration — Always Return Identical Responses
-Endpoints that accept email addresses must never leak whether an account exists:
-
-```python
-# ✅ Correct — always the same message
-return {"message": "If an account exists, you will receive an email shortly."}
-
-# ❌ Wrong — leaks account existence
-if not user:
-    return {"message": "No account found.", "user_exists": "false"}
-```
-
-This applies to: `/forgot-password`, `/resend-verification`, and any future unauthenticated endpoint that checks email.
-
-## Timing Attack Prevention on Login
-When a user is not found, always perform a dummy bcrypt verify to equalise
-the response time with the real-user code path:
-
-```python
-# In api/auth.py — _DUMMY_HASH is a module-level pre-computed constant
-if not user:
-    pwd_context.verify(_bcrypt_safe(password), _DUMMY_HASH)
-    raise HTTPException(status_code=401, detail="Invalid email or password")
-```
-
-## SSRF Prevention — URL Validation Before Fetching
-Any endpoint or agent that fetches a user-supplied URL must validate scheme and block private IP ranges before making the HTTP request:
-
-```python
-from urllib.parse import urlparse
-import ipaddress
-
-_INTERNAL_RANGES = [ipaddress.ip_network(r) for r in [
-    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-    "127.0.0.0/8", "169.254.0.0/16", "::1/128",
-]]
-
-def _validate_job_url(url: str) -> bool:
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        return False
-    try:
-        ip = ipaddress.ip_address(parsed.hostname)
-        if any(ip in r for r in _INTERNAL_RANGES):
-            return False
-    except ValueError:
-        pass  # hostname, not IP — ok
-    return True
-```
-
-Raise a validation error if the URL fails — never fetch it. Implemented in `agents/job_analyzer.py::_validate_job_url()` for analyzer-side checks.
-
-**Workflow start (`api/workflow.py`):** `effective_job_url` (from `source_url`, form `job_url`, or resolved URL) must also be discarded when it does not start with `http://` or `https://` before writing `job_applications.job_url` or using it in dedupe. Log at warning and set to `None` — do not persist `javascript:`, `file:`, or other schemes even if a client bypasses the UI.
-
-## Log Injection Prevention
-Values logged from HTTP requests, user input, and exceptions must use **`%s` placeholders + `sanitize_log_value()`** from `utils/logging_config.py` (not f-strings):
-
-```python
-from utils.logging_config import sanitize_log_value, mask_email
-
-logger.info("POST %s from %s", sanitize_log_value(path), sanitize_log_value(client_ip))
-logger.warning("Could not init client: %s", sanitize_log_value(str(exc)))
-```
-
-For emails use `mask_email()` instead. Request middleware also sanitizes IP/path (`utils/request_middleware.py`).
-
-**Do not wrap `%d`/`%f` numeric format args** with `sanitize_log_value()`.  
-Full CodeQL / CI patterns: `codeql-security-scanning.mdc`.
-
-## External HTTP Calls — Always Set a Timeout
-Any `httpx` call to an external service must specify a timeout. Without one, a slow or unresponsive service will hang a worker thread indefinitely.
-
-```python
-# ✅ Correct
-async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as client:
-    response = await client.post(GOOGLE_TOKEN_URL, data={...})
-
-# ❌ Wrong — can hang forever
-async with httpx.AsyncClient() as client:
-    response = await client.post(GOOGLE_TOKEN_URL, data={...})
-```
-
-10 seconds is a good default for OAuth token exchanges and user-info fetches.
-
-## Security Best Practices Checklist
-- Never log passwords, tokens, or API keys (auto-redacted by `logging_config.py`)
-- **Always use `mask_email()` before logging email addresses** (not auto-redacted — GDPR requirement)
-- **Sanitize log values from HTTP requests** with `_sanitize_log_value()` to prevent log injection
-- Validate all input with Pydantic before touching it; all string fields must have `max_length`
-- Check resource ownership before modifying (`user_id == current_user["id"]`) — IDOR
-- `ENCRYPTION_KEY` is separate from `JWT_SECRET` — must be set in production; rotating JWT secret without it corrupts all stored BYOK keys
-- User API keys are **never** returned in API responses or persisted in workflow state
-- Never embed internal error messages in redirect URLs (use opaque error codes like `?error=oauth_failed`)
-- Never return raw `str(e)` to the client — use `_safe_error_msg(exc, debug=settings.debug)` which is generic in production
-- Use `datetime.now(timezone.utc)` — `datetime.utcnow()` is deprecated in Python 3.12+
-- `html.escape()` all user-controlled values inserted into HTML email templates
-- Call `invalidate_all_user_tokens(user_id)` on password change, password reset, and account deletion
-- Validate all user-supplied URLs before fetching (SSRF allowlist + IP block)
+## Error safety
+- Never return raw `str(exc)` to clients. Use `_safe_error_msg(exc, debug=...)` (`api/workflow.py`) / typed `APIError` (`rolemule-core.mdc`); bare `HTTPException` is forbidden everywhere, including snippets.
+- `datetime.now(timezone.utc)` only; `strptime()` results need `.replace(tzinfo=timezone.utc)` before comparison.
+- Ownership checks on every id-addressed endpoint (IDOR): load → verify `user_id` → then act.
+- `ENCRYPTION_KEY` ≠ `JWT_SECRET` (`settings-and-env.mdc`); never `random` for tokens/codes/state — `secrets` only (`auth-patterns.mdc`).
+- Public helper name is `sanitize_log_value` (`utils/logging_config.py`); `_sanitize_log_value` in `utils/request_middleware.py` is a private alias — use the public name in new code.
+- External HTTP calls must set explicit `httpx.Timeout` (OAuth uses 10s both calls).

@@ -223,7 +223,7 @@ async def test_debrief_schema(agent: MockInterviewAgent) -> None:
     # LLM omitted answer_reviews — fallback builds shells from candidate turns.
     assert len(result["answer_reviews"]) == 1
     assert result["answer_reviews"][0]["your_answer"] == "I handled conflict well."
-    assert "Better STAR" in result["answer_reviews"][0]["stronger_answer"]
+    assert result["answer_reviews"][0]["stronger_answer"] == ""
 
 
 @pytest.mark.asyncio
@@ -435,7 +435,9 @@ def test_answer_reviews_from_turns_pairs_and_caps() -> None:
     assert len(reviews) == 2
     assert reviews[0]["question"] == "Q1"
     assert reviews[0]["your_answer"] == "A1"
-    assert reviews[0]["stronger_answer"] == "Stronger A1"
+    # The weakest rewrite is returned top-level by debrief(), not attached
+    # to an arbitrary shell answer.
+    assert reviews[0]["stronger_answer"] == ""
     assert reviews[1]["stronger_answer"] == ""
 
     many: list[dict] = []

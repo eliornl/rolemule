@@ -1,154 +1,39 @@
 ---
-description: Multi-provider LLM client — per-user BYOK (Gemini/OpenAI/Anthropic/Ollama), grounding, CFG_6001
-globs: agents/**/*.py,utils/llm_client.py,utils/llm/**/*.py
+description: Multi-provider LLM (9 providers) — resolver/BYOK canonical path, grounding matrix, streaming, thinking minimization
+globs: agents/**/*.py,utils/llm_client.py,utils/llm/**/*.py,utils/llm_preferences.py,utils/llm_context.py
 alwaysApply: false
 ---
 
-# LLM Integration Patterns
+# LLM Integration (canonical for BYOK/streaming/grounding/tokens)
 
-## Architecture
+Architecture (`utils/llm/`): `client.py` router + `registry.py`, `providers/` (gemini, openai_compatible, …), `models.py` (allowlists — **single source of truth, never restate IDs in rules**), `constants.py`, `errors.py`, `availability.py`. Legacy `utils/llm_client.py` holds helpers (`user_facing_message_from_llm_exception`). `google-generativeai` is removed — `google-genai` only, both paths.
 
-```
-utils/llm/
-  client.py          # LLMClient facade (cache + retry + route by provider=); generate + generate_stream
-  availability.py    # resolve_user_llm_context / CFG_6001 readiness
-  registry.py        # provider name → factory
-  speak_stream.py    # SpeakFieldStreamer — progressive JSON "speak" extraction
-  providers/
-    gemini.py        # Google AI Studio + optional Vertex + Google Search grounding (+ stream)
-    openai.py        # Chat Completions + Responses web_search when grounded (+ stream)
-    anthropic.py     # Messages API + web_search server tool when grounded (+ stream)
-    ollama.py        # Local /api/chat (no tools / no key) (+ stream)
-utils/llm_client.py  # backward-compatible re-exports
-utils/llm_context.py # require_user_llm_context() for API gates
-```
+## Providers & readiness
+**9 providers**: `gemini, openai, anthropic, ollama, deepseek, glm, meta, kimi, huggingface` (`VALID_LLM_PROVIDERS`, `utils/llm/constants.py`). User gate: `resolve_user_llm_context` requires `preferred_provider`; **no legacy-Gemini-key fallback in the resolver** (the separate `effective_user_api_key` helper is the only legacy path). `USE_VERTEX_AI=true` forces Gemini/no-key regardless of `preferred_provider` (server-only; users can never configure it). Ollama needs no key but **honors `preferred_model`** — "no key ⇒ model ignored" is false except under Vertex.
+Gate for endpoints: `require_user_llm_context(db, user_id)` → raises `CFG_6001` (`no_api_key_error()`, never `validation_error()` — `rolemule-core.mdc`).
 
-Prefer **`get_llm_client()`** for new code. **`get_gemini_client()`** remains an alias.
-
+## Canonical agent call path (all workflow agents)
 ```python
-from utils.llm_client import get_llm_client
-
-llm = await get_llm_client()
-response = await llm.generate(
-    prompt=prompt,
-    system=system_message,
-    temperature=0.7,
-    max_tokens=16000,
-    user_api_key=user_api_key,   # decrypted BYOK for the resolved provider
-    provider=llm_provider,       # required for multi-user correctness
-    model=user_model,            # None → provider default
-)
-text = response.get("response", "")
+resolved = resolve_llm_context(state, ctx)   # utils/llm_preferences.py — provider+key+model together
+await client.generate(prompt=..., provider=resolved.provider, user_api_key=resolved.key,
+                      model=resolved.model, max_tokens=..., use_cache=False)
 ```
+Older snippets that computed a model but never passed `model=` were bugs — `provider`+key+`model` go on **every** call; an invalid stored model is dropped by the resolver (`availability.py`), not silently used. `DEFAULT_MAX_TOKENS = 16000` imported from `utils/llm/constants.py` — never hardcode (one known violation: CV HTML export in `api/cv_optimizer.py`).
 
-Stable response shape: `{ "response": str, "done": bool, "model"?: str, "filtered"?: bool, "from_cache"?: bool }`.
+## Timeouts & retries (provider-owned, not agent-layer)
+Agents contain **no** `run_in_executor` calls. Gemini provider wraps executor calls in `asyncio.wait_for` (`utils/llm/providers/gemini.py`); other providers use httpx `Timeout`. Retry gating: `LLMError.retryable` / `_is_retryable` (`client.py`, categories in `utils/llm/errors.py`). Career agents re-raise LLM exceptions (no agent-layer timeout branch — `agent-patterns.mdc`). Workflow graph ceiling: 600s (`agent-patterns.mdc`).
 
-## Streaming (`generate_stream`)
+## Grounding (search) — failover matrix
+Grounding-disabled providers differ **by feature** — the trap:
+- **Company Research**: disabled for ollama/deepseek/meta/kimi/huggingface; **GLM allowed** (`agents/company_research.py`).
+- **Hiring Outreach**: same list **plus GLM disabled** (`agents/hiring_outreach.py`).
+Failover: retry without grounding via `should_retry_without_grounding` (`utils/llm/errors.py`) — **never** retry on quota/auth/billing/not-found. A filtered/parse result is a *degraded fallback* (`cacheable=False`), not an exception (`agent-patterns.mdc`).
 
-Use for progressive UI (Practice Interview interviewer `speak`). **Not** cached and **not** retried like `generate()`.
+## Streaming
+`generate_stream` is **uncached and unretried**, falls back to `generate()`; `SpeakFieldStreamer` handles split-`\uXXXX` escapes across chunks. Debriefs are non-streaming. Mock-interview specifics: `mock-interview-feature.mdc`. Cache: `generate(use_cache=False)` by default; enabling cache hashes provider+system into the key (`caching-redis.mdc`) — workflow job/company caches are separate functions, not this path.
 
-```python
-async for chunk in llm.generate_stream(
-    prompt=prompt,
-    system=system_message,
-    temperature=0.55,
-    max_tokens=16000,
-    user_api_key=user_api_key,
-    provider=llm_provider,
-    model=user_model,
-):
-    # chunk is a text delta (str)
-    ...
-```
+## Thinking minimization (Gemini)
+Minimize thinking in `GenerateContentConfig` per code prefixes (`utils/llm/providers/gemini.py` — read there, don't enumerate model names in rules): `thinking_level="minimal"` where supported, `"low"` where rejected, `thinking_budget=0` only on 2.5. Thinking tokens are billed as output. (`.cursorrules` historically claimed always-`thinking_budget=0` — superseded.)
 
-Providers implement `generate_stream` on Gemini / OpenAI / Anthropic / Ollama. On stream failure, callers should fall back to non-stream `generate()`.
-
-### Progressive JSON `"speak"` extraction
-
-`utils/llm/speak_stream.py` — `SpeakFieldStreamer` extracts the `"speak"` string value from a streaming JSON object as tokens arrive (including split `\uXXXX` / trailing `\` across chunks). Used by `MockInterviewAgent.open_session` / `next_turn` with `on_speak_delta` → WS `mock_interview_speak_delta`. **Debrief stays non-streaming.**
-
-Tests: `tests/test_utils/test_llm_streaming.py`, `tests/test_utils/test_speak_stream.py` (if present).
-
-## Per-user provider + BYOK (product model)
-
-Users **must** choose `preferred_provider` (`gemini` | `openai` | `anthropic` | `ollama`) in Settings → AI Setup. There is **no implicit default** for new accounts.
-
-| Provider | User key required? | Notes |
-|----------|-------------------|--------|
-| `gemini` | Yes (BYOK) | Google Search grounding when enabled |
-| `openai` | Yes (BYOK) | Responses API `web_search` when grounded |
-| `anthropic` | Yes (BYOK) | `web_search_20250305` server tool when grounded |
-| `ollama` | No | Uses server `OLLAMA_BASE_URL` / `OLLAMA_MODEL`; no web tools |
-
-**Vertex exception:** when `USE_VERTEX_AI=true`, treat as Gemini without user key (self-hosted admin escape hatch).
-
-**Resolver:** `resolve_user_llm_context(user, prefs)` → `{provider, user_api_key, preferred_model, ready}`. API gates call `require_user_llm_context()` and raise `no_api_key_error()` (`CFG_6001`) when `ready` is false.
-
-Legacy: if `preferred_provider` is unset but `gemini_api_key_encrypted` is present, treat as Gemini (matches migration backfill).
-
-Server `LLM_PROVIDER` / server `GEMINI_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` are **health/admin only** — not used for user-facing generate paths (except Vertex).
-
-## Admin / health provider
-
-`settings.llm_provider` (`LLM_PROVIDER` env) — allowlist: `gemini` | `openai` | `anthropic` | `ollama`. Default **`gemini`**. Used when `generate()` omits `provider=` (health checks, admin tools).
-
-## Unified LLM output token cap (16,000)
-
-`utils/llm/constants.py` (re-exported from `utils.llm_client`) defines **`DEFAULT_MAX_TOKENS = 16000`**.
-
-## BYOK in Agents (pass provider + key + model)
-
-```python
-from utils.llm_preferences import preferred_model_from_state, load_preferred_model
-
-self._current_user_api_key = state.get("user_api_key")
-self._current_llm_provider = state.get("llm_provider")
-user_model = preferred_model_from_state(state, self._current_user_api_key)
-
-response = await self.llm_client.generate(
-    prompt=prompt,
-    user_api_key=self._current_user_api_key,
-    provider=self._current_llm_provider,
-    model=user_model,
-)
-```
-
-`model=None` falls back to the active provider’s default. In Vertex AI mode `user_api_key` is always `None` and preferred model is not applied.
-
-## Company Research grounding
-
-- Gemini: Google Search grounding tool (existing)
-- OpenAI: Responses API + `tools: [{"type": "web_search"}]`
-- Anthropic: Messages + `web_search_20250305`
-- Ollama: grounding disabled; agent omits search hint
-
-Flag: `use_google_search_grounding=True` on `generate()` (name kept for compatibility).
-
-## Hiring Outreach grounding
-
-Same provider web-search tools as Company Research when `settings.hiring_outreach_grounding_enabled=True` (default). `HiringOutreachAgent` passes `use_google_search_grounding` only when the employer name is usable (`_has_usable_company_name`) and provider is not Ollama. On grounded-call failure, retries once without grounding (`_generate_with_grounding_failover`). See **`hiring-outreach-feature.mdc`**.
-
-## LLM Response Caching — User ID + provider scoping
-
-Pass `user_id` and `provider=` so cache keys do not bleed across providers.
-
-## LLM Call Timeout — Required
-
-Wrap every sync SDK call in `asyncio.wait_for()` (Gemini). OpenAI / Anthropic / Ollama use **httpx AsyncClient** with `Timeout(DEFAULT_TIMEOUT, connect=HTTP_CONNECT_TIMEOUT)`.
-
-## No API key — `CFG_6001`
-
-Never use generic `validation_error()` for missing credentials — always `no_api_key_error()`.
-
-## Model allowlists (`utils/llm/models.py`)
-
-Single source of truth for Settings dropdowns and `PATCH /preferences` validation (`is_valid_model_for_provider`).
-
-| Provider | Default env / settings | Allowlist |
-|----------|------------------------|-----------|
-| `gemini` | `GEMINI_MODEL` → `gemini-3.5-flash` | `gemini-3.5-flash`, `gemini-3.1-flash-lite`, `gemini-3.1-pro-preview`, `gemini-2.5-flash`, `gemini-2.5-pro` |
-| `openai` | `OPENAI_MODEL` → `gpt-5.6-luna` | `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol`, `gpt-5.5`, `gpt-5.4-mini` |
-| `anthropic` | `ANTHROPIC_MODEL` → `claude-sonnet-5` | `claude-sonnet-5`, `claude-opus-4-8`, `claude-haiku-4-5`, `claude-fable-5`, `claude-sonnet-4-6` |
-| `ollama` | `OLLAMA_MODEL` → `qwen3` | `qwen3`, `llama3.3`, `gemma3`, `mistral`, `deepseek-r1`, `phi4`, `gemma4`, `llama3.2` |
-
-`models_payload()` feeds `GET /api/v1/profile/api-key/status` → `models`. Resolver drops a stored `preferred_model` that is invalid for the active provider.
+## Token caps & decision model
+Per-agent caps live in agent code (disambiguation 2048, hiring outreach 16k, mock turn 4096/debrief 16k, career tools 2048/3072/8192… — read the agent, caps drift). Decision-model and location-fit logic: `agent-patterns.mdc` (canonical), including Profile Matching's location refinement use.

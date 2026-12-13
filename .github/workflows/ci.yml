@@ -16,8 +16,8 @@ permissions:
 env:
   PYTHON_VERSION: "3.13"
   NODE_VERSION: "22"
-  DATABASE_URL: postgresql+asyncpg://applypilot:applypilot@localhost:5432/applypilot
-  REDIS_URL: redis://localhost:6379/0
+  DATABASE_URL: sqlite+aiosqlite:///./data/test.db
+  ROLEMULE_DATA_DIR: ./data
   TESTING: "true"
   DEBUG: "true"
   DISABLE_EMAIL_VERIFICATION: "true"
@@ -29,107 +29,90 @@ jobs:
   changes:
     name: Detect E2E-relevant changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       e2e: ${{ steps.filter.outputs.e2e }}
+      docker: ${{ steps.filter.outputs.docker }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
         id: filter
         with:
           filters: |
+            # Browser-relevant: app code the Playwright webServer boots,
+            # frontend, and the CI definition itself.
             e2e:
-              - 'api/**'
               - 'agents/**'
-              - 'workflows/**'
-              - 'models/**'
-              - 'utils/**'
-              - 'middleware/**'
+              - 'api/**'
+              - 'config/**'
               - 'main.py'
-              - 'alembic/**'
-              - 'requirements.txt'
-              - 'scripts/ci-migrate.sh'
+              - 'models/**'
+              - 'scripts/init_db.py'
               - 'ui/**'
+              - 'utils/**'
+              - 'workflows/**'
+              - 'requirements.txt'
               - 'e2e/**'
               - 'extension/**'
+              - '.github/actions/**'
+              - '.github/workflows/ci.yml'
+            # Docker-relevant files not already covered by the e2e filter
+            # (selfhost-smoke also runs when e2e is true).
+            docker:
+              - 'Dockerfile'
+              - '.dockerignore'
+              - 'docker-entrypoint.sh'
+              - 'docker-compose.yml'
+              - 'docker-compose.build.yml'
+              - 'scripts/selfhost_smoke.sh'
+              - '.github/actions/**'
               - '.github/workflows/ci.yml'
 
   lint:
     name: Lint (ruff)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-      - run: |
-          python -m pip install --upgrade pip
-          # Pin to the same major floor as requirements-dev.txt — unpinned
-          # `pip install ruff` can pull 0.16+ which enables thousands of new
-          # findings before the codebase is ready for that upgrade.
-          pip install 'ruff>=0.15.22,<0.16'
+          cache-dependency-path: requirements-dev.txt
+      # requirements-dev.txt pins ruff (>=0.15.22,<0.16) — single source;
+      # do not re-pin ruff here (see codeql-security-scanning.mdc).
+      - run: pip install -r requirements-dev.txt
       - run: ruff check .
 
   python-tests:
     name: Python tests (coverage)
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: applypilot
-          POSTGRES_PASSWORD: applypilot
-          POSTGRES_DB: applypilot
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U applypilot -d applypilot"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      redis:
-        image: redis:7.4-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/setup-python-ci
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install -r requirements-dev.txt
-      - name: Generate CI secrets
-        run: |
-          echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
-          echo "ENCRYPTION_KEY=$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> "$GITHUB_ENV"
-      - name: Run database migrations
-        run: bash scripts/ci-migrate.sh
+      # All of tests/ except: CLI suites (own job below; cli/* is
+      # coverage-omitted) and live-server root files that need a running
+      # server on localhost:8000 (see unit-testing.mdc). New in-process
+      # test files are picked up automatically — keep release.yml in sync.
       - name: Run tests with coverage
         run: |
-          pytest tests/test_agents/ tests/test_api/ tests/test_utils/ tests/test_workflows/ \
-            tests/test_cv_html_normalize.py tests/test_cv_docx_export.py tests/test_cv_odt_export.py \
-            tests/test_gemini_api_key_format.py tests/test_security.py \
-            -v --cov=. --cov-report=term-missing --cov-report=xml:coverage.xml \
+          pytest tests/ \
+            --ignore=tests/test_cli --ignore=tests/test_cli_integration \
+            --ignore=tests/test_api_key.py --ignore=tests/test_applications.py \
+            --ignore=tests/test_auth.py --ignore=tests/test_google_oauth.py \
+            --ignore=tests/test_interview_prep.py --ignore=tests/test_profile.py \
+            --ignore=tests/test_tools.py --ignore=tests/test_websocket.py \
+            --ignore=tests/test_workflow.py --ignore=tests/test_workflow_e2e.py \
+            -q --cov=. --cov-report=term-missing --cov-report=xml:coverage.xml \
             --cov-config=.coveragerc --cov-fail-under=97 --override-ini="addopts="
 
   frontend-build:
     name: Frontend build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -137,7 +120,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
         working-directory: ui
       - run: npm run typecheck
         working-directory: ui
@@ -149,90 +132,26 @@ jobs:
   security-grep:
     name: Security conventions
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      # ripgrep is preinstalled on GitHub runners; the script exits 1 if missing.
       - run: bash scripts/ci-security-grep.sh
 
   cli-tests:
     name: CLI tests
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: applypilot
-          POSTGRES_PASSWORD: applypilot
-          POSTGRES_DB: applypilot
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U applypilot -d applypilot"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      redis:
-        image: redis:7.4-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/setup-python-ci
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            pyproject.toml
-      - name: Install CLI and test dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install -r requirements-dev.txt
-          pip install -e ".[cli]"
-      - name: Generate CI secrets
-        run: |
-          echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
-          echo "ENCRYPTION_KEY=$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> "$GITHUB_ENV"
-      - name: Run database migrations
-        run: bash scripts/ci-migrate.sh
-      - name: Run CLI tests
-        run: pytest tests/test_cli/ -v --override-ini="addopts="
-      - name: Run CLI ASGI integration tests
-        run: pytest tests/test_cli_integration/ -v --override-ini="addopts="
+      - run: pip install -e ".[cli]"
+      - name: Run CLI tests (mocked + ASGI integration)
+        run: pytest tests/test_cli/ tests/test_cli_integration/ -q --override-ini="addopts="
       - name: CLI help smoke
         run: rolemule --help && rolemule workflow --help
-
-  dependency-audit:
-    name: Dependency audit (advisory)
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Audit Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install pip-audit
-          pip-audit -r requirements.txt
-      - name: Audit UI npm dependencies
-        working-directory: ui
-        run: |
-          npm ci
-          npm audit --audit-level=high
-      - name: Audit E2E npm dependencies
-        working-directory: e2e
-        run: |
-          npm ci
-          npm audit --audit-level=high
 
   e2e-smoke:
     name: E2E smoke (@smoke gate)
@@ -240,36 +159,12 @@ jobs:
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: applypilot
-          POSTGRES_PASSWORD: applypilot
-          POSTGRES_DB: applypilot
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U applypilot -d applypilot"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      redis:
-        image: redis:7.4-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/setup-python-ci
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: requirements.txt
+          dev: "false"
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -277,31 +172,24 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             e2e/package-lock.json
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-      - name: Generate CI secrets
-        run: |
-          echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
-          echo "ENCRYPTION_KEY=$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> "$GITHUB_ENV"
-      - name: Run database migrations
-        run: bash scripts/ci-migrate.sh
       - name: Build frontend assets
         run: |
-          npm ci
+          npm ci --no-audit --no-fund
           npm run build
         working-directory: ui
       - name: Install Playwright
         working-directory: e2e
         run: |
-          npm ci
+          npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
       - name: Run Playwright smoke gate
         working-directory: e2e
         env:
           CI: "1"
           SMOKE: "1"
+          # Workflow-level DEBUG=true would switch Playwright trace
+          # recording on (playwright.config.ts) — expensive and unneeded.
+          DEBUG: ""
         run: npx playwright test tests/smoke.spec.ts --grep @smoke --project=chromium --workers=4
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -310,21 +198,46 @@ jobs:
           path: e2e/test-results/
           retention-days: 7
 
+  selfhost-smoke:
+    name: Self-host Docker smoke
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true' || needs.changes.outputs.docker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: rolemule:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # scripts/selfhost_smoke.sh is the single implementation (also runnable
+      # locally); do not re-inline a second copy here.
+      - run: bash scripts/selfhost_smoke.sh rolemule:ci
+
   ci-success:
     name: CI success
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs:
+      - changes
       - lint
       - python-tests
       - cli-tests
       - frontend-build
       - security-grep
+      - selfhost-smoke
       - e2e-smoke
     if: always()
     steps:
       - name: Verify required checks passed
         run: |
           results=(
+            "${{ needs.changes.result }}"
             "${{ needs.lint.result }}"
             "${{ needs.python-tests.result }}"
             "${{ needs.cli-tests.result }}"
@@ -337,12 +250,12 @@ jobs:
               exit 1
             fi
           done
-          e2e_result="${{ needs.e2e-smoke.result }}"
-          if [[ "$e2e_result" == "failure" || "$e2e_result" == "cancelled" ]]; then
-            echo "E2E smoke job failed."
-            exit 1
-          fi
-          if [[ "$e2e_result" == "skipped" ]]; then
-            echo "E2E smoke skipped — no UI/backend/e2e/extension changes in this push."
-          fi
+          # Path-gated jobs: skipped (no relevant changes) is a pass;
+          # failure or cancellation is not.
+          for result in "${{ needs.selfhost-smoke.result }}" "${{ needs.e2e-smoke.result }}"; do
+            if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then
+              echo "Path-gated CI job failed."
+              exit 1
+            fi
+          done
           echo "All required CI jobs passed."
