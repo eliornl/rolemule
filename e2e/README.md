@@ -2,7 +2,7 @@
 
 End-to-end browser tests using [Playwright](https://playwright.dev/).
 
-**1,380 tests · 29 spec files · TypeScript strict · zero compile errors**
+**1,461 tests (chromium project) · 29 spec files · TypeScript strict** — all projects: 7,341. Live counts: `npx playwright test --list`
 
 ---
 
@@ -13,7 +13,7 @@ cd e2e
 npm install
 npx playwright install chromium   # first time only
 
-# Run all Tier 1 (CI-safe, no server needed)
+# Run all Tier 1 (mocked; webServer auto-starts the app)
 npm run test:ci
 
 # Smoke tests only (~3 min)
@@ -30,29 +30,29 @@ npm run test:ui
 
 ## Test Tiers
 
-### Tier 1 — Mocked, CI-safe (~1,200 tests)
+### Tier 1 — Mocked, CI-safe (1,404 chromium tests)
 
-All routes intercepted via `page.route()`. No live server, no database, no LLM needed.
+All routes intercepted via `page.route()`. No manually-started server, database, or LLM needed (Playwright's `webServer` auto-starts the app unless `SKIP_SERVER=1`).
 
 | File | Tests | What it covers |
 |------|------:|----------------|
-| `dashboard-pages.spec.ts` | 208 | All dashboard tabs, settings, career tools, stat cards, mobile |
-| `landing.spec.ts` | 186 | Hero, navbar, sections, footer, a11y, cookie consent, static assets |
+| `landing.spec.ts` | 228 | Hero, navbar, sections, footer, a11y, cookie consent, static assets |
+| `dashboard-pages.spec.ts` | 193 | All dashboard tabs, settings, career tools, stat cards, mobile |
 | `auth-pages.spec.ts` | 151 | Login/register/forgot/reset/verify — structure + validation |
-| `interview-prep.spec.ts` | 85 | Generate state, 4 question tabs, content validation, mobile layout |
-| `profile-setup.spec.ts` | 72 | 5-step wizard, field validation, step navigation, skills |
-| `application-detail.spec.ts` | 68 | **10 tabs** (Optimize CV + Mock Session + Outreach), sub-tabs, cover letter, company research, mobile |
-| `onboarding.spec.ts` | 45 | Auto-show, step navigation, skip/complete, `window.Onboarding` API, a11y |
+| `interview-prep.spec.ts` | 96 | Generate state, 4 question tabs, content validation, mobile layout |
+| `profile-setup.spec.ts` | 85 | 5-step wizard, field validation, step navigation, skills |
+| `application-detail.spec.ts` | 85 | **10 tabs** (Optimize CV + Mock Session + Outreach), sub-tabs, cover letter, company research, mobile |
+| `onboarding.spec.ts` | 43 | Auto-show, step navigation, skip/complete, `window.Onboarding` API, a11y |
+| `smoke.spec.ts` | 43 | Critical path — 35 `@smoke` PR-gate tests + optional `@live` registration |
 | `complete-coverage.spec.ts` | 42 | Authenticated page coverage: dashboard, settings, career tools, history |
 | `security.spec.ts` | 40 | XSS prevention, JWT format, CSP headers, API security |
-| `extension.spec.ts` | 39 | Manifest V3, content script, service worker, popup JS |
+| `extension.spec.ts` | 40 | Manifest V3, content script, service worker, popup JS |
 | `error-handling.spec.ts` | 39 | 401/403/429/500 responses, network errors, form validation |
-| `smoke.spec.ts` | 46 | Critical path — `@smoke` PR gate + optional `@live` registration |
-| `workflow-mocked.spec.ts` | 31 | Workflow processing/complete/error/access-control (mocked) |
+| `workflow-mocked.spec.ts` | 32 | Workflow processing/complete/error/access-control (mocked) |
+| `dashboard.spec.ts` | 32 | Dashboard nav, onboarding, mocked settings, tools, history |
+| `auth-complete.spec.ts` | 30 | Google OAuth (mocked), email verification, account lockout |
 | `form-edge-cases.spec.ts` | 29 | Unicode, boundary values, special chars, XSS injection |
-| `auth-complete.spec.ts` | 29 | Google OAuth (mocked), email verification, account lockout |
-| `dashboard.spec.ts` | 28 | Dashboard nav, onboarding, mocked settings, tools, history |
-| `journey.spec.ts` | 27 | Multi-step user journeys: new app, career tools, settings, auth redirect |
+| `journey.spec.ts` | 28 | Multi-step user journeys: new app, career tools, settings, auth redirect |
 | `keyboard-nav.spec.ts` | 25 | Tab/Enter/Space/Escape/Backspace/ArrowDown across all pages |
 | `visual-regression.spec.ts` | 24 | Page structure at desktop, tablet, and mobile viewports |
 | `performance.spec.ts` | 23 | Page load timing assertions |
@@ -62,7 +62,7 @@ All routes intercepted via `page.route()`. No live server, no database, no LLM n
 | `file-upload.spec.ts` | 19 | Resume/job upload, fixture files, API mock responses |
 | `rate-limit.spec.ts` | 12 | 429 + Retry-After: login, registration, career tools, workflow, forgot-password |
 
-### Tier 2 — Live server required (~56 tests)
+### Tier 2 — Live server required (57 chromium tests)
 
 These register real users and call real endpoints.
 **Do not run in CI without a running server and database.**
@@ -72,13 +72,13 @@ These register real users and call real endpoints.
 | `auth.spec.ts` | 18 | Real register/login/logout → DB writes |
 | `tools.spec.ts` | 16 | Career tool submissions (requires authenticated session) |
 | `profile.spec.ts` | 12 | Profile CRUD, API key management, data export |
-| `workflow.spec.ts` | 10 | Full workflow: submit → poll → results (LLM optional) |
+| `workflow.spec.ts` | 11 | Full workflow: submit → poll → results (LLM optional) |
 
 ---
 
 ## Running Tests
 
-### CI Commands (Tier 1 only — no server required)
+### CI Commands (Tier 1 only — mocked; webServer auto-starts unless `SKIP_SERVER=1`)
 
 ```bash
 # Run all mocked Tier 1 tests
@@ -132,7 +132,7 @@ npx playwright test tests/auth.spec.ts tests/tools.spec.ts --project=chromium
 | `npm run test:smoke` | All smoke tests (`@smoke` + `@live`) |
 | `npm run test:smoke:ci` | Mocked PR gate only (`@smoke`, ~3 min) |
 | `npm run test:smoke:live` | Live registration smoke only (`@live`) |
-| `npm run test:ci` | Full Tier 1 suite for CI |
+| `npm run test:ci` | Full Chromium suite (`CI=1`) |
 | `npm run test:headed` | Visible browser window |
 | `npm run test:ui` | Interactive Playwright UI |
 | `npm run test:debug` | Debug mode with breakpoints |
@@ -174,7 +174,7 @@ e2e/
 │       └── sample-job.txt
 ├── utils/
 │   └── api-mocks.ts            # MOCK_JWT, setupAuth, setupAllMocks, setupProfileMocks
-└── tests/                      # 29 spec files, 1,380 tests
+└── tests/                      # 29 spec files, 1,461 chromium tests
     ├── api-validation.spec.ts  # API response shape validation
     ├── accessibility.spec.ts
     ├── application-detail.spec.ts
@@ -234,16 +234,17 @@ Cookie consent MUST include `version: '1.0'`. The banner overlays the page and b
 
 ## Writing New Tests
 
-### 1. Always use `(route: any)` on route callbacks
+### 1. Prefer `(route: any)` on route callbacks (house style)
 
 ```typescript
-// ✅ Required — TypeScript strict mode
+// ✅ House style in this suite
 await page.route('**/api/v1/profile', (route: any) => route.fulfill({
   status: 200, contentType: 'application/json',
   body: JSON.stringify({ name: 'Test' }),
 }));
 
-// ❌ Fails TypeScript compilation
+// Contextual typing also satisfies strict TS — bare handlers compile too;
+// neither form is mandated, but match the file you're editing.
 await page.route('**/api/v1/profile', route => route.fulfill({ ... }));
 ```
 
@@ -347,7 +348,7 @@ await expect(page).toHaveURL(/login/);
 | Redirects to `/dashboard` during access control test | Login bounce-back from valid token | Assert URL moved *away* from protected path |
 | `browserType.launch` executable error | Playwright browsers not installed | `npx playwright install chromium --with-deps` |
 | Wizard won't advance past step N | Required fields not filled | Fill all required fields before clicking Next |
-| TS7006 `route` implicit any | Missing type annotation | Always write `(route: any) =>` |
+| TS7006 `route` implicit any | Handler without contextual type | Add `(route: any)` (house style) |
 | `isAttached` TypeScript error | Not in Playwright 1.40 API | Replace with `count() > 0` |
 | Onboarding overlay blocks tests | `onboarding_completed` not set | Add to `addInitScript` to suppress tour |
 | `waitForURL` throws `ERR_ABORTED` | Frame abort during redirect | Wrap in `Promise.all([waitForURL(...).catch(()=>{}), ...])`  |
@@ -356,11 +357,11 @@ await expect(page).toHaveURL(/login/);
 
 ## CI/CD Integration
 
-GitHub Actions runs the **E2E smoke gate** only (`e2e-smoke` in `.github/workflows/ci.yml`): ~46 `@smoke` tests from `tests/smoke.spec.ts` on chromium. The full ~1,380 Playwright suite is **not** the default CI gate — run it locally when needed.
+GitHub Actions runs the **E2E smoke gate** only (`e2e-smoke` in `.github/workflows/ci.yml`): 35 `@smoke` tests from `tests/smoke.spec.ts` on chromium. The full 1,461-test chromium suite is **not** the default CI gate — run it locally when needed.
 
-**Runs smoke E2E when app-related files change** (paths filter): `ui/`, `e2e/`, `api/`, `agents/`, `workflows/`, `models/`, `utils/`, `middleware/`, `main.py`, `requirements.txt`, `extension/`, or the CI workflow itself.
+**Runs smoke E2E when app-related files change** (paths filter): `agents/`, `api/`, `config/`, `models/`, `scripts/init_db.py`, `ui/`, `utils/`, `workflows/`, `main.py`, `requirements.txt`, `e2e/`, `extension/`, `.github/actions/`, or `.github/workflows/ci.yml` itself.
 
-**Skips E2E** on docs-only / rules-only PRs (e.g. `docs/`, `CHANGELOG.md`, `.cursor/rules/` with no app code).
+**Skips E2E** on docs-only / rules-only PRs (e.g. `docs/`, `CHANGELOG.md`, `.claude/rules/` with no app code).
 
 ```yaml
 # ci.yml (simplified)

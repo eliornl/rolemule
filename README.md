@@ -67,7 +67,7 @@ Four more agents run **on demand** from the application detail page (after the w
 | Agent | What it produces |
 |-------|-----------------|
 | **Interview Prep** | Role-specific questions, model answers, STAR frameworks, and process tips (static guide on the Interview tab) |
-| **CV Optimizer** | Iterative evaluate→revise loop: AI hiring manager scores your CV, AI applicant rewrites it, repeats until score threshold or max iterations. Outputs an optimized CV, cover letter, and **Download CV** (`.odt` via the built-in HTML→ODT export, else `.docx`; see [USER_GUIDE.md](USER_GUIDE.md#cv-optimization)). |
+| **CV Optimizer** | Iterative evaluate→revise loop: AI hiring manager scores your CV, AI applicant rewrites it, repeats until score threshold or max iterations. Outputs an optimized CV, cover letter, and **Download CV** (`.odt` — LibreOffice when `soffice` is present, else the built-in exporter — falling back to `.docx`; see [USER_GUIDE.md](USER_GUIDE.md#cv-optimization)). |
 | **Mock Session** | Timed conversational mock session (HR / Pro / Manager; 10/15/20 min) with browser voice or typed answers and a scored debrief — see [USER_GUIDE.md](USER_GUIDE.md#mock-session) |
 | **Hiring Outreach** | Public web contact suggestions and copy-ready outreach drafts on the Outreach tab (you send them yourself — no send integration) — see [USER_GUIDE.md](USER_GUIDE.md#hiring-outreach) |
 
@@ -183,7 +183,7 @@ Each user **must** pick an AI provider in **Settings → AI Setup** (`gemini`, `
 
 **`LLM_PROVIDER` / server API keys** are for health checks and admin fallback only — they are **not** used as a substitute for user BYOK on generate paths (except Vertex).
 
-See [`.env.local.example`](.env.local.example) and `.cursor/rules/llm-integration.mdc`.
+See [`.env.local.example`](.env.local.example) and `.claude/rules/llm-integration.mdc`.
 
 ---
 
@@ -261,7 +261,7 @@ Use this if you have a Google Cloud project and want to use Vertex AI instead of
 ```bash
 USE_VERTEX_AI=true
 VERTEX_AI_PROJECT=your-gcp-project-id
-VERTEX_AI_LOCATION=global   # required for gemini-3-* models (code default is us-central1)
+VERTEX_AI_LOCATION=global   # required for gemini-3-* models (code default is global)
 ```
 
 Requires [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials) (`gcloud auth application-default login`) or a service account in the environment.
@@ -291,13 +291,13 @@ make build-frontend    # rebuilds dist/ and updates manifest.json
 |---------|-------------|
 | `make start-local` | No Docker: setup + SQLite schema + start app |
 | `make stop-local` | Reminder only — stop the app with Ctrl+C |
-| `make start` / `just start` | Docker: generate `.env` + start all services (foreground) |
-| `make start-d` / `just start-d` | Docker: generate `.env` + start all services (background) |
+| `make start` / `just start` | Docker: build this checkout + start the app (background) |
+| `make start-image` / `just start-image` | Docker: pull the published image + start the app (background) |
 | `make docker-down` / `just docker-down` | Stop Docker services, keep data |
 | `make docker-reset` / `just docker-reset` | Stop Docker services, wipe data volumes |
 | `make docker-logs` / `just docker-logs` | Tail the Docker app log |
 | `make setup` / `just setup` | Dev setup: venv + Python/Node deps + **CLI** + frontend build |
-| `make dev` / `just dev` | Start FastAPI dev server with auto-reload (services must be running) |
+| `make dev` / `just dev` | Start FastAPI dev server with auto-reload (SQLite in `./data`) |
 | `make migrate` / `just migrate` | Create/upgrade the SQLite schema (`scripts/init_db.py`) |
 | `make build-frontend` / `just build-frontend` | Compile and content-hash JS/CSS assets |
 | `make test` / `just test` | Run the test suite |
@@ -317,7 +317,7 @@ No `.env` file is required: secrets are auto-generated into `<data>/secrets.json
 | `ENCRYPTION_KEY` | Auto-generated | Encrypts stored API keys |
 | `ROLEMULE_DATA_DIR` | `./data` (`/app/data` in Docker) | Where the SQLite DB, secrets, resumes, and backups live |
 | `ROLEMULE_MODE` | `local` | `local` (loopback HTTP) or `server` (behind an HTTPS proxy) |
-| `LLM_PROVIDER` | `gemini` | Health/admin fallback provider only (`gemini` \| `openai` \| `anthropic` \| `ollama`) — users pick via **Settings → AI Setup** |
+| `LLM_PROVIDER` | `gemini` | Health/admin fallback provider only (`gemini` \| `openai` \| `anthropic` \| `ollama` \| `deepseek` \| `glm` \| `meta` \| `kimi` \| `huggingface`) — users pick via **Settings → AI Setup** |
 | `GEMINI_API_KEY` | _(empty)_ | Server Gemini key for health/admin; users add BYOK in Settings |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | Default Gemini model (overridable per user when BYOK) |
 | `OPENAI_API_KEY` | _(empty)_ | Server OpenAI key for health/admin; users add BYOK in Settings |
@@ -406,7 +406,7 @@ rolemule/                   # GitHub: eliornl/rolemule (local folder may still b
 │   ├── test_cli/           # CLI tests (CliRunner, mocked HTTP)
 │   └── test_cli_integration/  # CLI against ASGITransport
 ├── e2e/                    # Playwright end-to-end tests
-├── docs/                   # Demo GIF, logo, CLI reference, rebrand plan
+├── docs/                   # Demo GIF, logo, CLI reference, self-hosting guide
 ├── docker-compose.yml      # Single app container + ./data volume (SQLite)
 ├── Dockerfile              # Multi-stage build: Node (frontend) → Python 3.13
 ├── Makefile                # Dev workflow shortcuts (macOS / Linux)

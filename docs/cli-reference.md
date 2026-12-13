@@ -2,9 +2,7 @@
 
 Command-line client for a running RoleMule server. Full API parity for auth, profile, workflows, applications, interview prep, CV optimization, career tools, extension autofill testing, and admin monitoring.
 
-**Implementation plan:** [cli-implementation-plan.md](./cli-implementation-plan.md)
-
-**Status:** Merged / complete — 97 leaf commands, **368** mocked CLI tests + **6** ASGI integration tests.
+**Status:** Merged / complete — 87 leaf commands, **368** mocked CLI tests + **6** ASGI integration tests.
 
 ---
 
@@ -79,7 +77,7 @@ rolemule --show-completion
 
 | Command | Description |
 |---------|-------------|
-| `version` | Print package version (`0.0.0` until release tagging) |
+| `version` | Print package version |
 
 ---
 
@@ -172,7 +170,7 @@ Google OAuth users: log in via the browser, then `rolemule auth token set`. For 
 | `profile resume show` | `GET /api/v1/profile/resume` |
 | `profile resume delete --confirm` | `DELETE /api/v1/profile/resume` |
 | `profile api-key status` | `GET /api/v1/profile/api-key/status` |
-| `profile api-key set [--provider gemini\|openai\|anthropic]` | `POST /api/v1/profile/api-key` |
+| `profile api-key set [--provider gemini\|openai\|anthropic\|deepseek\|glm\|meta\|kimi\|huggingface]` | `POST /api/v1/profile/api-key` |
 | `profile api-key delete --confirm [--provider …]` | `DELETE /api/v1/profile/api-key?provider=` |
 | `profile api-key validate [--provider …]` | `POST /api/v1/profile/api-key/validate` |
 | `profile workflow-preferences show` | `GET /api/v1/profile/preferences` |
@@ -387,8 +385,8 @@ apcover SESSION_ID_FROM_OUTPUT ~/cover-letters/acme.md
 
 ```bash
 make cli-test                              # pytest tests/test_cli/ (368 tests)
-pytest tests/test_cli_integration/ -v      # ASGI integration (6 tests; needs Postgres)
+pytest tests/test_cli_integration/ -v      # ASGI integration (6 tests; needs DATABASE_URL set)
 ./scripts/cli_smoke.sh                     # optional live server smoke
 ```
 
-CI: `cli-tests` job runs mocked suite; `python-tests` job also runs `tests/test_cli_integration/`.
+CI: `cli-tests` job runs the mocked suite plus `tests/test_cli_integration/`.
