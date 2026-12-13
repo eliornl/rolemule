@@ -8,7 +8,7 @@
 - License: MIT, open source. Price of the software: free (no subscription). You pay your LLM provider directly for usage — typically less than $0.01 per job analysis on cloud providers.
 - Hosting model: self-hosted by the user (Docker image `ghcr.io/eliornl/rolemule`, PyPI package `rolemule`, or Python 3.11+). There is no hosted SaaS version; each user runs their own instance at e.g. `http://localhost:8000`.
 - Privacy: data stays on the user's instance (SQLite file). Job descriptions and profile data are sent only to the AI provider the user configured.
-- LLM providers (BYOK, chosen in Settings → AI Setup): Google Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama (no API key needed). One key per user; the operator can also set a server-default provider.
+- LLM providers (BYOK, chosen in Settings → AI Setup): Google Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama (no API key needed). One key per user.
 - Platforms: Windows, macOS, Linux. Chrome extension (Manifest V3). CLI (`rolemule`) for terminal/coding-agent automation.
 - Not an auto-apply bot: RoleMule never submits applications and does not mass-apply. It prepares analysis and drafts; the human applies. It is not a hosted subscription service.
 
