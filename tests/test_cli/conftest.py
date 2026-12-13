@@ -5,8 +5,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import os
+
 import pytest
 from typer.testing import CliRunner
+
+# Typer resolves FORCE_TERMINAL at import time (True when GITHUB_ACTIONS or
+# FORCE_COLOR is present), forcing ANSI-coloured help output that splits
+# option strings like "--data-dir". Disable before importing the app so
+# help assertions are deterministic everywhere.
+os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
 
 from cli.main import app
 
