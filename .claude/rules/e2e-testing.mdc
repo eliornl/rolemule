@@ -6,7 +6,7 @@ alwaysApply: false
 
 # E2E Testing (Playwright)
 
-Suite: `@playwright/test ^1.66.0` (`e2e/package.json`). **No frozen counts** — truth: `npx playwright test --list` (all projects: 7,341 tests / 30 files at last audit; `--project=chromium` only: 1,461 incl. setup; bare `--grep @smoke` all-projects = 171, chromium smoke tests = 34 excl. setup). Spec inventory: `ls e2e/tests/` (29 specs). Old "~46 smoke" and tier-table inventories were wrong/rotting — deleted.
+Suite: `@playwright/test ^1.66.0` (`e2e/package.json`). **No frozen counts** — truth: `npx playwright test --list` (all projects: 7,341 tests / 30 files at last audit; `--project=chromium` only: 1,461 incl. setup; bare `--grep @smoke` all-projects = 171, chromium smoke tests = 35 excl. setup). Spec inventory: `ls e2e/tests/` (29 specs). Old "~46 smoke" and tier-table inventories were wrong/rotting — deleted.
 Projects (`playwright.config.ts`): `setup` (storageState), `chromium`, `firefox`, `webkit`, `mobile-chrome/safari`, `extension` (no server/setup deps). Page objects `e2e/pages/`, fixtures `e2e/fixtures/`, mocks `e2e/utils/api-mocks.ts`.
 
 ## How to run
@@ -23,7 +23,7 @@ Projects (`playwright.config.ts`): `setup` (storageState), `chromium`, `firefox`
 - Mock payloads: array-typed fields (`what_to_bring`, `pre_interview_checklist`, `confidence_boosters`, `virtual_interview_tips`, `three_key_selling_points`, …) must be real arrays — a string/stringified object throws inside render `try/catch` → `showError()` → content permanently hidden.
 
 ## Core patterns
-- SPA waits: prefer visibility waits (`waitForMainContent` is a **file-local** helper in `interview-prep.spec.ts` only; `e2e/pages/BasePage.ts` offers different helpers). Fixed sleeps exist widely in-tree (258 `waitForTimeout` calls) — descriptive "never" is false; don't add new ones without reason. Redirect chains: assert flexibly (any of the valid landings). Async URL+content races: `Promise.all([waitForURL.catch(…), …])` pattern.
+- SPA waits: prefer visibility waits (`waitForMainContent` is a **file-local** helper in `interview-prep.spec.ts` only; `e2e/pages/BasePage.ts` offers different helpers). Fixed sleeps exist widely in-tree (257 `waitForTimeout` calls) — descriptive "never" is false; don't add new ones without reason. Redirect chains: assert flexibly (any of the valid landings). Async URL+content races: `Promise.all([waitForURL.catch(…), …])` pattern.
 - Multi-step forms (profile setup): fill **all** steps before Next (validate-all-first UX — `frontend-js-strict.mdc`); section prefixes in describe names — profile-setup specs run A–M only; the full A–P run is in `interview-prep.spec.ts`.
 - `/dashboard/history` specs assert 404/removal — keep asserting absence, never resurrect the route in tests.
 
