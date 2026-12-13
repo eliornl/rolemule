@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     # Application Configuration
     app_name: str = "RoleMule"
-    app_version: str = "1.0.0"
+    app_version: str = "2.1.0"
     app_description: str = "One mule for every role."
     rolemule_mode: Literal["local", "server"] = "local"
     debug: bool = False

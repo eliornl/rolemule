@@ -27,7 +27,7 @@ Profile setup adds **work authorization** (radio), **visa sponsorship** (checkbo
 
 ---
 
-## [Unreleased]
+## [2.1.0] - 2026-12-13
 
 ### Changed
 
@@ -71,6 +71,11 @@ Timed conversational practice on the application detail page (**9th tab**, after
 - **Docs:** [docs/cli-reference.md](docs/cli-reference.md), README CLI quick start, USER_GUIDE CLI section, [docs/cli-implementation-plan.md](docs/cli-implementation-plan.md), `.cursor/rules/cli.mdc` / `.claude/rules/cli.mdc`.
 - **Shell completion:** `rolemule --install-completion bash|zsh|fish`.
 - **Optional live smoke:** `scripts/cli_smoke.sh`.
+
+#### Self-host simplification + pip package
+
+- **Local-first stack:** one process, SQLite in `./data`, in-process cache/locks, auto-generated `secrets.json` — no PostgreSQL, Redis, Alembic, or `.env` required for self-hosting. Schema upgrades apply on startup with a pre-upgrade backup.
+- **pip package:** `pipx install rolemule` (or ephemeral `uvx rolemule serve`) installs server + CLI together — prebuilt frontend included, no Node/Docker needed. `rolemule serve [--host/--port/--data-dir]` starts the web server. Docker image remains for server/LAN deployments. Build with `make package` (wheel + sdist in `dist/`).
 
 #### Security — CodeQL, secret scanning, and contributor docs
 
