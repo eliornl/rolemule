@@ -14,6 +14,7 @@ from fastapi import status
 import jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.orm import noload
 
 from config.settings import get_security_settings
 from utils.database import get_database
@@ -284,7 +285,7 @@ async def revoke_token(token: str) -> bool:
             logger.info('JWT %s… added to blocklist (TTL %ss)', sanitize_log_value(sanitize_log_value(jti)[:8]), sanitize_log_value(ttl))
             return True
 
-        logger.warning("Cannot revoke token: Redis unavailable")
+        logger.warning("Cannot revoke token: cache unavailable")
         return False
 
     except jwt.ExpiredSignatureError:
@@ -330,7 +331,7 @@ async def invalidate_all_user_tokens(user_id: str) -> bool:
                 sanitize_log_value(sanitize_log_value(str(user_id))[:8]),
             )
             return True
-        logger.warning("Cannot invalidate user tokens: Redis unavailable")
+        logger.warning("Cannot invalidate user tokens: cache unavailable")
         return False
     except Exception as e:
         logger.warning("Failed to invalidate user tokens: %s", sanitize_log_value(str(e)))
@@ -357,10 +358,10 @@ async def _is_token_revoked(jti: str) -> bool:
         if redis_client:
             result = await redis_client.get(f"{_BLOCKLIST_PREFIX}{jti}")
             return result is not None
-        logger.warning("Blocklist check: Redis unavailable — failing closed (token treated as revoked)")
+        logger.warning("Blocklist check: cache unavailable — failing closed (token treated as revoked)")
         return True
     except Exception as e:
-        logger.warning("Blocklist check failed (Redis error): %s — failing closed (token treated as revoked)", sanitize_log_value(str(e)))
+        logger.warning("Blocklist check failed (cache error): %s — failing closed (token treated as revoked)", sanitize_log_value(str(e)))
         return True
 
 
@@ -426,7 +427,7 @@ async def _validate_jwt_token(
                         return None
             except Exception as e:
                 logger.debug(
-                    "User invalidation check skipped (Redis error): %s",
+                    "User invalidation check skipped (cache error): %s",
                     sanitize_log_value(str(e)),
                 )
 
@@ -453,8 +454,12 @@ async def _validate_jwt_token(
             )
             return None
 
-        # Fetch current user information from database using SQLAlchemy
-        result = await db.execute(select(User).where(User.id == user_id))
+        # Fetch current user information from database using SQLAlchemy.
+        # noload(User.profile): the auth dict never reads .profile, and the
+        # relationship default is selectin (an extra profile SELECT per call).
+        result = await db.execute(
+            select(User).where(User.id == user_id).options(noload(User.profile))
+        )
         user: Optional[User] = result.scalar_one_or_none()
 
         if not user:
@@ -470,7 +475,6 @@ async def _validate_jwt_token(
             "full_name": user.full_name,
             "is_admin": user.is_admin,
             "profile_completed": user.profile_completed,
-            "profile_completion_percentage": user.profile_completion_percentage,
             "has_google_linked": user.google_id is not None,
             "has_password": user.password_hash is not None,
             "created_at": user.created_at,

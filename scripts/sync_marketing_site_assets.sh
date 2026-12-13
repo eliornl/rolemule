@@ -11,13 +11,16 @@ mkdir -p \
   "$DEST/css/base" \
   "$DEST/js" \
   "$DEST/img/screenshots" \
-  "$DEST/vendor/fontawesome"
+  "$DEST/vendor/fontawesome" \
+  "$DEST/vendor/bootstrap" \
+  "$DEST/vendor/fonts"
 
 cp "$SRC/css/base/variables.css" "$DEST/css/base/variables.css"
 cp "$SRC/css/landing.css" "$DEST/css/landing.css"
 cp "$SRC/css/app.css" "$DEST/css/app.css"
 
 cp "$SRC/img/rolemule-icon.png" "$DEST/img/rolemule-icon.png"
+cp "$SRC/img/og-image.png" "$DEST/img/og-image.png"
 cp "$SRC/img/favicon.svg" "$DEST/img/favicon.svg"
 cp "$SRC/img/favicon.png" "$DEST/img/favicon.png" 2>/dev/null || cp "$SRC/favicon.png" "$DEST/img/favicon.png"
 cp "$SRC/favicon.ico" "$DEST/favicon.ico" 2>/dev/null || true
@@ -30,6 +33,13 @@ rsync -a --delete \
   "$SRC/vendor/fontawesome/css/" "$DEST/vendor/fontawesome/css/"
 rsync -a --delete \
   "$SRC/vendor/fontawesome/webfonts/" "$DEST/vendor/fontawesome/webfonts/"
+
+# Bootstrap + fonts are linked by every marketing page — without these the
+# deployed Pages site loses its grid/layout and webfonts (404 in prod).
+cp "$SRC/vendor/bootstrap/bootstrap.min.css" "$DEST/vendor/bootstrap/bootstrap.min.css"
+cp "$SRC/vendor/bootstrap/bootstrap.bundle.min.js" "$DEST/vendor/bootstrap/bootstrap.bundle.min.js"
+cp "$SRC/vendor/fonts/fonts.css" "$DEST/vendor/fonts/fonts.css"
+find "$SRC/vendor/fonts" -maxdepth 1 -type f -name '*.woff2' -exec cp {} "$DEST/vendor/fonts/" \;
 
 # Plain JS (no Vite hash) — keep in sync with ui/src/pages/landing.ts behavior
 cat > "$DEST/js/landing.js" <<'EOF'

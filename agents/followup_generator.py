@@ -3,24 +3,19 @@ Follow-up Email Generator Agent.
 Generates personalized follow-up emails for different stages of the job application process.
 """
 
-import logging
-from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 
+from agents._career_tool_base import CareerToolAgent, list_field, str_field
 from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
-from utils.llm_parsing import parse_json_from_llm_response
-from utils.logging_config import get_structured_logger, sanitize_log_value
+from utils.text_processing import join_strs
 
 # =============================================================================
 # CONSTANTS AND CONFIGURATION
 # =============================================================================
 
-logger = logging.getLogger(__name__)
-structured_logger = get_structured_logger(__name__)
-
 # LLM Configuration
 LLM_TEMPERATURE = 0.7
-LLM_MAX_TOKENS = 16000  # Unified agent output cap
+LLM_MAX_TOKENS = 2048  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 
 # Follow-up stages
 FOLLOWUP_STAGES = [
@@ -133,24 +128,36 @@ STAGE_GUIDELINES = {
 """,
 }
 
+# User-facing stage labels for the stage picker (single source; order and
+# membership come from FOLLOWUP_STAGES, names derive from the stage id).
+_STAGE_DESCRIPTIONS: Dict[str, str] = {
+    "after_application": "Follow up after submitting your application",
+    "after_phone_screen": "Thank you and follow up after initial phone call",
+    "after_interview": "Post-interview thank you and reinforcement",
+    "after_final_round": "Strong close after final interview",
+    "no_response": "Gentle check-in when you haven't heard back",
+    "after_rejection": "Gracious response to maintain relationship",
+    "after_offer": "Acknowledge offer and clarify next steps",
+}
+_STAGE_NAME_OVERRIDES: Dict[str, str] = {"no_response": "No Response Check-in"}
+
 
 # =============================================================================
 # AGENT CLASS
 # =============================================================================
 
 
-class FollowUpGeneratorAgent:
+class FollowUpGeneratorAgent(CareerToolAgent):
     """
     Agent for generating follow-up emails at various stages of job applications.
-    
+
     Supports multiple stages from initial application through offer,
     with stage-appropriate tone and content.
     """
 
-    def __init__(self):
-        """Initialize the FollowUpGeneratorAgent."""
-        self.gemini_client = None
-        self._current_user_api_key: Optional[str] = None
+    agent_name = "followup_generator"
+    system = SYSTEM_CONTEXT
+    temperature = LLM_TEMPERATURE
 
     async def generate(
         self,
@@ -186,100 +193,72 @@ class FollowUpGeneratorAgent:
         Returns:
             Dict containing email content and guidance
         """
-        self._current_user_api_key = user_api_key
-        self._current_llm_provider = llm_provider
-        self._current_user_model = model
-        
         # Validate stage
         if stage not in FOLLOWUP_STAGES:
             raise ValueError(f"Invalid stage. Must be one of: {FOLLOWUP_STAGES}")
-        
-        try:
-            # Initialize Gemini client
-            self.gemini_client = await get_gemini_client()
-            
-            # Format inputs
-            contact_role_str = f"({contact_role})" if contact_role else ""
-            days_str = f"{days_since_contact} days" if days_since_contact else "Not specified"
-            interactions_str = previous_interactions if previous_interactions else "Initial contact"
-            key_points_str = ", ".join(key_points) if key_points else "None specified"
-            user_name_str = user_name if user_name else "[Your Name]"
-            
-            # Get stage guidelines
-            stage_guidelines = STAGE_GUIDELINES.get(stage, "General follow-up")
-            
-            # Format stage for display
-            stage_display = stage.replace("_", " ").title()
-            
-            # Build prompt
-            prompt = FOLLOWUP_PROMPT.format(
-                stage=stage_display,
-                company_name=company_name,
-                job_title=job_title,
-                contact_name=contact_name or "Hiring Manager",
-                contact_role=contact_role_str,
-                days_since_contact=days_str,
-                previous_interactions=interactions_str,
-                key_points=key_points_str,
-                user_name=user_name_str,
-                stage_guidelines=stage_guidelines,
+
+        # Format inputs
+        contact_role_str = f"({contact_role})" if contact_role else ""
+        days_str = (
+            f"{days_since_contact} days" if days_since_contact is not None else "Not specified"
+        )
+        interactions_str = previous_interactions if previous_interactions else "Initial contact"
+        key_points_str = join_strs(key_points) or "None specified"
+        user_name_str = user_name if user_name else ""
+
+        # Get stage guidelines
+        stage_guidelines = STAGE_GUIDELINES.get(stage, "General follow-up")
+
+        # Format stage for display
+        stage_display = stage.replace("_", " ").title()
+
+        # Build prompt
+        prompt = FOLLOWUP_PROMPT.format(
+            stage=stage_display,
+            company_name=company_name,
+            job_title=job_title,
+            contact_name=contact_name or "Hiring Manager",
+            contact_role=contact_role_str,
+            days_since_contact=days_str,
+            previous_interactions=interactions_str,
+            key_points=key_points_str,
+            user_name=user_name_str,
+            stage_guidelines=stage_guidelines,
+        )
+        if not user_name_str:
+            prompt += (
+                "\nNo sender name was provided: sign off with \"Best regards,\" "
+                "and no name after it. Never invent a name or use brackets."
             )
-            
-            structured_logger.log_agent_start("followup_generator", None)
-            start_time = datetime.now(timezone.utc)
-            
-            # Generate response
-            response = await self.gemini_client.generate(
-                prompt=prompt,
-                system=SYSTEM_CONTEXT,
-                temperature=LLM_TEMPERATURE,
-                max_tokens=LLM_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
-                provider=getattr(self, "_current_llm_provider", None),
-            )
-            
-            duration_ms = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
-            
-            # Check for filtered content
-            if response.get("filtered"):
-                structured_logger.log_agent_complete("followup_generator", None, duration_ms)
-                return self._create_filtered_result(response.get("response", ""), stage)
-            
-            response_text = response.get("response", "")
-            
-            # Parse JSON response
-            parsed = parse_json_from_llm_response(response_text)
-            
-            if not parsed:
-                logger.error("Failed to parse follow-up response: %s", sanitize_log_value(response_text[:200]))
-                structured_logger.log_agent_error(
-                    "followup_generator", None, 
-                    Exception("JSON parse failed"), duration_ms
-                )
-                return self._create_parse_error_result(response_text, stage, job_title)
-            
-            structured_logger.log_agent_complete("followup_generator", None, duration_ms)
-            
-            return {
-                "subject_line": parsed.get(
-                    "subject_line", 
-                    f"Following up - {job_title} application"
+
+        return await self._run(
+            prompt,
+            client_getter=get_gemini_client,
+            user_api_key=user_api_key,
+            model=model,
+            llm_provider=llm_provider,
+            max_tokens=LLM_MAX_TOKENS,
+            normalize=lambda parsed: {
+                "subject_line": str_field(
+                    parsed, "subject_line", f"Following up - {job_title} application"
                 ),
-                "email_body": parsed.get("email_body", ""),
-                "key_elements": parsed.get("key_elements", []),
-                "tone": parsed.get("tone", "professional"),
-                "timing_advice": parsed.get("timing_advice", "Send during business hours"),
-                "next_steps": parsed.get("next_steps", "Wait 5-7 days before following up again"),
-                "alternative_subject": parsed.get("alternative_subject", ""),
+                "email_body": str_field(parsed, "email_body"),
+                "key_elements": list_field(parsed, "key_elements"),
+                "tone": str_field(parsed, "tone", "professional"),
+                "timing_advice": str_field(
+                    parsed, "timing_advice", "Send during business hours"
+                ),
+                "next_steps": str_field(
+                    parsed, "next_steps", "Wait 5-7 days before following up again"
+                ),
+                "alternative_subject": str_field(parsed, "alternative_subject"),
                 "stage": stage,
-                "generated_at": datetime.now(timezone.utc).isoformat(),
-                "version": "1.0",
-            }
-            
-        except Exception as e:
-            logger.error("Follow-up generation failed: %s", sanitize_log_value(str(e)), exc_info=True)
-            raise
+            },
+            filtered_result=lambda text: self._create_filtered_result(text, stage),
+            parse_error_result=lambda text: self._create_parse_error_result(
+                text, stage, job_title
+            ),
+        )
 
     def _create_filtered_result(self, filter_message: str, stage: str) -> Dict[str, Any]:
         """Create a result when content was filtered."""
@@ -294,8 +273,6 @@ class FollowUpGeneratorAgent:
             "stage": stage,
             "filtered": True,
             "filter_message": filter_message,
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "version": "1.0",
         }
 
     def _create_parse_error_result(
@@ -312,26 +289,16 @@ class FollowUpGeneratorAgent:
             "alternative_subject": "",
             "stage": stage,
             "parse_error": True,
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "version": "1.0",
         }
 
     @staticmethod
     def get_available_stages() -> List[Dict[str, str]]:
         """Get list of available follow-up stages with descriptions."""
         return [
-            {"id": "after_application", "name": "After Application", 
-             "description": "Follow up after submitting your application"},
-            {"id": "after_phone_screen", "name": "After Phone Screen",
-             "description": "Thank you and follow up after initial phone call"},
-            {"id": "after_interview", "name": "After Interview",
-             "description": "Post-interview thank you and reinforcement"},
-            {"id": "after_final_round", "name": "After Final Round",
-             "description": "Strong close after final interview"},
-            {"id": "no_response", "name": "No Response Check-in",
-             "description": "Gentle check-in when you haven't heard back"},
-            {"id": "after_rejection", "name": "After Rejection",
-             "description": "Gracious response to maintain relationship"},
-            {"id": "after_offer", "name": "After Offer",
-             "description": "Acknowledge offer and clarify next steps"},
+            {
+                "id": stage,
+                "name": _STAGE_NAME_OVERRIDES.get(stage, stage.replace("_", " ").title()),
+                "description": _STAGE_DESCRIPTIONS.get(stage, ""),
+            }
+            for stage in FOLLOWUP_STAGES
         ]

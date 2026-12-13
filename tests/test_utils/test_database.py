@@ -100,6 +100,25 @@ async def test_get_session_rolls_back_on_error() -> None:
 
 
 @pytest.mark.asyncio
+async def test_get_session_triggers_connect_when_missing() -> None:
+    session = AsyncMock()
+    factory_cm = AsyncMock()
+    factory_cm.__aenter__ = AsyncMock(return_value=session)
+    factory_cm.__aexit__ = AsyncMock(return_value=False)
+
+    async def _fake_connect() -> None:
+        db_mod._async_session_factory = MagicMock(return_value=factory_cm)
+
+    with patch.object(db_mod, "connect_to_database", AsyncMock(side_effect=_fake_connect)):
+        async with db_mod.get_session() as s:
+            assert s is session
+
+
+def test_ensure_sqlite_dir_ignores_non_sqlite_url() -> None:
+    assert db_mod._ensure_sqlite_dir("postgresql://user:pass@host/db") is None
+
+
+@pytest.mark.asyncio
 async def test_execute_in_transaction() -> None:
     async def fn(session, x):
         return x * 2
@@ -134,10 +153,12 @@ async def test_connect_to_database_success() -> None:
 
     with patch.object(db_mod, "create_async_engine", return_value=mock_engine), \
          patch.object(db_mod, "async_sessionmaker", return_value=MagicMock()), \
-         patch("models.database.Base.metadata.create_all", MagicMock()):
+         patch.object(db_mod.event, "listen"), \
+         patch("models.schema_version.ensure_schema", AsyncMock()) as ensure_schema:
         await db_mod.connect_to_database()
         assert db_mod._engine is mock_engine
         assert db_mod._async_session_factory is not None
+        ensure_schema.assert_awaited_once_with(mock_engine)
 
 
 @pytest.mark.asyncio
@@ -244,3 +265,8 @@ async def test_get_database_rolls_back_on_error() -> None:
         await gen.__anext__()
         await gen.athrow(ValueError("boom"))
     session.rollback.assert_awaited()
+
+
+def test_ensure_sqlite_dir_memory_and_file_urls_are_noops() -> None:
+    assert db_mod._ensure_sqlite_dir("sqlite+aiosqlite:///:memory:") is None
+    assert db_mod._ensure_sqlite_dir("sqlite+aiosqlite:///file:memdb1?mode=memory") is None

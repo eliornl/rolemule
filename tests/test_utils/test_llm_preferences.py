@@ -26,8 +26,8 @@ def test_preferred_model_for_byok_requires_user_key() -> None:
 
 
 def test_preferred_model_from_state() -> None:
-    state = {"workflow_preferences": {"preferred_model": "gemini-3.5-flash"}}
-    assert preferred_model_from_state(state, "user-key") == "gemini-3.5-flash"
+    state = {"workflow_preferences": {"preferred_model": "gemini-3.8-flash"}}
+    assert preferred_model_from_state(state, "user-key") == "gemini-3.8-flash"
     assert preferred_model_from_state(state, None) is None
     assert preferred_model_from_state({}, "user-key") is None
     assert preferred_model_from_state(None, "user-key") is None
@@ -55,12 +55,12 @@ async def test_load_preferred_model_row_paths() -> None:
     assert await load_preferred_model(mock_db, uid, "key", has_credentials=True) is None
 
     # valid ollama model
-    row = SimpleNamespace(preferred_model="qwen3.6", preferred_provider="ollama")
+    row = SimpleNamespace(preferred_model="gemma4", preferred_provider="ollama")
     result.scalar_one_or_none.return_value = row
-    assert await load_preferred_model(mock_db, uid, None, has_credentials=True) == "qwen3.6"
+    assert await load_preferred_model(mock_db, uid, None, has_credentials=True) == "gemma4"
 
     # stale model for provider
-    row.preferred_model = "gemini-3.5-flash"
+    row.preferred_model = "gemini-3.8-flash"
     row.preferred_provider = "ollama"
     assert await load_preferred_model(mock_db, uid, None, has_credentials=True) is None
 

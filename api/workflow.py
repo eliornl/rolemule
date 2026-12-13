@@ -18,7 +18,6 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
-    Request,
     status,
     BackgroundTasks,
     UploadFile,
@@ -34,11 +33,7 @@ from sqlalchemy.exc import IntegrityError
 from utils.auth import get_current_user, get_current_user_with_complete_profile
 from utils.database import get_database, get_session
 from utils.error_reporting import report_exception
-from utils.cloud_tasks import (
-    enqueue_workflow_task,
-    enqueue_continue_workflow_task,
-    verify_cloud_tasks_secret,
-)
+from utils.json_utils import isoformat_utc
 from utils.llm_client import (
     is_llm_quota_or_rate_limit_exception,
     user_facing_message_from_llm_exception,
@@ -76,7 +71,6 @@ from utils.error_responses import (
     internal_error,
     not_found_error,
     rate_limit_error,
-    unauthorized_error,
     validation_error,
 )
 from utils.security import sanitize_llm_output
@@ -126,9 +120,6 @@ _JOB_FILE_MAGIC: Dict[str, Optional[bytes]] = {
     ".docx": b"PK\x03\x04",  # Office Open XML (ZIP) — same signature as resume DOCX
 }
 
-# Processing timeouts
-WORKFLOW_TIMEOUT_SECONDS: int = 300  # 5 minutes
-
 # Status mapping
 STATUS_DISPLAY_MAP: Dict[str, str] = {
     "initialized": "Starting",
@@ -157,8 +148,8 @@ def _job_text_from_uploaded_file(file_content: bytes, matched_ext: str) -> str:
     """
     Turn uploaded job file bytes into plain text for the workflow.
 
-    PDFs must be parsed with PyMuPDF — raw UTF-8 decoding of PDF bytes does not
-    expose the visible job text to the LLM.
+    PDFs must be parsed with a PDF text extractor (pypdf) — raw UTF-8 decoding
+    of PDF bytes does not expose the visible job text to the LLM.
     """
     if matched_ext == ".pdf":
         try:
@@ -338,7 +329,6 @@ async def _revert_workflow_session_after_duplicate_job_constraint(
         msgs.append(_DUPLICATE_JOB_CONSTRAINT_MESSAGE)
     ws.error_messages = msgs
     flag_modified(ws, "error_messages")
-    ws.processing_end_time = datetime.now(timezone.utc)
     _strip_agent_outputs_on_session_model(ws)
     return str(ws.user_id)
 
@@ -494,22 +484,21 @@ async def _find_duplicate_active_application(
 
     key = _normalize_title_company_key(detected_title, detected_company)
     if key is not None:
-        nt, nc = key
+        # Compare in Python (like the URL path above): SQLite's lower() is
+        # ASCII-only and trim() does not collapse internal whitespace, while
+        # _normalize_title_company_key does both (casefold + split/join).
+        # The candidate set is one user's applications, so this stays cheap.
         res2 = await db.execute(
-            select(JobApplication)
-            .where(
+            select(JobApplication).where(
                 JobApplication.user_id == user_id,
                 JobApplication.deleted_at.is_(None),
                 JobApplication.job_title.isnot(None),
                 JobApplication.company_name.isnot(None),
-                func.lower(func.btrim(JobApplication.job_title)) == nt,
-                func.lower(func.btrim(JobApplication.company_name)) == nc,
             )
-            .limit(1)
         )
-        dup = res2.scalar_one_or_none()
-        if dup:
-            return dup
+        for row in res2.scalars().all():
+            if _normalize_title_company_key(row.job_title, row.company_name) == key:
+                return row
 
     if content_fingerprint:
         res3 = await db.execute(
@@ -521,9 +510,10 @@ async def _find_duplicate_active_application(
             .where(
                 JobApplication.user_id == user_id,
                 JobApplication.deleted_at.is_(None),
-                WorkflowSession.job_input_data.contains(
-                    {"content_fingerprint": content_fingerprint}
-                ),
+                # JSON subscript compiles to json_extract() on SQLite
+                # (contains() would degrade to a fragile LIKE on JSON text).
+                WorkflowSession.job_input_data["content_fingerprint"].as_string()
+                == content_fingerprint,
             )
             .limit(1)
         )
@@ -697,6 +687,7 @@ async def start_workflow(
     db: AsyncSession = Depends(get_database),
 ) -> WorkflowStartResponse:
     """Start a new job application workflow with rate limiting."""
+    user_id = None
     try:
         user_id = get_user_uuid(current_user)
         
@@ -895,16 +886,12 @@ async def start_workflow(
 
         # Create workflow session
         workflow_session = WorkflowSession(
-            id=uuid.uuid4(),
             session_id=session_id,
             user_id=user_id,
             workflow_status=WorkflowStatus.INITIALIZED.value,
             current_phase=WorkflowPhase.INITIALIZATION.value,
             agent_status={},
-            completed_agents=[],
-            failed_agents=[],
             error_messages=[],
-            warning_messages=[],
             job_input_data={
                 "input_method": input_method,
                 "job_input": job_input if not file_content else "[file content]",
@@ -914,7 +901,6 @@ async def start_workflow(
                 "content_fingerprint": content_fingerprint,
             },
             user_data=user_data,
-            processing_start_time=datetime.now(timezone.utc),
         )
 
         # Create job application entry with job_url if available
@@ -940,42 +926,17 @@ async def start_workflow(
 
         effective_job_input = job_input
 
-        # Dispatch workflow — prefer Cloud Tasks for automatic retry & separate timeout.
-        # Falls back to FastAPI BackgroundTasks when Cloud Tasks is not configured.
-        # Late import so tests that patch config.settings.get_settings are honored.
-        from config.settings import get_settings as _get_settings_for_dispatch
-
-        dispatch_settings = _get_settings_for_dispatch()
-        if dispatch_settings.use_cloud_tasks:
-            try:
-                await enqueue_workflow_task(
-                    session_id=session_id,
-                    user_id=str(user_id),
-                    input_method=input_method,
-                    job_input=effective_job_input,
-                    user_data=user_data,
-                )
-            except Exception as ct_err:
-                logger.warning('Cloud Tasks enqueue failed, falling back to BackgroundTasks: %s', sanitize_log_value(ct_err))
-                background_tasks.add_task(
-                    _execute_workflow_background,
-                    session_id=session_id,
-                    user_id=str(user_id),
-                    input_method=input_method,
-                    job_input=effective_job_input,
-                    user_data=user_data,
-                    user_api_key=user_api_key,
-                )
-        else:
-            background_tasks.add_task(
-                _execute_workflow_background,
-                session_id=session_id,
-                user_id=str(user_id),
-                input_method=input_method,
-                job_input=effective_job_input,
-                user_data=user_data,
-                user_api_key=user_api_key,
-            )
+        # Workflows run as in-process FastAPI background tasks. This is a
+        # single-container, single-worker deployment; there is no external queue.
+        background_tasks.add_task(
+            _execute_workflow_background,
+            session_id=session_id,
+            user_id=str(user_id),
+            input_method=input_method,
+            job_input=effective_job_input,
+            user_data=user_data,
+            user_api_key=user_api_key,
+        )
 
         masked_email = _mask_email(str(current_user.get("email", "")))
         logger.info('Started workflow %s for user %s', sanitize_log_value(session_id), sanitize_log_value(masked_email))
@@ -997,13 +958,23 @@ async def start_workflow(
         )
 
     except HTTPException:
+        # Validation/rate-limit/duplicate raises happen after the creation
+        # lock is taken — release it here too (duplicate path already
+        # released it; deleting again is a no-op) so retries aren't blocked.
+        try:
+            from utils.redis_client import get_redis_client as _get_wf_rc4
+            _wf_rc4 = await _get_wf_rc4()
+            if _wf_rc4 and user_id:
+                await _wf_rc4.delete(f"workflow_creating:{user_id}")
+        except Exception:
+            logger.debug("Failed to release workflow creation lock on validation error (will auto-expire in 10s)", exc_info=True)
         raise
     except Exception as e:
         # Ensure lock is released on any failure path
         try:
             from utils.redis_client import get_redis_client as _get_wf_rc3
             _wf_rc3 = await _get_wf_rc3()
-            if _wf_rc3:
+            if _wf_rc3 and user_id:
                 await _wf_rc3.delete(f"workflow_creating:{user_id}")
         except Exception:
             logger.debug("Failed to release workflow creation lock during error cleanup", exc_info=True)
@@ -1049,7 +1020,7 @@ async def get_workflow_status(
             progress = 100
         else:
             total_agents = 5
-            completed_count = len(workflow_session.completed_agents or [])
+            completed_count = len(workflow_session.agents_with_status("completed"))
             progress = int((completed_count / total_agents) * 100)
 
         workflow_status = workflow_session.workflow_status
@@ -1063,17 +1034,13 @@ async def get_workflow_status(
             "current_phase": workflow_session.current_phase,
             "current_agent": workflow_session.current_agent,
             "agent_status": workflow_session.agent_status or {},
-            "completed_agents": workflow_session.completed_agents or [],
+            "completed_agents": workflow_session.agents_with_status("completed"),
             "error_messages": workflow_session.error_messages or [],
             "progress_percentage": progress,
-            "started_at": (
-                workflow_session.processing_start_time.isoformat()
-                if workflow_session.processing_start_time
-                else None
-            ),
+            "started_at": isoformat_utc(workflow_session.created_at),
             "completed_at": (
-                workflow_session.processing_end_time.isoformat()
-                if workflow_session.processing_end_time
+                isoformat_utc(workflow_session.updated_at)
+                if workflow_status in ("completed", "failed")
                 else None
             ),
             "agent_durations": workflow_session.agent_durations or {},
@@ -1263,6 +1230,10 @@ async def regenerate_cover_letter(
 
         # Sanitize before persisting and returning to prevent XSS from LLM output
         new_cover_letter = sanitize_llm_output(new_cover_letter)
+
+        # Agent soft-failures (quota/timeout blobs) must not persist as a
+        # successful regeneration — same guard as regenerate-resume.
+        _raise_if_agent_soft_failure(new_cover_letter)
 
         from sqlalchemy.orm.attributes import flag_modified
         workflow_session.cover_letter = new_cover_letter
@@ -1635,27 +1606,12 @@ async def continue_workflow_after_gate(
         )
         await db.commit()
 
-        # Dispatch continuation — prefer Cloud Tasks when configured.
-        settings = get_settings()
-        if settings.use_cloud_tasks:
-            try:
-                await enqueue_continue_workflow_task(
-                    session_id=session_id,
-                    user_id=str(user_id),
-                )
-            except Exception as ct_err:
-                logger.warning('Cloud Tasks enqueue failed for continuation, falling back: %s', sanitize_log_value(ct_err))
-                background_tasks.add_task(
-                    _continue_workflow_background,
-                    session_id=session_id,
-                    user_id=str(user_id),
-                )
-        else:
-            background_tasks.add_task(
-                _continue_workflow_background,
-                session_id=session_id,
-                user_id=str(user_id),
-            )
+        # Dispatch continuation as an in-process background task.
+        background_tasks.add_task(
+            _continue_workflow_background,
+            session_id=session_id,
+            user_id=str(user_id),
+        )
 
         logger.info('Continuing workflow %s after user confirmation', sanitize_log_value(session_id))
 
@@ -1810,7 +1766,7 @@ async def _execute_workflow_background(
                 try:
                     await _update_workflow_session_with_state(db, session_id, final_state)
                 except Exception as session_err:
-                    logger.error('Workflow %s: Failed to update workflow session: %s', sanitize_log_value(session_id), sanitize_log_value(session_err))
+                    logger.error('Workflow %s: Failed to update workflow session: %s', sanitize_log_value(session_id), sanitize_log_value(session_err), exc_info=True)
                     # Continue to update job application even if session update fails
                     # (workflow's _save_workflow_state already saved the data)
                     try:
@@ -1832,7 +1788,7 @@ async def _execute_workflow_background(
                         logger.debug('Rollback failed (connection already closed or rolled back): %s', sanitize_log_value(rb_err))
 
                 if duplicate_constraint_reverted:
-                    logger.warning('Workflow %s: duplicate job (uq_user_job_company) — session reverted and application hidden', sanitize_log_value(session_id))
+                    logger.warning('Workflow %s: duplicate job (uq_user_job_company_active) — session reverted and application hidden', sanitize_log_value(session_id))
                 else:
                     logger.info('Workflow %s completed successfully', sanitize_log_value(session_id))
                 # Clear stale in-progress cache so the next poll sees the terminal state immediately
@@ -1849,12 +1805,11 @@ async def _execute_workflow_background(
                     from sqlalchemy.orm.attributes import flag_modified
                     workflow_session.workflow_status = WorkflowStatus.FAILED.value
                     workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
-                    workflow_session.processing_end_time = datetime.now(timezone.utc)
                     flag_modified(workflow_session, "error_messages")
                     _strip_agent_outputs_on_session_model(workflow_session)
                     await db.commit()
                 except Exception as rollback_err:
-                    logger.error('Workflow %s: Failed to save error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err))
+                    logger.error('Workflow %s: Failed to save error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err), exc_info=True)
                 # Clear stale cache on failure too
                 await invalidate_workflow_state(session_id)
 
@@ -1879,7 +1834,6 @@ async def _execute_workflow_background(
                     )
                     .values(
                         workflow_status=WorkflowStatus.FAILED.value,
-                        processing_end_time=datetime.now(timezone.utc),
                         job_analysis=None,
                         company_research=None,
                         profile_matching=None,
@@ -1936,13 +1890,20 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
                         db, uuid.UUID(user_id), user=user
                     )
                     user_api_key = llm_ctx.user_api_key
-                    if workflow_session.user_data is None:
-                        workflow_session.user_data = {}
-                    workflow_session.user_data["llm_provider"] = llm_ctx.provider
+                    workflow_session.user_data = {
+                        **(workflow_session.user_data or {}),
+                        "llm_provider": llm_ctx.provider,
+                    }
+                except APIError:
+                    # CFG_6001 etc. must fail the task loudly (outer handler
+                    # marks FAILED + reports), not continue keyless into the
+                    # agents and fail later with a confusing error.
+                    raise
                 except Exception as e:
                     logger.warning(
                         "Failed to resolve LLM context for continuation: %s",
                         sanitize_log_value(e),
+                        exc_info=True,
                     )
 
             # Initialize workflow
@@ -1959,7 +1920,7 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
                 try:
                     await _update_workflow_session_with_state(db, session_id, final_state)
                 except Exception as session_err:
-                    logger.error('Workflow %s continuation: Failed to update session: %s', sanitize_log_value(session_id), sanitize_log_value(session_err))
+                    logger.error('Workflow %s continuation: Failed to update session: %s', sanitize_log_value(session_id), sanitize_log_value(session_err), exc_info=True)
                     try:
                         await db.rollback()
                     except Exception as rb_err:
@@ -1972,14 +1933,14 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
                         db, session_id, final_state
                     )
                 except Exception as app_err:
-                    logger.error('Workflow %s continuation: Failed to update application: %s', sanitize_log_value(session_id), sanitize_log_value(app_err))
+                    logger.error('Workflow %s continuation: Failed to update application: %s', sanitize_log_value(session_id), sanitize_log_value(app_err), exc_info=True)
                     try:
                         await db.rollback()
                     except Exception as rb_err:
                         logger.debug('Rollback failed (connection already closed or rolled back): %s', sanitize_log_value(rb_err))
 
                 if duplicate_constraint_reverted:
-                    logger.warning('Workflow %s continuation: duplicate job (uq_user_job_company) — session reverted and application hidden', sanitize_log_value(session_id))
+                    logger.warning('Workflow %s continuation: duplicate job (uq_user_job_company_active) — session reverted and application hidden', sanitize_log_value(session_id))
                 else:
                     logger.info('Workflow %s continuation completed successfully', sanitize_log_value(session_id))
                 await invalidate_workflow_state(session_id)
@@ -1994,13 +1955,12 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
                     from sqlalchemy.orm.attributes import flag_modified
                     workflow_session.workflow_status = WorkflowStatus.FAILED.value
                     workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
-                    workflow_session.processing_end_time = datetime.now(timezone.utc)
                     flag_modified(workflow_session, "error_messages")
                     _strip_agent_outputs_on_session_model(workflow_session)
                     await _soft_delete_job_application_for_failed_workflow(db, session_id)
                     await db.commit()
                 except Exception as rollback_err:
-                    logger.error('Workflow %s: Failed to save continuation error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err))
+                    logger.error('Workflow %s: Failed to save continuation error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err), exc_info=True)
                 await invalidate_workflow_state(session_id)
 
     except Exception as e:
@@ -2016,7 +1976,6 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
                     )
                     .values(
                         workflow_status=WorkflowStatus.FAILED.value,
-                        processing_end_time=datetime.now(timezone.utc),
                         job_analysis=None,
                         company_research=None,
                         profile_matching=None,
@@ -2073,13 +2032,17 @@ async def _generate_documents_background(
                             db, user.id, user=user
                         )
                         user_api_key = llm_ctx.user_api_key
-                        if workflow_session.user_data is None:
-                            workflow_session.user_data = {}
-                        workflow_session.user_data["llm_provider"] = llm_ctx.provider
+                        workflow_session.user_data = {
+                            **(workflow_session.user_data or {}),
+                            "llm_provider": llm_ctx.provider,
+                        }
+                    except APIError:
+                        raise
                     except Exception as e:
                         logger.warning(
                             "Failed to resolve LLM context for document generation: %s",
                             sanitize_log_value(e),
+                            exc_info=True,
                         )
 
             workflow = JobApplicationWorkflow(db)
@@ -2093,7 +2056,7 @@ async def _generate_documents_background(
                 try:
                     await _update_workflow_session_with_state(db, session_id, final_state)
                 except Exception as session_err:
-                    logger.error('Session %s: failed to persist document results: %s', sanitize_log_value(session_id), sanitize_log_value(session_err))
+                    logger.error('Session %s: failed to persist document results: %s', sanitize_log_value(session_id), sanitize_log_value(session_err), exc_info=True)
                     try:
                         await db.rollback()
                     except Exception as rb_err:
@@ -2105,14 +2068,14 @@ async def _generate_documents_background(
                         db, session_id, final_state
                     )
                 except Exception as app_err:
-                    logger.error('Session %s: failed to update application after documents: %s', sanitize_log_value(session_id), sanitize_log_value(app_err))
+                    logger.error('Session %s: failed to update application after documents: %s', sanitize_log_value(session_id), sanitize_log_value(app_err), exc_info=True)
                     try:
                         await db.rollback()
                     except Exception as rb_err:
                         logger.debug('Rollback failed (connection already closed or rolled back): %s', sanitize_log_value(rb_err))
 
                 if duplicate_constraint_reverted:
-                    logger.warning('Session %s: duplicate job after documents (uq_user_job_company) — session reverted and application hidden', sanitize_log_value(session_id))
+                    logger.warning('Session %s: duplicate job after documents (uq_user_job_company_active) — session reverted and application hidden', sanitize_log_value(session_id))
                 else:
                     logger.info('Document generation completed for session %s', sanitize_log_value(session_id))
 
@@ -2126,13 +2089,12 @@ async def _generate_documents_background(
                     from sqlalchemy.orm.attributes import flag_modified
                     workflow_session.workflow_status = WorkflowStatus.FAILED.value
                     workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
-                    workflow_session.processing_end_time = datetime.now(timezone.utc)
                     flag_modified(workflow_session, "error_messages")
                     _strip_agent_outputs_on_session_model(workflow_session)
                     await _soft_delete_job_application_for_failed_workflow(db, session_id)
                     await db.commit()
                 except Exception as rollback_err:
-                    logger.error('Session %s: failed to persist error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err))
+                    logger.error('Session %s: failed to persist error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err), exc_info=True)
 
     except Exception as e:
         logger.error('Background document generation task failed: %s', sanitize_log_value(e), exc_info=True)
@@ -2144,7 +2106,6 @@ async def _generate_documents_background(
                     .where(WorkflowSession.session_id == session_id)
                     .values(
                         workflow_status=WorkflowStatus.FAILED.value,
-                        processing_end_time=datetime.now(timezone.utc),
                         job_analysis=None,
                         company_research=None,
                         profile_matching=None,
@@ -2179,17 +2140,10 @@ async def _update_workflow_session_with_state(
     workflow_session.current_phase = final_state.get("current_phase", WorkflowPhase.COMPLETED.value)
     workflow_session.current_agent = final_state.get("current_agent")
     workflow_session.agent_status = final_state.get("agent_status", {})
-    workflow_session.completed_agents = final_state.get("completed_agents", [])
-    workflow_session.failed_agents = final_state.get("failed_agents", [])
     workflow_session.error_messages = final_state.get("error_messages", [])
-    workflow_session.warning_messages = final_state.get("warning_messages", [])
-    workflow_session.processing_end_time = datetime.now(timezone.utc)
 
     flag_modified(workflow_session, "agent_status")
-    flag_modified(workflow_session, "completed_agents")
-    flag_modified(workflow_session, "failed_agents")
     flag_modified(workflow_session, "error_messages")
-    flag_modified(workflow_session, "warning_messages")
 
     # Failed workflows must not retain partial agent outputs in the session row.
     if _normalize_workflow_status_string(final_state.get("workflow_status")) == WorkflowStatus.FAILED.value:
@@ -2273,30 +2227,12 @@ async def _update_job_application_with_final_state(
     else:
         app_status = ApplicationStatus.PROCESSING.value
 
-    # Extract match score from profile matching results
-    profile_matching = final_state.get("profile_matching", {})
-    match_score = None
-    if profile_matching:
-        # Try multiple possible keys (LLM output format varies)
-        final_scores = profile_matching.get("final_scores", {})
-        if final_scores:
-            match_score = (
-                final_scores.get("overall_match_score")
-                or final_scores.get("overall_fit_score")
-                or final_scores.get("overall_fit")
-                or final_scores.get("weighted_recommendation_score")
-            )
-        # Fallback to top-level keys
-        if match_score is None:
-            match_score = (
-                profile_matching.get("overall_score")
-                or profile_matching.get("overall_fit_score")
-                or profile_matching.get("overall_match_score")
-            )
+    # Match score is derived at read time from profile_matching.final_scores
+    # (see api/applications.py) — no denormalized column to maintain here.
 
     # Update application.
-    # Try the full update (status + title + company + match_score) inside a savepoint.
-    # If ``uq_user_job_company`` fires on a completed workflow, we revert the session row
+    # Try the full update (status + title + company) inside a savepoint.
+    # If ``uq_user_job_company_active`` fires on a completed workflow, we revert the session row
     # and soft-delete this application (see IntegrityError branch) — we do not drop
     # title/company and leave a second visible card.
     now_ts = datetime.now(timezone.utc)
@@ -2310,8 +2246,6 @@ async def _update_job_application_with_final_state(
         full_values["job_title"] = job_title
     if company_name:
         full_values["company_name"] = company_name
-    if match_score is not None:
-        full_values["match_score"] = match_score
 
     attempted_title_company = bool(job_title or company_name)
 
@@ -2327,7 +2261,7 @@ async def _update_job_application_with_final_state(
         # title/company and "complete" anyway; that leaves two cards with the same
         # display names (list API falls back to job_analysis). Revert session + hide row.
         if attempted_title_company and not failed_workflow:
-            logger.warning('Workflow %s: duplicate constraint on job_applications (uq_user_job_company) — reverting completed session and soft-deleting row', sanitize_log_value(session_id))
+            logger.warning('Workflow %s: duplicate constraint on job_applications (uq_user_job_company_active) — reverting completed session and soft-deleting row', sanitize_log_value(session_id))
             ws_user_id = await _revert_workflow_session_after_duplicate_job_constraint(
                 db, session_id
             )
@@ -2353,8 +2287,6 @@ async def _update_job_application_with_final_state(
         }
         if failed_workflow:
             minimal_values["deleted_at"] = now_ts
-        if match_score is not None:
-            minimal_values["match_score"] = match_score
         await db.execute(
             update(JobApplication)
             .where(JobApplication.session_id == session_id)
@@ -2460,8 +2392,8 @@ async def list_workflow_history(
                     current_phase=ws.current_phase,
                     job_title=job_title,
                     company_name=company_name,
-                    created_at=ws.created_at.isoformat() if ws.created_at else None,
-                    updated_at=ws.updated_at.isoformat() if ws.updated_at else None,
+                    created_at=isoformat_utc(ws.created_at),
+                    updated_at=isoformat_utc(ws.updated_at),
                 )
             )
 
@@ -2477,71 +2409,3 @@ async def list_workflow_history(
     except Exception as e:
         logger.error('Failed to list workflow history: %s', sanitize_log_value(e), exc_info=True)
         raise internal_error("Failed to list workflow history")
-
-
-# =============================================================================
-# CLOUD TASKS INTERNAL CALLBACK ENDPOINT
-# =============================================================================
-
-
-class WorkflowTaskPayload(BaseModel):
-    """Payload delivered by Cloud Tasks to the internal execute endpoint."""
-
-    session_id: str
-    user_id: str
-    # Action is only set for continuation tasks; absent means initial execution.
-    action: Optional[str] = None
-    # Initial-execution fields (only present when action is None).
-    input_method: Optional[str] = None
-    job_input: Optional[str] = None
-    user_data: Optional[Dict[str, Any]] = None
-
-
-@router.post(
-    "/internal/workflow/execute",
-    include_in_schema=False,
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def execute_workflow_task(
-    payload: WorkflowTaskPayload,
-    request: Request,
-) -> Response:
-    """Internal endpoint invoked by Cloud Tasks to execute or continue a workflow.
-
-    Security: requests must carry the X-CloudTasks-Secret header matching the
-    CLOUD_TASKS_SECRET env var. Cloud Tasks delivers it over HTTPS so it is
-    encrypted in transit. This prevents unauthorized callers from triggering
-    workflow execution.
-
-    This endpoint intentionally returns 204 immediately after validating the
-    request and starting the background coroutine — Cloud Tasks only cares that
-    the endpoint acknowledges receipt (2xx) within the deadline.
-    """
-    provided_secret = request.headers.get("X-CloudTasks-Secret")
-    if not verify_cloud_tasks_secret(provided_secret):
-        raise unauthorized_error("Unauthorized")
-
-    if payload.action == "continue":
-        # Await the workflow directly so Cloud Run keeps this request "in-flight"
-        # for the full duration. If we used asyncio.create_task() and returned 204
-        # immediately, Cloud Run would think the request was done and could scale
-        # down the instance mid-workflow. Awaiting here also lets Cloud Tasks see
-        # any unhandled exception as a 5xx and retry (if retry is configured).
-        await _continue_workflow_background(
-            session_id=payload.session_id,
-            user_id=payload.user_id,
-        )
-    else:
-        if not payload.input_method or not payload.job_input or payload.user_data is None:
-            raise validation_error("input_method, job_input, and user_data are required for initial execution")
-
-        await _execute_workflow_background(
-            session_id=payload.session_id,
-            user_id=payload.user_id,
-            input_method=payload.input_method,
-            job_input=payload.job_input,
-            user_data=payload.user_data,
-            user_api_key=None,
-        )
-
-    return Response(status_code=status.HTTP_204_NO_CONTENT)

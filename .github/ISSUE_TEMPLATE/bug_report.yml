@@ -62,7 +62,7 @@ body:
       options:
         - Docker (`make start`)
         - macOS no-Docker (`make start-local`)
-        - Manual dev (`make dev` with local PostgreSQL + Redis)
+        - Manual dev (`make dev`, SQLite + in-process cache)
         - Other / not sure
     validations:
       required: true

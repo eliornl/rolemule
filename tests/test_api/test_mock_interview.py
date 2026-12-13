@@ -13,6 +13,7 @@ Endpoints:
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -268,6 +269,78 @@ async def test_turn_wrap_up_on_time_expiry(authed_client):
     data = resp.json()
     assert data["status"] == "complete"
     assert data["debrief"]["overall_score"] == 7
+
+
+@pytest.mark.asyncio
+async def test_turn_wrap_up_debrief_failure_still_completes(authed_client):
+    # A debrief LLM failure must not discard the already-scored final turn:
+    # the session completes without a debrief instead of erroring.
+    ws = _mock_ws()
+    ends = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
+    ws.mock_interview = {
+        "version": 1,
+        "active": {
+            "run_id": "run-1",
+            "status": "asking",
+            "style": "hr",
+            "ends_at": ends,
+            "plan": [],
+            "turns": [{"idx": 0, "role": "interviewer", "text": "Q?", "source": "tts"}],
+            "running_notes": [],
+        },
+        "history": [],
+    }
+    llm_ctx = MagicMock(user_api_key="key", provider="gemini", ready=True)
+    nxt = {
+        "speak": "Thanks for practicing.",
+        "act": "wrap_up",
+        "scores": {"content": 7, "structure": 7, "clarity": 7},
+        "running_notes": [],
+    }
+    save_mock = AsyncMock()
+
+    with patch("api.mock_interview._load_owned_session", AsyncMock(return_value=ws)), \
+         patch("api.mock_interview.check_rate_limit", AsyncMock(return_value=(True, 39))), \
+         patch("api.mock_interview.require_user_llm_context", AsyncMock(return_value=(None, llm_ctx, None))), \
+         patch("api.mock_interview.load_preferred_model", AsyncMock(return_value=None)), \
+         patch("api.mock_interview.set_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.clear_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.broadcast_mock_interview_thinking", AsyncMock()), \
+         patch("api.mock_interview.broadcast_mock_interview_utterance", AsyncMock()), \
+         patch("api.mock_interview.broadcast_mock_interview_turn_scored", AsyncMock()), \
+         patch("api.mock_interview.broadcast_mock_interview_complete", AsyncMock()), \
+         patch("api.mock_interview._save_store", save_mock), \
+         patch("api.mock_interview.MockInterviewAgent.next_turn", AsyncMock(return_value=nxt)), \
+         patch("api.mock_interview.MockInterviewAgent.debrief", AsyncMock(side_effect=RuntimeError("LLM down"))):
+        resp = await authed_client.post(
+            f"{BASE}/{SESSION_ID}/turn",
+            json={"transcript": "I delivered a project that cut costs by 20%.", "source": "typed"},
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "complete"
+    assert data["debrief"] is None
+    assert data["scores"] == {"content": 7, "structure": 7, "clarity": 7}
+    save_mock.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_get_endpoints_db_failure_returns_500(authed_client):
+    from api.mock_interview import get_mock_interview, get_mock_interview_status
+    from utils.error_responses import APIError
+
+    broken_db = MagicMock()
+    broken_db.execute = AsyncMock(side_effect=RuntimeError("db down"))
+    user = {"id": str(uuid.uuid4())}
+
+    with pytest.raises(APIError) as exc_get:
+        await get_mock_interview(SESSION_ID, current_user=user, db=broken_db)
+    assert exc_get.value.status_code == 500
+
+    with pytest.raises(APIError) as exc_status:
+        await get_mock_interview_status(SESSION_ID, current_user=user, db=broken_db)
+    assert exc_status.value.status_code == 500
 
 
 @pytest.mark.asyncio
@@ -922,3 +995,369 @@ async def test_complete_archives_history_and_caps(authed_client):
     assert saved["store"]["history"][0]["run_id"] == "run-new"
     assert saved["store"]["history"][0]["status"] == "complete"
 
+
+
+# ---------------------------------------------------------------------------
+# Branch coverage: validators, helpers, endpoint failure paths
+# ---------------------------------------------------------------------------
+
+
+
+from api.mock_interview import (  # noqa: E402
+    MAX_TRANSCRIPT_CHARS,
+    _archive_active,
+    _get_store,
+    _get_user_uuid,
+    _load_owned_session,
+    _plain_mock_strings,
+    _seconds_remaining,
+    _validate_transcript,
+)
+from agents.mock_interview import HISTORY_CAP  # noqa: E402
+
+
+def test_validate_transcript_too_long() -> None:
+    with pytest.raises(ValueError, match="at most"):
+        _validate_transcript("x" * (MAX_TRANSCRIPT_CHARS + 1))
+
+
+def test_finish_request_final_answer_too_long() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        MockInterviewFinishRequest(final_answer="y" * (MAX_TRANSCRIPT_CHARS + 1))
+
+
+def test_get_user_uuid_variants() -> None:
+    uid = uuid.uuid4()
+    assert _get_user_uuid({"id": str(uid)}) == uid
+    assert _get_user_uuid({"id": uid}) == uid
+    assert _get_user_uuid({"_id": str(uid)}) == uid
+
+
+def test_seconds_remaining_branches() -> None:
+    assert _seconds_remaining(None) == 0
+    assert _seconds_remaining("") == 0
+    assert _seconds_remaining("not-a-date") == 0
+    future_naive = (datetime.now(timezone.utc) + timedelta(minutes=5)).replace(
+        tzinfo=None
+    ).isoformat()
+    assert _seconds_remaining(future_naive) > 0
+    past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    assert _seconds_remaining(past) == 0
+
+
+def test_plain_mock_strings_nested() -> None:
+    assert _plain_mock_strings({"a": ["x &#x27;y", 3, None]}) == {"a": ["x 'y", 3, None]}
+    assert _plain_mock_strings("a &amp; b") == "a & b"
+    assert _plain_mock_strings(42) == 42
+
+
+def test_get_store_normalization() -> None:
+    assert _get_store(SimpleNamespace(mock_interview=None))["history"] == []
+    assert _get_store(SimpleNamespace(mock_interview=["not", "dict"]))["version"] == 1
+    store = _get_store(SimpleNamespace(mock_interview={"version": 1, "active": None}))
+    assert store["history"] == []
+    store2 = _get_store(
+        SimpleNamespace(mock_interview={"version": 1, "active": None, "history": "bad"})
+    )
+    assert store2["history"] == []
+
+
+def test_archive_active_archives_and_caps() -> None:
+    store = {
+        "active": {"run_id": "r1", "status": "complete"},
+        "history": [{"run_id": f"h{i}"} for i in range(HISTORY_CAP)],
+    }
+    _archive_active(store)
+    assert store["active"] is None
+    assert store["history"][0]["run_id"] == "r1"
+    assert len(store["history"]) == HISTORY_CAP
+
+    asking = {"active": {"run_id": "r2", "status": "asking"}, "history": []}
+    _archive_active(asking)
+    assert asking["active"]["run_id"] == "r2"
+    assert asking["history"] == []
+
+    empty = {"active": None, "history": []}
+    _archive_active(empty)
+    assert empty["history"] == []
+
+
+@pytest.mark.asyncio
+async def test_load_owned_session_not_found() -> None:
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=result)
+    with pytest.raises(Exception) as exc:
+        await _load_owned_session(db, "missing-session", uuid.uuid4())
+    assert exc.value.status_code == 404
+
+
+def _llm_ctx():
+    return MagicMock(user_api_key="key", provider="gemini", ready=True)
+
+
+def _active_ws(status="asking", run_id="run-x"):
+    ws = _mock_ws()
+    ws.mock_interview = {
+        "version": 1,
+        "active": {
+            "run_id": run_id,
+            "status": status,
+            "style": "hr",
+            "ends_at": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+            "plan": [],
+            "turns": [{"idx": 0, "role": "interviewer", "text": "Q?", "source": "tts"}],
+            "running_notes": [],
+        },
+        "history": [],
+    }
+    return ws
+
+
+@pytest.mark.asyncio
+async def test_status_db_failure_returns_500(authed_client):
+    with patch(
+        "api.mock_interview._load_owned_session",
+        AsyncMock(side_effect=RuntimeError("db down")),
+    ):
+        resp = await authed_client.get(f"{BASE}/{SESSION_ID}/status")
+    assert resp.status_code == 500
+
+
+@pytest.mark.asyncio
+async def test_start_exception_broadcasts_error_and_500(authed_client):
+    ws = _mock_ws()
+    err_broadcast = AsyncMock()
+    clear = AsyncMock(return_value=True)
+    with patch("api.mock_interview._load_owned_session", AsyncMock(return_value=ws)), \
+         patch("api.mock_interview.check_rate_limit", AsyncMock(return_value=(True, 9))), \
+         patch("api.mock_interview.require_user_llm_context", AsyncMock(return_value=(None, _llm_ctx(), None))), \
+         patch("api.mock_interview.load_preferred_model", AsyncMock(return_value=None)), \
+         patch("api.mock_interview.set_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.clear_mock_interview_thinking", clear), \
+         patch("api.mock_interview.broadcast_mock_interview_started", AsyncMock()), \
+         patch("api.mock_interview.broadcast_mock_interview_thinking", AsyncMock()), \
+         patch("api.mock_interview.broadcast_mock_interview_error", err_broadcast), \
+         patch("api.mock_interview.report_exception", AsyncMock()), \
+         patch("api.mock_interview._save_store", AsyncMock()), \
+         patch(
+             "api.mock_interview.MockInterviewAgent.open_session",
+             AsyncMock(side_effect=RuntimeError("llm boom")),
+         ):
+        resp = await authed_client.post(
+            f"{BASE}/{SESSION_ID}/start",
+            json={"style": "hr", "duration_minutes": 15},
+        )
+    assert resp.status_code == 500
+    err_broadcast.assert_awaited_once()
+    clear.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_start_archives_previous_completed_run(authed_client):
+    ws = _active_ws(status="complete", run_id="old-run")
+    opened = {"speak": "New Q", "act": "next_question", "plan": [], "running_notes": []}
+    save = AsyncMock()
+    with patch("api.mock_interview._load_owned_session", AsyncMock(return_value=ws)), \
+         patch("api.mock_interview.check_rate_limit", AsyncMock(return_value=(True, 9))), \
+         patch("api.mock_interview.require_user_llm_context", AsyncMock(return_value=(None, _llm_ctx(), None))), \
+         patch("api.mock_interview.load_preferred_model", AsyncMock(return_value=None)), \
+         patch("api.mock_interview.set_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.clear_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.broadcast_mock_interview_started", AsyncMock()), \
+         patch("api.mock_interview.broadcast_mock_interview_thinking", AsyncMock()), \
+         patch("api.mock_interview.broadcast_mock_interview_utterance", AsyncMock()), \
+         patch("api.mock_interview._save_store", save), \
+         patch(
+             "api.mock_interview.MockInterviewAgent.open_session",
+             AsyncMock(return_value=opened),
+         ):
+        resp = await authed_client.post(
+            f"{BASE}/{SESSION_ID}/start",
+            json={"style": "hr", "duration_minutes": 15},
+        )
+    assert resp.status_code == 200
+    saved_store = save.await_args.args[2]
+    assert saved_store["history"][0]["run_id"] == "old-run"
+    assert saved_store["active"]["run_id"] != "old-run"
+
+
+@pytest.mark.asyncio
+async def test_turn_second_claim_conflict(authed_client):
+    ws = _active_ws()
+    with patch("api.mock_interview._load_owned_session", AsyncMock(return_value=ws)), \
+         patch("api.mock_interview.check_rate_limit", AsyncMock(return_value=(True, 39))), \
+         patch("api.mock_interview.is_mock_interview_thinking", AsyncMock(return_value=False)), \
+         patch("api.mock_interview.require_user_llm_context", AsyncMock(return_value=(None, _llm_ctx(), None))), \
+         patch("api.mock_interview.load_preferred_model", AsyncMock(return_value=None)), \
+         patch("api.mock_interview.set_mock_interview_thinking", AsyncMock(return_value=False)):
+        resp = await authed_client.post(
+            f"{BASE}/{SESSION_ID}/turn",
+            json={"transcript": "A sufficiently long answer here.", "source": "typed"},
+        )
+    assert resp.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_turn_speak_delta_and_tip_scored(authed_client):
+    ws = _active_ws()
+    delta_broadcast = AsyncMock()
+    scored_broadcast = AsyncMock()
+
+    async def _next_turn(**kwargs):
+        cb = kwargs.get("on_speak_delta")
+        if cb is not None:
+            await cb("partial ")
+            await cb("words")
+        return {
+            "speak": "Go deeper?",
+            "act": "follow_up",
+            "scores": {"content": 8, "structure": 7, "clarity": 8},
+            "tip": "Add a metric",
+            "running_notes": [],
+        }
+
+    with patch("api.mock_interview._load_owned_session", AsyncMock(return_value=ws)), \
+         patch("api.mock_interview.check_rate_limit", AsyncMock(return_value=(True, 39))), \
+         patch("api.mock_interview.is_mock_interview_thinking", AsyncMock(return_value=False)), \
+         patch("api.mock_interview.require_user_llm_context", AsyncMock(return_value=(None, _llm_ctx(), None))), \
+         patch("api.mock_interview.load_preferred_model", AsyncMock(return_value=None)), \
+         patch("api.mock_interview.set_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.clear_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.broadcast_mock_interview_thinking", AsyncMock()), \
+         patch("api.mock_interview.broadcast_mock_interview_utterance", AsyncMock()), \
+         patch("api.mock_interview.broadcast_mock_interview_speak_delta", delta_broadcast), \
+         patch("api.mock_interview.broadcast_mock_interview_turn_scored", scored_broadcast), \
+         patch("api.mock_interview._save_store", AsyncMock()), \
+         patch("api.mock_interview.MockInterviewAgent.next_turn", AsyncMock(side_effect=_next_turn)):
+        resp = await authed_client.post(
+            f"{BASE}/{SESSION_ID}/turn",
+            json={"transcript": "I designed a cache with TTL and sharding.", "source": "stt"},
+        )
+    assert resp.status_code == 200, resp.text
+    assert delta_broadcast.await_count == 2
+    assert scored_broadcast.await_args.kwargs["tip"] == "Add a metric"
+
+
+@pytest.mark.asyncio
+async def test_finish_thinking_conflict(authed_client):
+    ws = _active_ws()
+    with patch("api.mock_interview._load_owned_session", AsyncMock(return_value=ws)), \
+         patch("api.mock_interview.check_rate_limit", AsyncMock(return_value=(True, 9))), \
+         patch("api.mock_interview.is_mock_interview_thinking", AsyncMock(return_value=True)):
+        resp = await authed_client.post(f"{BASE}/{SESSION_ID}/finish")
+    assert resp.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_finish_claim_conflict(authed_client):
+    ws = _active_ws()
+    with patch("api.mock_interview._load_owned_session", AsyncMock(return_value=ws)), \
+         patch("api.mock_interview.check_rate_limit", AsyncMock(return_value=(True, 9))), \
+         patch("api.mock_interview.is_mock_interview_thinking", AsyncMock(return_value=False)), \
+         patch("api.mock_interview.require_user_llm_context", AsyncMock(return_value=(None, _llm_ctx(), None))), \
+         patch("api.mock_interview.load_preferred_model", AsyncMock(return_value=None)), \
+         patch("api.mock_interview.set_mock_interview_thinking", AsyncMock(return_value=False)):
+        resp = await authed_client.post(f"{BASE}/{SESSION_ID}/finish")
+    assert resp.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_finish_debrief_exception_500(authed_client):
+    ws = _active_ws()
+    err_broadcast = AsyncMock()
+    with patch("api.mock_interview._load_owned_session", AsyncMock(return_value=ws)), \
+         patch("api.mock_interview.check_rate_limit", AsyncMock(return_value=(True, 9))), \
+         patch("api.mock_interview.is_mock_interview_thinking", AsyncMock(return_value=False)), \
+         patch("api.mock_interview.require_user_llm_context", AsyncMock(return_value=(None, _llm_ctx(), None))), \
+         patch("api.mock_interview.load_preferred_model", AsyncMock(return_value=None)), \
+         patch("api.mock_interview.set_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.clear_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.broadcast_mock_interview_thinking", AsyncMock()), \
+         patch("api.mock_interview.broadcast_mock_interview_error", err_broadcast), \
+         patch("api.mock_interview.report_exception", AsyncMock()), \
+         patch("api.mock_interview._save_store", AsyncMock()), \
+         patch(
+             "api.mock_interview.MockInterviewAgent.debrief",
+             AsyncMock(side_effect=RuntimeError("debrief boom")),
+         ):
+        resp = await authed_client.post(f"{BASE}/{SESSION_ID}/finish")
+    assert resp.status_code == 500
+    err_broadcast.assert_awaited_once()
+
+
+def test_final_answer_validator_too_long_direct() -> None:
+    # The Pydantic field caps raw length first; call the validator directly
+    # to cover its post-sanitize length guard.
+    with pytest.raises(ValueError, match="at most"):
+        MockInterviewFinishRequest.validate_final_answer("y" * (MAX_TRANSCRIPT_CHARS + 1))
+
+
+def test_get_store_plain_strings_non_dict_branch() -> None:
+    ws = SimpleNamespace(mock_interview={"version": 1, "active": None, "history": []})
+    with patch("api.mock_interview._plain_mock_strings", return_value="not-a-dict"):
+        store = _get_store(ws)
+    assert store == {"version": 1, "active": None, "history": []}
+
+
+@pytest.mark.asyncio
+async def test_load_owned_session_found() -> None:
+    sentinel = MagicMock()
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=sentinel)
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=result)
+    found = await _load_owned_session(db, "sess-1", uuid.uuid4())
+    assert found is sentinel
+
+
+@pytest.mark.asyncio
+async def test_save_store_direct() -> None:
+    from api.mock_interview import _save_store
+    from models.database import WorkflowSession
+
+    ws = WorkflowSession(session_id="s-save", user_id=uuid.uuid4())
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+    await _save_store(db, ws, {"version": 1, "active": {"x": "a 'b"}, "history": []})
+    assert ws.mock_interview["active"]["x"] == "a 'b"
+    db.commit.assert_awaited_once()
+    db.refresh.assert_awaited_once_with(ws)
+
+
+@pytest.mark.asyncio
+async def test_status_not_found_reraises(authed_client):
+    from utils.error_responses import not_found_error
+
+    with patch(
+        "api.mock_interview._load_owned_session",
+        AsyncMock(side_effect=not_found_error("Workflow session")),
+    ):
+        resp = await authed_client.get(f"{BASE}/{SESSION_ID}/status")
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_finish_api_error_reraises(authed_client):
+    from utils.error_responses import validation_error
+
+    ws = _active_ws()
+    with patch("api.mock_interview._load_owned_session", AsyncMock(return_value=ws)), \
+         patch("api.mock_interview.check_rate_limit", AsyncMock(return_value=(True, 9))), \
+         patch("api.mock_interview.is_mock_interview_thinking", AsyncMock(return_value=False)), \
+         patch("api.mock_interview.require_user_llm_context", AsyncMock(return_value=(None, _llm_ctx(), None))), \
+         patch("api.mock_interview.load_preferred_model", AsyncMock(return_value=None)), \
+         patch("api.mock_interview.set_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.clear_mock_interview_thinking", AsyncMock(return_value=True)), \
+         patch("api.mock_interview.broadcast_mock_interview_thinking", AsyncMock()), \
+         patch("api.mock_interview._save_store", AsyncMock()), \
+         patch(
+             "api.mock_interview.MockInterviewAgent.debrief",
+             AsyncMock(side_effect=validation_error("bad finish")),
+         ):
+        resp = await authed_client.post(f"{BASE}/{SESSION_ID}/finish")
+    assert resp.status_code == 422

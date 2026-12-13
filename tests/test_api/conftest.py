@@ -13,7 +13,7 @@ no running server is required.  The key fixtures provided here:
 
 NullPool note:
   asyncio_default_fixture_loop_scope=session (in pytest.ini) means each test
-  function shares the session event loop. asyncpg connections are loop-bound, so the
+  function shares the session event loop. aiosqlite connections are loop-bound, so the
   shared test_engine pool would try to reuse connections from a closed loop.
   We override get_database here with a NullPool engine to ensure every request
   creates a fresh connection for the current event loop.
@@ -32,11 +32,13 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from sqlalchemy.pool import NullPool
 from sqlalchemy import delete
 
+from pathlib import Path
+
 from main import app
 from config.settings import get_security_settings, get_settings
 from utils.cache import RateLimitResult
 from utils.database import get_database
-from models.database import User, AuthMethod, UserWorkflowPreferences
+from models.database import Base, User, AuthMethod, UserWorkflowPreferences
 
 
 # ---------------------------------------------------------------------------
@@ -45,11 +47,15 @@ from models.database import User, AuthMethod, UserWorkflowPreferences
 # ---------------------------------------------------------------------------
 
 _settings = get_settings()
+Path("data").mkdir(parents=True, exist_ok=True)
 
 _null_pool_engine = create_async_engine(
     _settings.database_url,
     echo=False,
     poolclass=NullPool,
+    connect_args={"check_same_thread": False}
+    if _settings.database_url.startswith("sqlite")
+    else {},
 )
 
 _NullSessionLocal = async_sessionmaker(
@@ -70,6 +76,13 @@ async def _get_null_pool_db() -> AsyncGenerator[AsyncSession, None]:
 
 # Override the database dependency to use the NullPool engine for all test_api tests
 app.dependency_overrides[get_database] = _get_null_pool_db
+
+
+@pytest_asyncio.fixture(scope="session", autouse=True)
+async def _create_sqlite_schema() -> None:
+    """Create tables on the test engine (SQLite)."""
+    async with _null_pool_engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +119,6 @@ async def _seed_llm_ready_user(
     *,
     full_name: str,
     profile_completed: bool,
-    profile_completion_percentage: int,
 ) -> None:
     """Insert User + Ollama prefs so LLM gates pass without BYOK."""
     async with _NullSessionLocal() as session:
@@ -118,12 +130,10 @@ async def _seed_llm_ready_user(
                 auth_method=AuthMethod.LOCAL.value,
                 full_name=full_name,
                 profile_completed=profile_completed,
-                profile_completion_percentage=profile_completion_percentage,
             )
         )
         session.add(
             UserWorkflowPreferences(
-                id=uuid.uuid4(),
                 user_id=uid,
                 preferred_provider="ollama",
             )
@@ -150,7 +160,6 @@ async def authed_client() -> AsyncGenerator[AsyncClient, None]:
         email,
         full_name="Mock Test User",
         profile_completed=True,
-        profile_completion_percentage=100,
     )
 
     mock_user = {
@@ -202,7 +211,6 @@ async def authed_client_with_user() -> AsyncGenerator[AsyncClient, None]:
         email,
         full_name="Real Test User",
         profile_completed=False,
-        profile_completion_percentage=0,
     )
 
     now = datetime.now(timezone.utc)

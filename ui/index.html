@@ -1,6 +1,63 @@
 {% extends "base.html" %}
 {% block title %}{{ app_name or "RoleMule" }} | One mule for every role{% endblock %}
 {% block description %}One mule for every role. Paste a job, run five AI agents in ~30 seconds, then optimize your CV, practice interviews, draft outreach, and use career tools — self-hosted, BYOK, 100% local data.{% endblock %}
+{% block robots %}index, follow, max-image-preview:large, max-snippet:-1{% endblock %}
+{% block extra_head %}
+    <link rel="alternate" type="text/plain" title="RoleMule llms.txt — AI-readable summary" href="{{ request.url.scheme }}://{{ request.url.netloc }}/llms.txt">
+    <script type="application/ld+json" nonce="{{ request.state.csp_nonce | default('') }}">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "{{ request.url.scheme }}://{{ request.url.netloc }}/#organization",
+          "name": "RoleMule",
+          "url": "{{ request.url.scheme }}://{{ request.url.netloc }}/",
+          "sameAs": ["https://github.com/eliornl/rolemule", "https://eliornl.github.io/rolemule/"]
+        },
+        {
+          "@type": "WebSite",
+          "@id": "{{ request.url.scheme }}://{{ request.url.netloc }}/#website",
+          "url": "{{ request.url.scheme }}://{{ request.url.netloc }}/",
+          "name": "RoleMule",
+          "description": "Self-hosted AI job application companion — one mule for every role.",
+          "publisher": { "@id": "{{ request.url.scheme }}://{{ request.url.netloc }}/#organization" },
+          "inLanguage": "en"
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "RoleMule",
+          "alternateName": "One mule for every role",
+          "applicationCategory": "BusinessApplication",
+          "applicationSubCategory": "Job application assistant",
+          "operatingSystem": "Windows, macOS, Linux (Docker or Python 3.11+)",
+          "url": "{{ request.url.scheme }}://{{ request.url.netloc }}/",
+          "downloadUrl": "https://github.com/eliornl/rolemule",
+          "softwareHelp": "{{ request.url.scheme }}://{{ request.url.netloc }}/help",
+          "description": "Self-hosted AI job application companion. Paste a job description, upload a PDF/TXT/DOCX, or use the Chrome extension, and five LangGraph agents analyze the role, score profile fit, research the company, write a cover letter, and produce resume tips in ~30 seconds. Includes a dashboard, CV optimizer, interview prep, timed mock sessions, hiring outreach drafts, six career tools, and a CLI. Bring your own AI API key (BYOK) or use local Ollama; your data stays on your own machine.",
+          "license": "https://opensource.org/licenses/MIT",
+          "isAccessibleForFree": true,
+          "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD" },
+          "author": { "@id": "{{ request.url.scheme }}://{{ request.url.netloc }}/#organization" },
+          "featureList": [
+            "AI job analysis: requirements, skills and ATS keywords",
+            "Profile fit scoring and application strategy",
+            "Company research: culture, leadership and interview approach",
+            "Personalized cover letter and resume advisor",
+            "CV optimizer with AI hiring-manager scoring loop",
+            "Interview prep guide and timed mock interview sessions",
+            "Hiring outreach drafts from public web contacts",
+            "Six career tools: follow-up, thank you note, salary coach, job comparison, rejection analysis, reference request",
+            "Chrome extension for extracting postings and autofilling forms",
+            "CLI for automation from the terminal or coding agents",
+            "BYOK: Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama"
+          ],
+          "screenshot": "{{ request.url.scheme }}://{{ request.url.netloc }}{{ asset_url('img/screenshots/tab-job-details.png') }}"
+        }
+      ]
+    }
+    </script>
+{% endblock %}
 {% block body_attrs %} class="landing-page"{% endblock %}
 {% block bg_effects %}
     <div class="bg-grid"></div>
@@ -86,8 +143,8 @@
                 <div class="tech-bar-tags">
                     <span>Python</span>
                     <span>FastAPI</span>
-                    <span>PostgreSQL</span>
-                    <span>Redis</span>
+                    <span>SQLite</span>
+                    <span>In-Process Cache</span>
                     <span>Google Gemini</span>
                     <span>OpenAI</span>
                     <span>Anthropic</span>
@@ -364,7 +421,7 @@
                             <div class="pm-header">
                                 <div class="pm-logo">
                                     <div class="pm-logo-icon">
-                                        <img src="{{ asset_url('img/rolemule-icon.png') }}?v=6" alt="" width="28" height="28">
+                                        <img src="{{ asset_url('img/rolemule-icon.png') }}?v=6" srcset="{{ asset_url('img/rolemule-icon-128.png') }} 128w" sizes="36px" alt="" width="28" height="28">
                                     </div>
                                     <span>Role<span class="text-gradient">Mule</span></span>
                                 </div>
@@ -684,7 +741,7 @@ rolemule workflow results SESSION --section cover-letter</code></pre>
             <div class="footer-content">
                 <div class="footer-brand">
                     <div class="brand-icon">
-                        <img src="{{ asset_url('img/rolemule-icon.png') }}?v=6" alt="" width="36" height="36">
+                        <img src="{{ asset_url('img/rolemule-icon.png') }}?v=6" srcset="{{ asset_url('img/rolemule-icon-128.png') }} 128w" sizes="36px" alt="" width="36" height="36">
                     </div>
                     <span class="brand-text">Role<span class="brand-accent">Mule</span></span>
                 </div>

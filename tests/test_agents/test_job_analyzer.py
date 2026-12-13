@@ -468,3 +468,66 @@ class TestJobTitleHelpers:
 
     def test_title_hint_block_empty_when_no_hints(self):
         assert _build_title_hint_block(None, None) == ""
+
+
+class TestAnalyzeEmployerTypeAndConfidence:
+    @pytest.mark.asyncio
+    async def test_employer_type_and_confidence_parsed(
+        self, mock_gemini_client, sample_job_text
+    ):
+        import json as _json
+
+        payload = _json.loads(mock_gemini_client.generate.return_value["response"])
+        payload["employer_type"] = "DIRECT"
+        payload["company_name_confidence"] = "high"
+        mock_gemini_client.generate.return_value = {
+            "response": _json.dumps(payload),
+            "filtered": False,
+        }
+        agent = JobAnalyzerAgent(gemini_client=mock_gemini_client)
+        agent._current_user_api_key = None
+        result = await agent._parse_generic_job_content(sample_job_text, "manual")
+        assert result.employer_type == "direct"
+        assert result.company_name_confidence == "HIGH"
+
+    @pytest.mark.asyncio
+    async def test_employer_type_invalid_and_dict_values(
+        self, mock_gemini_client, sample_job_text
+    ):
+        import json as _json
+
+        payload = _json.loads(mock_gemini_client.generate.return_value["response"])
+        payload["employer_type"] = "banana"
+        payload["company_name_confidence"] = {"nested": "dict"}
+        mock_gemini_client.generate.return_value = {
+            "response": _json.dumps(payload),
+            "filtered": False,
+        }
+        agent = JobAnalyzerAgent(gemini_client=mock_gemini_client)
+        agent._current_user_api_key = None
+        result = await agent._parse_generic_job_content(sample_job_text, "manual")
+        assert result.employer_type is None
+        assert result.company_name_confidence is None
+
+
+class TestPreferJobTitleEdge:
+    def test_unreliable_detected_with_informal_extracted(self):
+        # det too short to be reliable, ext informal -> falls through to det.
+        assert _prefer_job_title("backend engineer wanted", "ab") == "ab"
+
+    @pytest.mark.asyncio
+    async def test_null_string_title_treated_as_missing(
+        self, mock_gemini_client, sample_job_text
+    ):
+        import json as _json
+
+        payload = _json.loads(mock_gemini_client.generate.return_value["response"])
+        payload["job_title"] = "null"
+        mock_gemini_client.generate.return_value = {
+            "response": _json.dumps(payload),
+            "filtered": False,
+        }
+        agent = JobAnalyzerAgent(gemini_client=mock_gemini_client)
+        agent._current_user_api_key = None
+        result = await agent._parse_generic_job_content(sample_job_text, "manual")
+        assert result.job_title == ""

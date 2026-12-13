@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Terms of Service | {{ app_name or "RoleMule" }}{% endblock %}
 {% block description %}Terms of Service for RoleMule - Read our terms and conditions for using RoleMule.{% endblock %}
+{% block robots %}index, follow, max-image-preview:large, max-snippet:-1{% endblock %}
 {% block extra_head %}
 <style nonce="{{ request.state.csp_nonce | default('') }}">
         .navbar {

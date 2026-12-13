@@ -1,184 +1,84 @@
 ---
-description: Redis caching patterns — cache TTLs, cache helpers, rate limiting with headers
+description: In-process cache (LocalKV, no Redis) — TTLs/keys, stampede locks, rate-limit mechanism
 globs: **/*.py
 alwaysApply: false
 ---
 
-# Caching & Rate Limiting Patterns
+# Caching & Rate Limiting
 
-## Cache Schema Version
-All keys are prefixed with `CACHE_VERSION` (currently `v1`). Bump `CACHE_VERSION` in `utils/cache.py` to instantly flush all caches on deploy — old keys expire via TTL.
+Store is **in-process `LocalKV`** only (`utils/local_kv.py`) — no Redis. Counters/caches reset on restart and are not shared across workers. `LocalKV` caps at `MAX_ENTRIES=10_000`, sweeps every 256 writes, evicting closest-to-expiry first (silent eviction ≠ TTL expiry).
 
-## Cache TTLs and Key Patterns
-| Cache | TTL | Key pattern |
-|-------|-----|-------------|
-| Job analysis | 24h | `v1:job_analysis:{hash}` — hash includes URL + up to **50,000** chars of normalized job text (`_MAX_JOB_CONTENT_FOR_CACHE_KEY` in `utils/cache.py`) so different listings on the same long page do not share one cache entry |
-| Company research | 7d | `v1:company_research:{hash}:{name}` |
-| User profile | 5min | `v1:user_profile:{uuid}` |
-| Workflow state | 1min | `v1:workflow_state:{session_id}` |
-| LLM response | 1h | `v1:llm_response:{user_id}:{hash}` (user-scoped) or `v1:llm_response:{hash}` (shared) |
-| Interview prep | 7d | `v1:interview_prep:{session_id}` |
-| Hiring outreach | 7d | `v1:hiring_outreach:{session_id}` |
-| Hiring outreach generating | 10min | `v1:hiring_outreach_generating:{session_id}` — atomic `SET NX` lock |
-| CV optimization result | 24h | `v1:cv_optimization:{session_id}` — `get_cached_cv_optimization()` unwraps `cache_set` `{"data": ...}` wrapper |
-| CV optimization running | 30min | `v1:cv_optimization_running:{session_id}` — atomic `SET NX` lock |
-| Mock interview thinking | 3min | `v1:mock_interview_thinking:{session_id}` — atomic `SET NX` turn lock |
+## Cache Version
+`CACHE_VERSION` (`utils/cache.py`) = `settings.cache_version` (`config/settings.py`, default `v1`). Bump the **setting**, never hardcode a new prefix in code.
+
+## TTLs and Key Patterns (all `utils/cache.py`)
+| Cache | TTL | Key |
+|---|---|---|
+| Job analysis | 24h | `v1:job_analysis:{hash}` — hash of URL if present, **else** normalized content (first 50,000 chars, `_MAX_JOB_CONTENT_FOR_CACHE_KEY` must match `MAX_TEXT_LENGTH` in `api/workflow.py`). URL takes precedence: same URL/different body collides |
+| Company research | 7d | `v1:company_research:{hash}:{name[:30]}` — hash includes provider + disambiguators (url_domain/industry/primary_location); never share across providers |
+| User profile | 5m | `v1:user_profile:{uuid}` |
+| Workflow state | 2s | `v1:workflow_state:{session_id}` |
+| LLM response | 1h | `v1:llm_response:{user_id}:{hash}` (personal) / `v1:llm_response:{hash}` (shared) — hash includes provider + system prompt. Personal prompts (resume, cover letter) **must** pass `user_id`; shared prompts (job text only) may omit it |
+| Interview prep | 7d | `v1:interview_prep:{session_id}` (+ generating lock 10m, below) |
+| Hiring outreach | 7d | `v1:hiring_outreach:{session_id}` (+ generating lock 10m) |
+| CV optimization | 24h | `v1:cv_optimization:{session_id}` (+ running lock 30m) |
+| Mock interview thinking | 3m | `v1:mock_interview_thinking:{session_id}` (turn lock) |
 | Tool result | 1h | `v1:tool_result:{tool_name}:{hash}` |
 
-## Auth-Specific Redis Keys (managed by `api/auth.py` and `utils/auth.py`)
-These keys are **not** versioned with `CACHE_VERSION` — do not flush them as part of cache invalidation.
+**Wrapper exceptions:** `cache_set` stores `{"cached_at", "data"}`. CV getter unwraps; interview-prep/hiring getters return the whole wrapper; tool results bypass `cache_set` (raw `setex`, raw return). Match the existing getter — do not normalize.
 
-| Purpose | TTL | Key pattern |
-|---------|-----|-------------|
-| JWT revocation blocklist | Remaining token lifetime + 60 s | `jwt_blocklist:{jti}` |
-| OAuth CSRF state | 10 min | `oauth_state:{state_token}` |
-| OAuth one-time exchange code | 30 s | `oauth_code:{code}` |
-| Password reset token | 1 h | `password_reset:{token}` |
-| Email verification code | 15 min | `email_verification:{code}` |
-| Email verification current-code pointer | 15 min | `email_verification_user:{email}` |
+**Validation on read is partial:** only job-analysis, company-research, and llm-response getters validate `_CACHE_REQUIRED_FIELDS` (invalid → evicted). Hiring-outreach defines required fields but never validates; tool-result evicts non-dict entries. Do not assume validation elsewhere.
 
-The `email_verification_user:{email}` key is the reverse mapping used to invalidate the previously-active verification code when a new one is issued (e.g. on login with unverified email, resend, or re-registration). `_store_verification_token` atomically GETDELs this key, deletes the old `email_verification:{old_code}` key, then writes both the new code key and the new pointer. This ensures only one code is valid at a time per email.
+## Locks — atomic SET NX, fail-open
+Generating/running/thinking locks above, plus interview-prep generating lock (`v1:interview_prep_generating:{session_id}`, TTL 600s). On lock-store error, **fail open** (compute anyway) — never block the user on a lock failure. Always release in `finally`, guarded by the claimed flag:
 
-All auth keys are consumed (deleted) on first use where applicable using the atomic `GETDEL` command (Redis ≥ 6.2 required).
-
-**Never split a consume into `GET` then `DELETE`** — two concurrent requests could both read the key before either deletes it, allowing token replay. Always use `redis_client.getdel(key)`.
-
-## Cache Usage Pattern
 ```python
-from utils.cache import (
-    get_cached_job_analysis, cache_job_analysis,
-    get_cached_company_research, cache_company_research,
-    get_cached_user_profile, cache_user_profile, invalidate_user_profile,
-    get_cached_workflow_state, cache_workflow_state,
-    acquire_compute_lock, release_compute_lock,
-)
-
-# Always check cache before expensive computation
-cached = await get_cached_job_analysis(job_url=url)
-if cached:
-    return cached
-result = await compute_expensive()
-await cache_job_analysis(result, job_url=url)
-
-# Invalidate on update
-await invalidate_user_profile(user_id)
-```
-
-## Job analysis cache key — content length
-`_get_job_cache_key(job_url, job_content)` builds the Redis key from the normalized URL and a **prefix of job text up to 50,000 characters** (not a short fixed prefix). That avoids false cache hits when the same board URL is reused for different roles on one page.
-
-## Stampede Protection (for slow shared computations)
-Prevents N concurrent cache misses from spawning N LLM calls. Use for job analysis, company research, and any other shared expensive compute:
-```python
-from utils.cache import acquire_compute_lock, release_compute_lock, _get_job_cache_key
-
-cache_key = _get_job_cache_key(job_url, job_content)
-lock_claimed = await acquire_compute_lock(cache_key)
-
-if not lock_claimed:
-    # Poll cache while the lock holder computes
-    for _ in range(6):
-        await asyncio.sleep(0.5)
-        cached = await get_cached_job_analysis(job_url=job_url)
-        if cached:
-            return cached
-    # Fall through and compute independently on timeout
-
+lock_claimed = await acquire_xxx_lock(session_id)  # set_interview_prep_generating etc.
 try:
-    result = await compute_expensive()
-    await cache_job_analysis(result, job_url=job_url)
+    ...
 finally:
     if lock_claimed:
-        await release_compute_lock(cache_key)
+        await clear_xxx_lock(session_id)
 ```
 
-## LLM Cache — User Scoping
-When the prompt contains personal content (resume, cover letter), always pass `user_id` to prevent cross-user cache hits:
+## Stampede protection (shared expensive computes)
+Use the canonical helper — do not hand-roll polling:
+
 ```python
-# Shared prompt (job description only) — safe to share
-response = await gemini_client.generate(prompt=job_prompt, use_cache=True)
-
-# Personal prompt (contains resume) — must be user-scoped
-response = await gemini_client.generate(
-    prompt=personal_prompt,
-    use_cache=True,
-    user_id=str(current_user["id"]),
-)
+from utils.cache import acquire_compute_lock, release_compute_lock, wait_for_computed_cache, get_cached_job_analysis
+lock_claimed = await acquire_compute_lock(cache_key)
+if not lock_claimed:
+    cached = await wait_for_computed_cache(cache_key, lambda: get_cached_job_analysis(...))
+    if cached: return cached
+try: ...
+finally:
+    if lock_claimed: await release_compute_lock(cache_key)
 ```
+Lock key is unversioned `computing:{cache_key}`, TTL 60s, fail-open. Used by job analyzer + company research.
 
-## Schema Validation on Cache Read
-All `get_cached_*` functions automatically validate the cached payload against `_CACHE_REQUIRED_FIELDS` in `utils/cache.py`. Invalid entries are evicted automatically. Extend `_CACHE_REQUIRED_FIELDS` when required fields are added to a schema.
+## Consumption — GETDEL only
+**Never GET-then-DELETE a one-use key** (replay race). Use `getdel` (atomic in `LocalKV`). Applies to all auth tokens/codes — key inventory and flows: `auth-patterns.mdc`, `google-oauth.mdc`. Auth keys are **not** versioned with `CACHE_VERSION`; never flush them in cache invalidation. (`_store_verification_token` in `api/auth.py` is GETDEL + DELETE old + pipeline SETEX — not fully atomic; do not "simplify" it into a single op without preserving one-valid-code-per-email.)
 
-## Rate Limiting — Simple
+## Rate Limiting — mechanism (per-endpoint limits live in the owning feature file)
 ```python
-from utils.cache import check_rate_limit
-
-is_allowed, remaining = await check_rate_limit(
-    identifier=f"{user_id}:workflow_start:30ph",
-    limit=30,
-    window_seconds=3600,
-)
-if not is_allowed:
-    raise rate_limit_error(retry_after=3600)
+from utils.cache import check_rate_limit, check_rate_limit_with_headers
+is_allowed, remaining = await check_rate_limit(identifier=f"{user_id}:feature", limit=10, window_seconds=3600)
+result = await check_rate_limit_with_headers(...)   # preferred for user-facing endpoints
+if not result.allowed: raise rate_limit_error(retry_after=result.reset_seconds)
+response.headers.update(result.get_headers())       # X-RateLimit-* — do not hand-build
 ```
+- Identifier convention: `{user_id}:{feature}` (some legacy keys carry a `:{limit}ph` suffix — match the existing call site, don't invent new suffixes).
+- Post-success pattern (count only on success): `increment_rate_limit` + `get_rate_limit_remaining` — sole caller is data-export (5/hr, `api/profile.py`).
+- No KV client / KV error → `_InMemoryRateLimiter` fallback engages automatically. Its `_cleanup()` is dead code — never call it.
+- Global middleware (`main.py`): 100/min on `/api/`, key `api:{sha256(token)[:16]}` or `api:{client_ip}`; skipped for health/ws/login/register, disabled when `testing`.
 
-## Rate Limiting — With Headers (preferred for user-facing endpoints)
-```python
-from utils.cache import check_rate_limit_with_headers
+Index of limits (code is truth — verify in the endpoint file): workflow start 30/hr, generate-documents **5/hr** (`api/workflow.py`), continue 20/hr, regenerate letter/resume 5/hr ea., career tools 10/hr (salary coach 5/hr), interview prep 5/hr, hiring outreach 5/hr, CV start/download 10/hr ea., mock start/finish 10/hr, mock turn 40/hr, BYOK validate 10/hr, parse-resume 10/hr, delete-account 3/hr, clear-data **1/hr** (`api/profile.py`), extension autofill map 15/hr (200/hr in DEBUG).
 
-result = await check_rate_limit_with_headers(
-    identifier=f"{user_id}:tool_usage",
-    limit=10,
-    window_seconds=3600,
-)
-if not result.allowed:
-    raise rate_limit_error(retry_after=result.reset_seconds)
+## Cache stats
+`GET /api/v1/cache/stats` (admin-gated; alias `/api/cache/stats`): `status, used_memory, key_counts` (only 8 prefixes — excludes cv/hiring/mock/interview-generating), `total_versioned_keys, cache_evicted_keys, cache_hit_rate, hit_miss_metrics, cache_version, fallback_rate_limiter`. No `redis_*` fields exist.
 
-# Always add headers to the response
-response.headers["X-RateLimit-Limit"]     = str(result.limit)
-response.headers["X-RateLimit-Remaining"] = str(result.remaining)
-response.headers["X-RateLimit-Reset"]     = str(result.reset_seconds)
-```
+## Maintenance mode
+Middleware + bypass list: `security-middleware.mdc` (canonical). Bypass is an exact-path/prefix list in `utils/maintenance.py` — not a blanket `/api/v1/admin/` prefix.
 
-**Redis down?** Both `check_rate_limit` and `check_rate_limit_with_headers` automatically fall back to an in-memory per-process limiter (`_fallback_limiter`). Not distributed, but prevents a Redis outage from disabling all limits.
-
-## Standard Rate Limits by Feature
-| Feature | Endpoint | Limit | Key |
-|---------|----------|-------|-----|
-| Workflow start | `POST /workflow/start` | 30/hour | `{user_id}:workflow_start:30ph` |
-| Extension autofill map | `POST /extension/autofill/map` | 15/hour (200/hour when `DEBUG=true`) | user_id |
-| Workflow continue (gate override) | `POST /workflow/continue/{id}` | 20/hour | user_id |
-| Workflow generate documents | `POST /workflow/generate-documents/{id}` | 10/hour | user_id |
-| Regenerate cover letter | `POST /workflow/regenerate-cover-letter/{id}` | 5/hour | user_id |
-| Regenerate resume | `POST /workflow/regenerate-resume/{id}` | 5/hour | user_id |
-| Career tools (most) | `POST /tools/…` | 10/hour | user_id |
-| Salary coach | `POST /tools/salary-coach` | 5/hour | user_id |
-| Interview prep generate | `POST /interview-prep/{id}/generate` | 5/hour | user_id |
-| Hiring outreach generate | `POST /hiring-outreach/{id}/generate` | 5/hour | `{user_id}:hiring_outreach` |
-| CV optimizer start | `POST /cv-optimizer/{id}/start` | 10/hour | `{user_id}:cv_optimizer` |
-| Mock interview start | `POST /mock-interview/{id}/start` | 10/hour | `{user_id}:mock_interview_start` |
-| Mock interview turn | `POST /mock-interview/{id}/turn` | 40/hour | `{user_id}:mock_interview_turn` |
-| Mock interview finish | `POST /mock-interview/{id}/finish` | 10/hour | `{user_id}:mock_interview_finish` |
-| CV optimizer CV download | `GET /cv-optimizer/{id}/download-cv` | 10/hour | `{user_id}:cv_optimizer_download` |
-| BYOK API key validate | `POST /profile/api-key/validate` | 10/hour | user_id |
-| Delete account | `DELETE /profile/delete-account` | 3/hour | user_id |
-| Clear data | `DELETE /profile/clear-data` | 5/hour | user_id |
-| Global API (all `/api/` paths) | middleware | 100/min | user_id or IP |
-
-## Cache Observability
-`GET /api/v1/cache/stats` now returns:
-- `hit_miss_metrics` — per-type hit rate, avg latency, error count (in-process, resets on restart)
-- `redis_keyspace_hit_rate` — Redis-level hit rate since last restart
-- `redis_evicted_keys` — non-zero means memory pressure; check Redis memory sizing
-- `cache_version` — current schema version
-- `fallback_rate_limiter` — `"standby"` when Redis is healthy, `"active"` when Redis is down
-
-## Maintenance Mode
-```python
-from utils.maintenance import is_maintenance_mode, enable_maintenance_mode, disable_maintenance_mode
-
-if await is_maintenance_mode():
-    # handled automatically by middleware
-    pass
-# Bypass paths: /api/health, /api/v1/admin/, /maintenance
-```
+## BYOK cache invalidation
+`invalidate_user_llm_cache(user_id)` after key set/delete **and** account deletion. Details: `llm-integration.mdc`.

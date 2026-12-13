@@ -25,7 +25,6 @@ def test_user_to_dict() -> None:
         auth_method=AuthMethod.LOCAL.value,
         full_name="Test User",
         profile_completed=True,
-        profile_completion_percentage=100,
         is_admin=False,
         email_verified=True,
         last_login=now,
@@ -42,12 +41,10 @@ def test_user_resume_asset_to_dict() -> None:
     uid = uuid.uuid4()
     now = datetime.now(timezone.utc)
     asset = UserResumeAsset(
-        id=uuid.uuid4(),
         user_id=uid,
         original_filename="cv.pdf",
         mime_type="application/pdf",
         byte_size=1024,
-        sha256_hex="abc",
         created_at=now,
         updated_at=now,
     )
@@ -58,7 +55,6 @@ def test_user_resume_asset_to_dict() -> None:
 
 def test_user_workflow_preferences_to_dict() -> None:
     prefs = UserWorkflowPreferences(
-        id=uuid.uuid4(),
         user_id=uuid.uuid4(),
         workflow_gate_threshold=0.6,
         auto_generate_documents=True,
@@ -84,7 +80,6 @@ def test_user_profile_to_dict() -> None:
     uid = uuid.uuid4()
     now = datetime.now(timezone.utc)
     profile = UserProfile(
-        id=uuid.uuid4(),
         user_id=uid,
         city="Toronto",
         state="ON",
@@ -111,25 +106,27 @@ def test_workflow_session_to_dict() -> None:
     uid = uuid.uuid4()
     now = datetime.now(timezone.utc)
     session = WorkflowSession(
-        id=uuid.uuid4(),
         session_id="sess-123",
         user_id=uid,
         workflow_status="completed",
         current_phase="done",
         current_agent=None,
-        agent_status=None,
-        completed_agents=None,
-        failed_agents=None,
+        agent_status={"job_analyzer": "completed", "cover_letter_writer": "failed"},
         error_messages=None,
-        warning_messages=None,
         job_input_data=None,
         created_at=now,
         updated_at=now,
     )
     d = session.to_dict()
     assert d["session_id"] == "sess-123"
-    assert d["agent_status"] == {}
-    assert d["completed_agents"] == []
+    assert d["agent_status"] == {
+        "job_analyzer": "completed",
+        "cover_letter_writer": "failed",
+    }
+    assert d["completed_agents"] == ["job_analyzer"]
+    assert d["failed_agents"] == ["cover_letter_writer"]
+    assert d["processing_start_time"] is not None
+    assert d["processing_end_time"] is not None
 
 
 def test_job_application_to_dict() -> None:
@@ -142,7 +139,6 @@ def test_job_application_to_dict() -> None:
         job_title="Engineer",
         company_name="Acme",
         job_url="https://example.com/jobs/1",
-        match_score=0.85,
         status="applied",
         applied_date=now,
         response_date=None,

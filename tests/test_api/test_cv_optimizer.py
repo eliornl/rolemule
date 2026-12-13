@@ -207,7 +207,6 @@ class TestGetCvOptimization:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                 )
@@ -328,7 +327,6 @@ class TestDeleteCvOptimization:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                 )
@@ -354,12 +352,33 @@ class TestDownloadOptimizedCv:
         assert resp.status_code in (401, 403)
 
     @pytest.mark.asyncio
-    async def test_rate_limited_returns_429(self, authed_client):
+    async def test_rate_limited_returns_429(self, authed_client_with_user):
+        # Rate limit is enforced after ownership/presence checks, so the
+        # session must exist (owned, with a result) to reach it.
+        token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
+        sec = get_security_settings()
+        payload = jwt.decode(
+            token,
+            sec.jwt_config["secret_key"],
+            algorithms=[sec.jwt_config["algorithm"]],
+        )
+        uid = uuid.UUID(payload["sub"])
+        session_id = str(uuid.uuid4())
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=session_id,
+                    user_id=uid,
+                    cv_optimization={"optimized_cv": "# Jane Smith\n\nExperience"},
+                )
+            )
+            await db.commit()
+
         with patch(
             "api.cv_optimizer.check_rate_limit",
             AsyncMock(return_value=(False, 0)),
         ):
-            resp = await authed_client.get(f"{BASE}/{SESSION_ID}/download-cv")
+            resp = await authed_client_with_user.get(f"{BASE}/{session_id}/download-cv")
         assert resp.status_code == 429
         data = resp.json()
         assert data.get("error_code") == "RATE_4001"
@@ -380,7 +399,6 @@ class TestDownloadOptimizedCv:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                     cv_optimization={"optimized_cv": "# Jane Smith\n\nExperience"},
@@ -449,7 +467,6 @@ class TestCvOptimizationBackgroundTask:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                     workflow_status=WorkflowStatusEnum.COMPLETED.value,
@@ -582,7 +599,6 @@ class TestCvOptimizerHelpers:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                     cv_optimization={"optimized_cv": "# CV", "best_score": 7.0},
@@ -628,7 +644,6 @@ class TestCvOptimizerStartWithSession:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                     workflow_status=workflow_status,
@@ -735,7 +750,6 @@ class TestCvOptimizerGetAndDownload:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                     cv_optimization=optimization,
@@ -767,7 +781,6 @@ class TestCvOptimizerGetAndDownload:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                     cv_optimization={
@@ -786,7 +799,7 @@ class TestCvOptimizerGetAndDownload:
         assert data["completed_at"] == "2026-01-01T00:00:00+00:00"
 
     @pytest.mark.asyncio
-    async def test_download_docx_fallback_success(self, authed_client_with_user):
+    async def test_download_odt_success_without_soffice(self, authed_client_with_user):
         token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
         sec = get_security_settings()
         uid = uuid.UUID(
@@ -800,7 +813,6 @@ class TestCvOptimizerGetAndDownload:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                     cv_optimization={"optimized_cv": "# Jane\n\nExperience"},
@@ -814,13 +826,14 @@ class TestCvOptimizerGetAndDownload:
             patch("api.cv_optimizer.get_cached_cv_optimization", AsyncMock(return_value=None)),
             patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
             patch(
-                "api.cv_optimizer.markdown_cv_to_docx_bytes",
-                return_value=b"PKfake-docx",
+                "api.cv_optimizer.markdown_cv_to_odt_bytes",
+                return_value=b"PKfake-odt",
             ),
         ):
             resp = await authed_client_with_user.get(f"{BASE}/{session_id}/download-cv")
         assert resp.status_code == 200
-        assert "wordprocessingml" in resp.headers.get("content-type", "")
+        assert "opendocument" in resp.headers.get("content-type", "")
+        assert 'filename="optimized-cv.odt"' in resp.headers.get("content-disposition", "")
 
     @pytest.mark.asyncio
     async def test_download_no_optimization_returns_404(self, authed_client_with_user):
@@ -837,7 +850,6 @@ class TestCvOptimizerGetAndDownload:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                 )
@@ -887,20 +899,20 @@ class TestCvOptimizerExportHelpers:
                 await _generate_cv_html_from_markdown("# Jane", "key")
 
     @pytest.mark.asyncio
-    async def test_export_optimized_cv_file_docx_when_no_soffice(self):
+    async def test_export_optimized_cv_file_odt_when_no_soffice(self):
         from api.cv_optimizer import _export_optimized_cv_file
 
         with (
             patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
             patch(
-                "api.cv_optimizer.markdown_cv_to_docx_bytes",
-                return_value=b"docx-bytes",
+                "api.cv_optimizer.markdown_cv_to_odt_bytes",
+                return_value=b"odt-bytes",
             ),
         ):
             data, mime, name = await _export_optimized_cv_file("# CV", None)
-        assert data == b"docx-bytes"
-        assert name == "optimized-cv.docx"
-        assert "wordprocessingml" in mime
+        assert data == b"odt-bytes"
+        assert name == "optimized-cv.odt"
+        assert "opendocument" in mime
 
     def test_resolve_soffice_path_finds_candidate(self):
         from api.cv_optimizer import _resolve_soffice_path
@@ -931,7 +943,6 @@ class TestCvOptimizerExportHelpers:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                     workflow_status=WorkflowStatusEnum.COMPLETED.value,
@@ -1066,3 +1077,371 @@ class TestCvOptimizerExportHelpers:
             app.dependency_overrides[get_database] = _get_null_pool_db
         assert resp.status_code == 500
 
+
+
+# ---------------------------------------------------------------------------
+# Branch coverage: helpers + endpoint failure paths
+# ---------------------------------------------------------------------------
+
+
+class TestCvOptimizerBranchCoverage:
+    def test_get_user_uuid_str_and_uuid(self):
+        from api.cv_optimizer import _get_user_uuid
+
+        uid = uuid.uuid4()
+        assert _get_user_uuid({"id": str(uid)}) == uid
+        assert _get_user_uuid({"id": uid}) == uid
+        assert _get_user_uuid({"_id": str(uid)}) == uid
+
+    @pytest.mark.asyncio
+    async def test_get_user_api_key_cfg6001_returns_none(self):
+        from api.cv_optimizer import _get_user_api_key
+        from utils.error_responses import no_api_key_error
+
+        with patch(
+            "utils.llm_context.require_user_llm_context",
+            AsyncMock(side_effect=no_api_key_error()),
+        ):
+            assert await _get_user_api_key(AsyncMock(), uuid.uuid4()) is None
+
+    @staticmethod
+    def _uid_from_client(authed_client_with_user) -> uuid.UUID:
+        token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
+        sec = get_security_settings()
+        payload = jwt.decode(
+            token,
+            sec.jwt_config["secret_key"],
+            algorithms=[sec.jwt_config["algorithm"]],
+        )
+        return uuid.UUID(payload["sub"])
+
+    async def _seed_ws(self, authed_client_with_user, **overrides):
+        uid = self._uid_from_client(authed_client_with_user)
+        session_id = str(uuid.uuid4())
+        fields = {
+            "session_id": session_id,
+            "user_id": uid,
+            "workflow_status": WorkflowStatusEnum.COMPLETED.value,
+            "user_data": {"full_name": "Jane Smith"},
+            "job_analysis": {"job_title": "Engineer", "company_name": "Acme"},
+            "job_input_data": {"job_input": "Engineer job text here for the role."},
+        }
+        fields.update(overrides)
+        async with _NullSessionLocal() as db:
+            db.add(WorkflowSession(**fields))
+            await db.commit()
+        return session_id
+
+    @pytest.mark.asyncio
+    async def test_start_in_progress_returns_409_detail(self, authed_client_with_user):
+        session_id = await self._seed_ws(
+            authed_client_with_user,
+            workflow_status="in_progress",
+        )
+        with (
+            patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 60))),
+            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
+        ):
+            resp = await authed_client_with_user.post(f"{BASE}/{session_id}/start")
+        assert resp.status_code == 409
+        assert "still running" in resp.json().get("message", "")
+
+        # Generic else-branch detail for other non-completed statuses.
+        session_id2 = await self._seed_ws(
+            authed_client_with_user,
+            workflow_status="initialized",
+        )
+        with (
+            patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 60))),
+            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
+        ):
+            resp2 = await authed_client_with_user.post(f"{BASE}/{session_id2}/start")
+        assert resp2.status_code == 409
+        assert "has not completed" in resp2.json().get("message", "")
+
+    @pytest.mark.asyncio
+    async def test_start_generic_failure_returns_500(self, authed_client_with_user):
+        session_id = await self._seed_ws(authed_client_with_user)
+        with (
+            patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 60))),
+            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
+            patch(
+                "api.cv_optimizer.set_cv_optimization_running",
+                AsyncMock(side_effect=RuntimeError("kv down")),
+            ),
+        ):
+            resp = await authed_client_with_user.post(f"{BASE}/{session_id}/start")
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_download_session_not_found_404(self, authed_client_with_user):
+        resp = await authed_client_with_user.get(
+            f"{BASE}/{uuid.uuid4()}/download-cv"
+        )
+        assert resp.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_download_no_optimization_404(self, authed_client_with_user):
+        session_id = await self._seed_ws(authed_client_with_user)
+        with patch(
+            "api.cv_optimizer.get_cached_cv_optimization",
+            AsyncMock(return_value=None),
+        ):
+            resp = await authed_client_with_user.get(
+                f"{BASE}/{session_id}/download-cv"
+            )
+        assert resp.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_download_libreoffice_valueerror_503(self, authed_client_with_user):
+        session_id = await self._seed_ws(
+            authed_client_with_user,
+            cv_optimization={"optimized_cv": "# Jane"},
+        )
+        with (
+            patch(
+                "api.cv_optimizer.get_cached_cv_optimization",
+                AsyncMock(return_value=None),
+            ),
+            patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
+            patch(
+                "api.cv_optimizer._export_optimized_cv_file",
+                AsyncMock(side_effect=ValueError("LibreOffice did not produce an output file")),
+            ),
+        ):
+            resp = await authed_client_with_user.get(
+                f"{BASE}/{session_id}/download-cv"
+            )
+        assert resp.status_code == 503
+
+    @pytest.mark.asyncio
+    async def test_download_generic_valueerror_500(self, authed_client_with_user):
+        session_id = await self._seed_ws(
+            authed_client_with_user,
+            cv_optimization={"optimized_cv": "# Jane"},
+        )
+        with (
+            patch(
+                "api.cv_optimizer.get_cached_cv_optimization",
+                AsyncMock(return_value=None),
+            ),
+            patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
+            patch(
+                "api.cv_optimizer._export_optimized_cv_file",
+                AsyncMock(side_effect=ValueError("corrupt markdown structure")),
+            ),
+        ):
+            resp = await authed_client_with_user.get(
+                f"{BASE}/{session_id}/download-cv"
+            )
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_download_quota_429_and_generic_500(self, authed_client_with_user):
+        from utils.llm.errors import LLMError
+
+        session_id = await self._seed_ws(
+            authed_client_with_user,
+            cv_optimization={"optimized_cv": "# Jane"},
+        )
+        with (
+            patch(
+                "api.cv_optimizer.get_cached_cv_optimization",
+                AsyncMock(return_value=None),
+            ),
+            patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
+            patch(
+                "api.cv_optimizer._export_optimized_cv_file",
+                AsyncMock(side_effect=LLMError("429 quota exceeded", status_code=429, provider="gemini")),
+            ),
+        ):
+            resp = await authed_client_with_user.get(
+                f"{BASE}/{session_id}/download-cv"
+            )
+        assert resp.status_code == 429
+
+        with (
+            patch(
+                "api.cv_optimizer.get_cached_cv_optimization",
+                AsyncMock(return_value=None),
+            ),
+            patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
+            patch(
+                "api.cv_optimizer._export_optimized_cv_file",
+                AsyncMock(side_effect=RuntimeError("boom")),
+            ),
+        ):
+            resp = await authed_client_with_user.get(
+                f"{BASE}/{session_id}/download-cv"
+            )
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_delete_failure_returns_500(self, authed_client_with_user):
+        session_id = await self._seed_ws(
+            authed_client_with_user,
+            cv_optimization={"optimized_cv": "# Jane"},
+        )
+        with patch(
+            "api.cv_optimizer.invalidate_cv_optimization",
+            AsyncMock(side_effect=RuntimeError("kv down")),
+        ):
+            resp = await authed_client_with_user.delete(f"{BASE}/{session_id}")
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_background_session_not_found_returns_quietly(self):
+        with (
+            patch("api.cv_optimizer.get_session", real_get_session),
+            patch("api.cv_optimizer.clear_cv_optimization_running", AsyncMock()) as clear,
+        ):
+            await _run_cv_optimization_background(
+                session_id=str(uuid.uuid4()),
+                user_id=str(uuid.uuid4()),
+                user_api_key="key",
+            )
+        clear.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_background_broadcasts_iteration(self, authed_client_with_user):
+        uid = self._uid_from_client(authed_client_with_user)
+        session_id = await self._seed_ws(authed_client_with_user)
+
+        async def _run_with_callback(**kwargs):
+            record = MagicMock(
+                iteration=1, score=8.0, strengths=["clarity"], gaps=[], action_items=["add metric"]
+            )
+            await kwargs["broadcast_iteration_fn"](record)
+            return OptimizationResult(
+                started_at=datetime.now(timezone.utc).isoformat(),
+                completed_at=datetime.now(timezone.utc).isoformat(),
+                stop_reason="score_threshold",
+                config={"max_iterations": 3, "score_threshold": 8.0},
+                status="completed",
+                best_score=8.5,
+                optimized_cv="# Jane Smith",
+                cover_letter="Dear Hiring Team,",
+            )
+
+        iteration_broadcast = AsyncMock()
+        with (
+            patch("api.cv_optimizer.get_session", real_get_session),
+            patch(
+                "api.cv_optimizer.CVOptimizationOrchestrator.run",
+                AsyncMock(side_effect=_run_with_callback),
+            ),
+            patch("api.cv_optimizer.broadcast_cv_optimization_started", AsyncMock()),
+            patch("api.cv_optimizer.broadcast_cv_optimization_iteration", iteration_broadcast),
+            patch("api.cv_optimizer.broadcast_cv_optimization_complete", AsyncMock()),
+            patch("api.cv_optimizer.cache_cv_optimization", AsyncMock()),
+            patch("api.cv_optimizer.clear_cv_optimization_running", AsyncMock()),
+        ):
+            await _run_cv_optimization_background(
+                session_id=session_id,
+                user_id=str(uid),
+                user_api_key="test-key",
+            )
+        iteration_broadcast.assert_awaited_once()
+        assert iteration_broadcast.await_args.kwargs["iteration"] == 1
+
+    @pytest.mark.asyncio
+    async def test_background_broadcast_error_failure_swallowed(self):
+        clear = AsyncMock()
+        with (
+            patch("api.cv_optimizer.get_session", side_effect=RuntimeError("db down")),
+            patch("api.cv_optimizer.report_exception", AsyncMock()),
+            patch(
+                "api.cv_optimizer.broadcast_cv_optimization_error",
+                AsyncMock(side_effect=RuntimeError("ws closed")),
+            ),
+            patch("api.cv_optimizer.clear_cv_optimization_running", clear),
+        ):
+            await _run_cv_optimization_background(
+                session_id=str(uuid.uuid4()),
+                user_id=str(uuid.uuid4()),
+                user_api_key="key",
+            )
+        clear.assert_awaited_once()
+
+
+class TestCvOptimizerRemainingBranches:
+    @pytest.mark.asyncio
+    async def test_get_user_api_key_success_returns_key(self):
+        from api.cv_optimizer import _get_user_api_key
+
+        ctx = MagicMock(user_api_key="sekrit-key")
+        with patch(
+            "utils.llm_context.require_user_llm_context",
+            AsyncMock(return_value=(None, ctx, None)),
+        ):
+            assert await _get_user_api_key(AsyncMock(), uuid.uuid4()) == "sekrit-key"
+
+    @pytest.mark.asyncio
+    async def test_download_empty_cv_text_404(self, authed_client_with_user):
+        uid = TestCvOptimizerBranchCoverage._uid_from_client(authed_client_with_user)
+        session_id = str(uuid.uuid4())
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=session_id,
+                    user_id=uid,
+                    workflow_status=WorkflowStatusEnum.COMPLETED.value,
+                    user_data={"full_name": "Jane Smith"},
+                    job_analysis={"job_title": "Engineer"},
+                    cv_optimization={"optimized_cv": ""},
+                )
+            )
+            await db.commit()
+        with patch(
+            "api.cv_optimizer.get_cached_cv_optimization",
+            AsyncMock(return_value=None),
+        ):
+            resp = await authed_client_with_user.get(
+                f"{BASE}/{session_id}/download-cv"
+            )
+        assert resp.status_code == 404
+        assert "Optimized CV text not found" in resp.json().get("message", "")
+
+    @pytest.mark.asyncio
+    async def test_libreoffice_success_reads_output_file(self):
+        from pathlib import Path
+
+        from api.cv_optimizer import _markdown_cv_to_odt_via_libreoffice
+
+        def _fake_run(cmd, **_kwargs):
+            outdir = Path(cmd[cmd.index("--outdir") + 1])
+            (outdir / "cv.odt").write_bytes(b"odt-bytes")
+            return MagicMock(returncode=0, stderr=b"")
+
+        with (
+            patch(
+                "api.cv_optimizer._generate_cv_html_from_markdown",
+                AsyncMock(return_value="<html>cv</html>"),
+            ),
+            patch("api.cv_optimizer.subprocess.run", side_effect=_fake_run),
+        ):
+            data = await _markdown_cv_to_odt_via_libreoffice(
+                "# CV", "key", "/usr/bin/soffice"
+            )
+        assert data == b"odt-bytes"
+
+
+class TestLibreOfficeNoOutput:
+    @pytest.mark.asyncio
+    async def test_libreoffice_success_without_output_file_raises(self):
+        from api.cv_optimizer import _markdown_cv_to_odt_via_libreoffice
+
+        with (
+            patch(
+                "api.cv_optimizer._generate_cv_html_from_markdown",
+                AsyncMock(return_value="<html>cv</html>"),
+            ),
+            patch(
+                "api.cv_optimizer.subprocess.run",
+                return_value=MagicMock(returncode=0, stderr=b""),
+            ),
+        ):
+            with pytest.raises(ValueError, match="did not produce"):
+                await _markdown_cv_to_odt_via_libreoffice(
+                    "# CV", "key", "/usr/bin/soffice"
+                )

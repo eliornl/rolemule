@@ -1,160 +1,24 @@
 ---
-description: CV Optimizer — iterative hiring-manager loop, background task, Redis lock, application detail tab, CV export
+description: CV Optimizer — loop agents/stops, guard order, three-phase background, ownership-before-cache, export fallback/error map
 globs: agents/cv_optimizer_loop.py,agents/hiring_manager.py,api/cv_optimizer.py,ui/src/pages/cv-optimizer.ts,ui/src/cv-optimizer/**/*.ts,utils/cv_html_normalize.py,utils/cv_docx_export.py,ui/dashboard/application.html
 alwaysApply: false
 ---
 
 # CV Optimizer Feature
 
-## Standalone Agents (NOT in LangGraph workflow)
+Agents: `CVOptimizerAgent` + `CoverLetterFinalizer` (in `agents/cv_optimizer_loop.py`, orchestrated by `CVOptimizationOrchestrator`) + `HiringManagerAgent` (`agents/hiring_manager.py`, separate file). Shared mechanics: two-phase background → `agent-patterns.mdc`; BYOK/CFG → `llm-integration.mdc` (gate is `require_user_llm_context` → `CFG_6001`, **not** server-key/`use_vertex_ai` checks — legacy `_get_user_api_key` is not the gate); WS → `websocket-patterns.mdc`. Tab: 7th, `data-tab="optimize"` (`ui-application-detail.mdc`).
 
-Three agents in `agents/cv_optimizer_loop.py` plus `HiringManagerAgent` in `agents/hiring_manager.py` run **on demand** after a workflow session reaches **`completed`**. They are orchestrated by `CVOptimizationOrchestrator` — never add them to `job_application_workflow.py`.
+## Loop invariants (`agents/cv_optimizer_loop.py`)
+Defaults: 5 iterations, threshold 8.5 (request ranges 2–7 iterations / 7.0–9.5). Last iteration **skips the revise step**. Quota exhaustion ⇒ `status="partial"`, cover letter skipped (loop nuance, not a crash). Iteration callback payload: strengths/gaps/action_items; complete payload: `final_score, stop_reason, iteration_count` (`websocket-patterns.mdc`).
 
-```
-Hiring Manager (evaluate) → convergence check → CV Optimizer (revise) → repeat
-→ Cover Letter Finalizer → optimized CV + cover letter + gap analysis
-```
+## Endpoints & guard order (`api/cv_optimizer.py`)
+Start: **rate-limit first** (10/hr starts, 10/hr downloads) → CFG gate → ownership/status → `analysis_complete` heal (completed prerequisite; heal path `completed|awaiting_confirmation|analysis_complete`) → running lock (30min TTL; result TTL 24h, `utils/cache.py`). JD input: raw input rejected when it is the `"[file content]"` placeholder **or** an http(s) URL — not merely when missing.
+Ownership **before cache** on GET/download/DELETE (PII — cached result of another user must never surface). `409` if already running on start; lock cleared in `finally`.
+Persistence: fresh-session `update().values(cv_optimization=…)` — `flag_modified` only on DELETE path. Stored/returned results pass `_sanitize_optimization_result` (strips editor annotations).
 
-Loop stops when: score ≥ threshold, max iterations reached, score decreases vs best, plateau detected, or **API quota/rate limit** (`stop_reason: api_rate_limit`, `status: partial` — saves best progress so far; cover letter skipped if quota hit before it runs).
+## Background (three-phase)
+Load → loop off-DB → persist, per `agent-patterns.mdc`, plus sanitized complete/error broadcasts above.
 
-Initial CV is composed from the user profile via `_compose_cv_from_profile()`. Job description comes from `job_input_data["job_input"]` with fallback to `_synthesize_jd_from_analysis(job_analysis)` when raw paste text is missing.
-
-## Background Task with Atomic Redis Locking
-
-```python
-from utils.cache import (
-    set_cv_optimization_running,   # Returns False if already locked (409)
-    clear_cv_optimization_running,
-    cache_cv_optimization,
-    get_cached_cv_optimization,    # Unwraps cache_set {"data": ...} wrapper
-    invalidate_cv_optimization,
-    is_cv_optimization_running,
-)
-
-claimed = await set_cv_optimization_running(session_id)
-if not claimed:
-    raise APIError(ErrorCode.RESOURCE_CONFLICT, "CV optimization is already running...", status_code=409)
-
-background_tasks.add_task(_run_cv_optimization_background, session_id=..., user_id=str(user_id), ...)
-```
-
-Always clear the lock in `finally` and broadcast lifecycle events:
-
-```python
-from api.websocket import (
-    broadcast_cv_optimization_started,
-    broadcast_cv_optimization_iteration,
-    broadcast_cv_optimization_complete,
-    broadcast_cv_optimization_error,
-)
-```
-
-Background task uses `get_session()`, not `get_database()`. Top-level `except` must call `await report_exception(exc, user_id=...)` and log with `exc_info=True`.
-
-## API Endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/api/v1/cv-optimizer/{session_id}/start` | Start optimization loop (optional `max_iterations` 2–7, `score_threshold` 7.0–9.5) |
-| `GET` | `/api/v1/cv-optimizer/{session_id}` | Full result (`has_result`, `result`) |
-| `GET` | `/api/v1/cv-optimizer/{session_id}/status` | Running / completed flags |
-| `GET` | `/api/v1/cv-optimizer/{session_id}/download-cv` | Formatted CV download (`.odt` or `.docx`) |
-| `DELETE` | `/api/v1/cv-optimizer/{session_id}` | Clear result (DB + cache); 409 if running |
-
-Rate limits: **10 starts/hour** per user (`{user_id}:cv_optimizer`), **10 downloads/hour** (`{user_id}:cv_optimizer_download`). Redis key prefix: `rate_limit:{identifier}` — dev reset: `redis-cli DEL "rate_limit:{user_uuid}:cv_optimizer_download"`.
-
-## Ownership Before Cache
-
-`get_cv_optimization`, `download_optimized_cv_odt`, and `delete_cv_optimization` **verify `WorkflowSession` ownership in the DB first**, then read cache. Never call `get_cached_cv_optimization()` for a session the user does not own — cached CV/cover letter is PII.
-
-## API Key Gate
-
-Use `no_api_key_error()` (`CFG_6001`) when neither user BYOK nor server `GEMINI_API_KEY` / `use_vertex_ai` is configured:
-
-```python
-server_has_key = bool(getattr(settings, "gemini_api_key", None)) or settings.use_vertex_ai
-if not user_api_key and not server_has_key:
-    raise no_api_key_error(...)
-```
-
-Frontend (`ui/src/pages/cv-optimizer.ts` + `ui/src/cv-optimizer/`) checks `/api/v1/profile/api-key/status` on tab open and shows `#cvo-ai-setup-warning` when no credentials are configured; handles `CFG_6001` on start **and** on download.
-
-## Persistence
-
-- JSONB column: `workflow_sessions.cv_optimization` (migration `20260609_023`)
-- Always `flag_modified(workflow_session, "cv_optimization")` on write
-- Redis cache TTL: **24 h** result, **30 min** running lock (`TTL_CV_OPTIMIZATION`, `TTL_CV_OPTIMIZATION_RUNNING`)
-
-## WebSocket Push
-
-Frontend listens on `window` event `rolemule:ws` (same WS as workflow). Polling fallback: status every few seconds while running.
-
-| WS message type | Meaning |
-|---|---|
-| `cv_optimization_started` | Loop began — hide `#cvo-setup`, show `#cvo-progress` |
-| `cv_optimization_iteration` | One evaluate/revise cycle — update score + iteration log |
-| `cv_optimization_complete` | Result saved — fetch GET result, show `#cvo-results` |
-| `cv_optimization_error` | Failed — toast + return to setup |
-
-## Application Detail Tab (UI)
-
-7th tab: **Optimize CV** (`data-tab="optimize"`, `#pane-optimize`, `#cvOptimizeContent`) — after Resume.
-
-**Setup state** (`#cvo-setup.cvo-setup-empty`) matches Cover Letter / Resume empty states: centered icon, `empty-state-title` / `empty-state-desc`, config grid, **`regen-btn`** “Start Optimization” (not gradient `btn-primary`). Copy uses full tab width via `--tab-empty-padding-x` (same as other empty tabs).
-
-**Section visibility:** only one of `#cvo-setup`, `#cvo-progress`, `#cvo-results` visible. Toggle with `.is-hidden`. Because `#cvo-setup` uses `display: flex` for layout, **must** include companion rule `#cvo-setup.cvo-setup-empty.is-hidden { display: none; }` (same pattern as `.job-badge.is-hidden` — see `security-middleware.mdc`).
-
-**Partial / quota results:** yellow `#cvo-results-notice` banner explains quota; if `cover_letter` is empty show `#cvo-cover-letter-missing` (dashed stub) — **never** put error text inside `.cover-letter-box` or show fake “0 words / Generated” metadata.
-
-TS: `ui/src/pages/cv-optimizer.ts` — `window.initCvOptimizerTab(sessionId)` from `application-detail.ts` on tab activate. Toasts via `window.showApplicationToast`.
-
-| `data-action` | Handler |
-|---|---|
-| `startCvOptimization` | POST `/start` — on success hide setup, show progress |
-| `clearCvOptimization` | DELETE (re-run) |
-| `copyOptimizedCv` / `copyCvoCoverLetter` | Clipboard |
-| `downloadOptimizedCvOdt` | GET `/download-cv` blob |
-
-## CV export (`GET /download-cv`)
-
-Converts stored `optimized_cv` markdown to a downloadable file. **End users never install LibreOffice** — conversion runs on the server.
-
-**Primary path (LibreOffice available):**
-
-1. Gemini converts markdown → HTML (`CV_TO_HTML_SYSTEM_CONTEXT` in `api/cv_optimizer.py`)
-2. **`normalize_cv_export_html()`** in `utils/cv_html_normalize.py` — unwrap `<li><p>`, dedupe bullet paragraphs, rename sections (`RELEVANT EXPERIENCE`, `CORE TECHNOLOGIES`), split combined role headings, reorder contact before title, **convert `<ul>/<li>` to `•` paragraphs** (LibreOffice writerweb8 duplicates list items otherwise)
-3. LibreOffice headless (`soffice --headless --convert-to odt`) → **`.odt`**
-4. Docker: `libreoffice-writer` + `fonts-liberation` in Dockerfile
-5. One Gemini call per download (BYOK or server key)
-
-**Fallback path (no LibreOffice, or non-quota conversion failure):**
-
-- `utils/cv_docx_export.py` — `markdown_cv_to_docx_bytes()` via **`python-docx`**
-- Structured résumé layout (name, contact, bullets, skill categories) → **`.docx`**
-
-**Errors:**
-
-- App rate limit / Gemini quota → **`rate_limit_error()` (429, `RATE_4001`)** — frontend shows toast via `_notify()` / `showApplicationToast`; **no** markdown fallback on 429
-- Gemini quota during export re-raised as 429 (not opaque 500)
-- Other export failures on server ≥500 may fall back to downloading `optimized-cv.md` with warning toast
-
-Legacy `utils/cv_odt_export.py` remains for unit tests only.
-
-Implementation: `_export_optimized_cv_file()` in `api/cv_optimizer.py`.
-
-Score progression chart: **`data-score`** + JS width assignment — never inline `style="width: X%"` (CSP).
-
-## Prerequisite
-
-`workflow_session.workflow_status` must be **`completed`**. Heal `analysis_complete` → `completed` when both resume and cover letter JSONB are already present.
-
-## Testing
-
-```bash
-pytest tests/test_api/test_cv_optimizer.py -v
-pytest tests/test_agents/test_cv_optimizer_loop.py -v
-pytest tests/test_cv_html_normalize.py -v
-pytest tests/test_cv_docx_export.py -v
-```
-
-Ownership-before-cache, download rate-limit (429), and Gemini-quota-on-export tests live in `tests/test_api/test_cv_optimizer.py`.
+## Export (download-cv)
+Fallback order: ODT via LibreOffice (`soffice`) → ODT built-in → DOCX. LLM context is resolved **only when soffice is present** (provider+model passed); markdown truncated to 12,000 chars; 90s timeouts on conversion paths. Quota error re-raised as **429** (no silent fallback on the LibreOffice path). Error map: LibreOffice `ValueError` → **503**; server raises 500 — the `.md` fallback is **client-side** on ≥500 (`ui/src/cv-optimizer/api.ts`), don't add a server-side .md fallback by analogy. Docker: soffice is a vendored service dependency — keep vendor detail in `Dockerfile`, not here.
+UI empty-states/CSS: `ui-application-detail.mdc` (canonical). Tests: `unit-testing.mdc`.

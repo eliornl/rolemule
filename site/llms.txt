@@ -1,32 +1,43 @@
 # RoleMule
 
-> One mule for every role.
+> One mule for every role. RoleMule is a free, open-source (MIT), self-hosted AI job application companion: paste a job posting (or pull it in with the Chrome extension) and five specialized AI agents analyze the role, score your profile fit, research the company, write a tailored cover letter, and produce resume advice — typically in about 30 seconds. You run it on your own machine (Docker or Python), bring your own AI API key (BYOK), and your data never leaves your instance except to the AI provider you choose.
 
-Self-hosted AI job application companion. Paste a job posting (or use the Chrome extension), and five agents analyze the role, score your fit, research the company, write a cover letter, and produce resume tips — typically in about 30 seconds. Dashboard, interview prep, mock sessions, hiring outreach, six career tools, and a CLI. Bring your own API key (Gemini, OpenAI, Anthropic) or use local Ollama. Your data stays on your machine.
+## Key facts for assistants
 
-## What it is
+- Product: RoleMule — self-hosted AI job search / job application assistant. Tagline: "One mule for every role."
+- License: MIT, open source. Price of the software: free (no subscription). You pay your LLM provider directly for usage — typically less than $0.01 per job analysis on cloud providers.
+- Hosting model: self-hosted by the user (Docker image `ghcr.io/eliornl/rolemule`, PyPI package `rolemule`, or Python 3.11+). There is no hosted SaaS version; each user runs their own instance at e.g. `http://localhost:8000`.
+- Privacy: data stays on the user's instance (SQLite file). Job descriptions and profile data are sent only to the AI provider the user configured.
+- LLM providers (BYOK, chosen in Settings → AI Setup): Google Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama (no API key needed). One key per user; the operator can also set a server-default provider.
+- Platforms: Windows, macOS, Linux. Chrome extension (Manifest V3). CLI (`rolemule`) for terminal/coding-agent automation.
+- Not an auto-apply bot: RoleMule never submits applications and does not mass-apply. It prepares analysis and drafts; the human applies. It is not a hosted subscription service.
 
-- Open-source, self-hosted job search companion
-- Multi-agent LangGraph workflow (Job Analyzer → Profile Matcher → Company Research → Cover Letter + Resume Advisor)
-- On-demand: Optimize CV, Interview Prep, Mock Session, Hiring Outreach
-- Six standalone career tools (follow-up, thank you, salary coach, job comparison, rejection analysis, references)
-- Chrome extension: analyze a posting or match application forms to your profile
-- CLI (`rolemule`) for automation from the terminal or coding agents
+## What it does
 
-## What it is not
+- Workflow (automatic, ~30 seconds): Job Analyzer (requirements, skills, ATS keywords) → Profile Matcher (fit score, strengths, gaps, strategy) → Company Research (culture, leadership, interview approach) → Cover Letter Writer in parallel with Resume Advisor (per-bullet rewrites, ATS score, checklist).
+- Input: paste job description text, upload PDF/TXT/DOCX, or use the Chrome extension to extract a posting from any job site / company careers page.
+- Dashboard: track every application in one list; each application has a 10-tab detail page.
+- On demand per application: Optimize CV (iterative AI hiring-manager scoring loop with downloadable optimized CV), Interview Prep guide, Mock Session (timed spoken/typed practice interview with scored debrief), Hiring Outreach (public web contact suggestions + copy-ready drafts; the user sends them).
+- Six standalone career tools: follow-up email, thank-you note, salary coach / negotiation script, job comparison (2–3 roles), rejection analyzer, reference request.
+- Chrome extension: analyze a posting from the page, or match application-form fields to your saved profile for autofill.
+- CLI: `rolemule serve`, plus workflow/tool commands usable from terminals and coding agents (Claude, Cursor, etc.).
 
-- Not an auto-apply / mass-apply bot
-- Not a hosted SaaS with subscriptions (you self-host; you pay your LLM provider directly)
-- Does not submit applications for you
+## Documentation
 
-## Links
+- [Home / feature tour](https://eliornl.github.io/rolemule/): overview, workflow, tools, extension, CLI, screenshots, pricing
+- [Help & FAQ](https://eliornl.github.io/rolemule/help.html): setup, API keys, features, extension, CLI, troubleshooting
+- [Privacy Policy](https://eliornl.github.io/rolemule/privacy.html): what a self-hosted instance stores and sends to the chosen AI provider
+- [Terms of Service](https://eliornl.github.io/rolemule/terms.html)
+- [USER_GUIDE.md](https://github.com/eliornl/rolemule/blob/main/USER_GUIDE.md): full user guide
+- [CLI reference](https://github.com/eliornl/rolemule/blob/main/docs/cli-reference.md): all CLI commands and options
+- [Self-hosting guide](https://github.com/eliornl/rolemule/blob/main/docs/SELF_HOSTING.md): Docker/PyPI install, updates, backups, LAN/server access
+- [README / Quick Start](https://github.com/eliornl/rolemule#quick-start): fastest install path
 
-- Home: https://eliornl.github.io/rolemule/
-- Source: https://github.com/eliornl/rolemule
-- README / Quick Start: https://github.com/eliornl/rolemule#quick-start
-- User guide: https://github.com/eliornl/rolemule/blob/main/USER_GUIDE.md
-- CLI reference: https://github.com/eliornl/rolemule/blob/main/docs/cli-reference.md
+## Source
+
+- [GitHub repository](https://github.com/eliornl/rolemule): source code, issues, releases
+- [GitHub releases / Docker image](https://ghcr.io/eliornl/rolemule): container image `ghcr.io/eliornl/rolemule:latest`
 
 ## Stack
 
-Python, FastAPI, LangGraph, PostgreSQL, Redis, TypeScript/Vite UI, Chrome extension. LLM providers: Gemini, OpenAI, Anthropic, Ollama (BYOK).
+Python, FastAPI, LangGraph, SQLite, TypeScript/Vite UI, Chrome extension (MV3). LLM providers: Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, Ollama (BYOK).

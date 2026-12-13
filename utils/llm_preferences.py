@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Dict, Optional, TYPE_CHECKING
+from typing import Any, Dict, Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -89,6 +89,36 @@ def preferred_model_from_state(
         if not is_valid_model_for_provider(str(provider), resolved):
             return None
     return resolved
+
+
+def resolve_llm_context(
+    state: Optional[Dict[str, Any]],
+    ctx: Optional[Any] = None,
+) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """
+    Resolve (user_api_key, provider, preferred_model) for a workflow agent.
+
+    The BYOK key normally travels on the per-run context (``ctx``, a
+    ``WorkflowContext``) so it is never checkpointed in state. Transition
+    rule: a non-None context key wins; otherwise fall back to a legacy
+    ``state["user_api_key"]`` for direct callers building ad-hoc state dicts.
+
+    Args:
+        state: Workflow state dict (may be None)
+        ctx: Per-run context with a ``user_api_key`` attribute, or None
+
+    Returns:
+        Tuple of (decrypted BYOK key or None, llm_provider or None,
+        preferred model or None)
+    """
+    api_key: Optional[str] = None
+    if ctx is not None and getattr(ctx, "user_api_key", None) is not None:
+        api_key = ctx.user_api_key
+    elif state:
+        api_key = state.get("user_api_key")
+    provider = state.get("llm_provider") if state else None
+    model = preferred_model_from_state(state, api_key)
+    return api_key, provider, model
 
 
 async def load_preferred_model(

@@ -1,160 +1,36 @@
 ---
-description: Google OAuth configuration, secure auth flow, CSRF state, exchange-code pattern
+description: Google OAuth — exchange-code flow, CSRF state, link/unlink, open-redirect prevention (LocalKV store)
 globs: api/auth.py,config/settings.py
 alwaysApply: false
 ---
 
-# Google OAuth Integration
+# Google OAuth
+
+Store is in-process `LocalKV` via the `utils/redis_client.py` shim (no Redis server — `caching-redis.mdc`). State TTL 600s, exchange-code TTL 30s. GETDEL consumption is a lock-guarded pop in `LocalKV`, not Redis ≥6.2 — same one-use guarantee, different mechanism.
 
 ## Configuration
-OAuth is **opt-in** — it activates only when both env vars are set:
+Configured ⇔ `settings.is_google_oauth_configured` (client ID + secret present). ⚠️ `GOOGLE_OAUTH_ENABLED` env field is **inert** — nothing reads it (only the `/oauth/status` response key reuses the name). Setting it alone does nothing. Client secret never reaches the frontend.
 
-```bash
-GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=your-client-secret
-```
+## Endpoints (`api/auth.py`)
+`GET /oauth/status` · `GET /google` (initiate) · `GET /google/callback` (login **and** link, via `link_user_id` in state JSON) · `POST /google/link` (auth required, 10/h/user, rejects already-linked) · `DELETE /google/unlink` (requires an existing password — passwordless Google accounts cannot unlink themselves) · `POST /oauth/exchange-code`.
 
-Check at runtime:
-```python
-settings.is_google_oauth_configured  # bool property
-```
+## Initiation
+- State: `secrets.token_urlsafe(32)`, stored server-side only (LocalKV), never embedded in the state string returned to Google. Store failure **aborts** initiation (no traffic without state). Params: `access_type=offline`, `prompt=select_account`, standard scopes.
+- Redirect target validation is **tolerant here**: a non-relative value falls back to `/dashboard` with a warning. (Callback validation is strict — below.)
 
-## OAuth Flow (3-step — never puts the JWT in a URL)
+## Callback (order is load-bearing)
+1. GETDEL-consume state (one-use; replay impossible).
+2. Exchange code + fetch userinfo (`httpx.Timeout(10.0)` both calls). New-user record: `email, full_name, google_id` from userinfo **plus** `password_hash=None, auth_method='google', profile_completed=False, last_login`. There is **no `profile_picture`** field — never reference `user.profile_picture`/`avatar`.
+3. **Anti-takeover:** email matching an *unlinked local* account is **blocked** (`?error=google_link_required`) — never auto-link by email, never merge silently.
+4. Returning users: lockout enforced. Link conflicts redirect `google_already_linked_to_other`; incomplete profiles force-redirect to `/profile/setup` (overrides requested redirect).
+5. Errors redirect with opaque codes (`oauth_failed, invalid_state, service_unavailable, token_exchange_failed, no_access_token, userinfo_failed, missing_user_info, google_link_required, account_locked, link_user_not_found, oauth_error`) — the catalog lives in the callback (`api/auth.py`); keep frontend handling generic.
+6. Redirect validation here is a hard **reset** to `/dashboard` for anything non-relative (must start `/`, not `//`).
 
-| Step | Endpoint | Who calls it |
-|------|----------|-------------|
-| 1. Initiate | `GET /api/v1/auth/google` | Browser |
-| 2. Callback | `GET /api/v1/auth/google/callback` | Google redirect |
-| 3. Exchange | `POST /api/v1/auth/oauth/exchange-code` | Frontend JS |
+## Exchange code (the only JWT delivery path)
+- **Never put a JWT in a redirect URL.** Callback redirects with a one-time code; frontend exchanges it once for the token. Store failure aborts (no code-less redirect).
+- Failure statuses differ: invalid/expired code → **422** (`validation_error`); cache unavailable → **503** (`external_service_error`). Don't document a flat "400".
+- Frontend: use the shared helper (`exchangeOAuthCodeIfPresent` in `ui/src/profile-setup/api.ts` — stores both `access_token` and `authToken`); exchange **first** in `DOMContentLoaded`, before other init. Don't paste a third variant into new pages.
+- "Continue with Google" appears on both login and register pages (`ui/auth/*.html`).
 
-### Step 1 — Initiate
-- Validates `redirect_url` is a **relative path only** (starts with `/`, not `//`).
-- Generates a `secrets.token_urlsafe(32)` CSRF state token.
-- Stores `{"redirect": safe_redirect}` in Redis under `oauth_state:{state}` with **10-minute TTL**.
-- Rejects the request (503) if Redis is unavailable — never sends OAuth traffic without a verifiable state.
-
-### Step 2 — Callback
-- Atomically reads **and** deletes `oauth_state:{state}` with a single Redis `GETDEL` call (requires Redis ≥ 6.2). If the key is absent or expired, redirects to `/auth/login?error=invalid_state` — **never proceeds**.
-  - **Do not split this into `GET` + `DELETE`** — a race condition would let two concurrent callbacks both pass validation with the same state code.
-- Re-validates the `redirect` path from Redis (relative-only check).
-- Exchanges the Google code via `httpx.AsyncClient(timeout=httpx.Timeout(10.0))`. Both the token exchange and user-info fetch must specify a timeout — without one the worker hangs indefinitely if Google is slow.
-- Creates or updates the `User` record (new user → create; returning user → update).
-- Issues a `_make_jwt(...)` for the user.
-- Stores the JWT in Redis under `oauth_code:{exchange_code}` with **30-second TTL**.
-- Redirects to `{redirect_path}?code={exchange_code}` — **the JWT never appears in a URL**.
-
-### Step 3 — Exchange
-```python
-# Frontend calls this immediately after the OAuth redirect lands
-POST /api/v1/auth/oauth/exchange-code
-{"code": "<exchange_code_from_url>"}
-
-# Response
-{"access_token": "<jwt>", "token_type": "bearer"}
-```
-The exchange code is deleted from Redis on first use (one-time only).
-If the code is missing or expired the endpoint returns HTTP 400.
-
-### Frontend — `exchangeOAuthCodeIfPresent()` (required on every OAuth landing page)
-
-Every page that can receive an OAuth redirect (`/profile/setup`, `/dashboard`) **must** call `exchangeOAuthCodeIfPresent()` as the very first thing in `DOMContentLoaded` — before any auth check. Without this, `checkAuthentication()` fires first, finds no JWT in localStorage (it hasn't been exchanged yet), and immediately redirects to `/auth/login`.
-
-```javascript
-async function exchangeOAuthCodeIfPresent() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const code = urlParams.get('code');
-    if (!code) return false;
-    // Remove ?code= from the URL immediately so a refresh doesn't replay it.
-    urlParams.delete('code');
-    history.replaceState(null, '', window.location.pathname + (urlParams.toString() ? '?' + urlParams.toString() : ''));
-    try {
-        const API_BASE = (window.APP_CONFIG && window.APP_CONFIG.apiBase) || '/api/v1';
-        const response = await fetch(`${API_BASE}/auth/oauth/exchange-code`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code }),
-        });
-        if (!response.ok) return false;
-        const data = await response.json();
-        const token = data.access_token;
-        if (!token) return false;
-        setAuthToken(token); // stores in localStorage under both 'access_token' and 'authToken'
-        return true;
-    } catch (err) {
-        console.error('OAuth code exchange failed:', err.message);
-        return false;
-    }
-}
-
-// DOMContentLoaded must be async — await the exchange BEFORE the auth check
-document.addEventListener('DOMContentLoaded', async function () {
-    await exchangeOAuthCodeIfPresent();
-    checkAuthentication(); // now safe — token is in localStorage if OAuth flow
-});
-```
-
-### New Google OAuth Users — Welcome Email
-
-When a new user is created via the Google OAuth callback (first-time "Continue with Google"), `send_welcome_email` is called immediately after the user record is committed — no verification step is needed since Google has already verified the email. Returning Google users (already have `google_id`) do **not** get another welcome email.
-
-```python
-# In api/auth.py — Google OAuth callback, new user branch only
-try:
-    _email_service = get_email_service()
-    if _email_service.is_configured():
-        await _email_service.send_welcome_email(to_email=email, user_name=full_name)
-except Exception as _welcome_err:
-    logger.warning(f"Failed to send welcome email for Google user: {_welcome_err}")
-```
-
-### Google OAuth Button Text
-
-Both login and register pages use **"Continue with Google"** — not "Sign in with Google" or "Sign up with Google". The backend handles both new and returning users through the same callback, so there is no need for separate buttons. A first-time "Continue with Google" automatically creates an account.
-
-## CSRF State — What Never To Do
-- **Never** embed the redirect URL in the state string itself.  
-  ❌ `state = f"{token}|{redirect_url}"`  
-  ✅ Store redirect in Redis, send only the opaque token as state.
-- **Never** skip the Redis lookup and just trust whatever state Google sends back.
-- **Never** use `GET` then `DELETE` separately — always `GETDEL` atomically.
-
-## Open Redirect — What Never To Do
-- **Never** use a user-supplied redirect URL without validation.
-- Allowed: any string that starts with `/` and does **not** start with `//`.
-- Blocked: absolute URLs (`https://evil.com`), protocol-relative URLs (`//evil.com`).
-
-## User Data Stored from Google OAuth
-
-Only three fields are stored on the `User` record from a Google sign-in:
-
-| Field | Source |
-|---|---|
-| `email` | `userinfo.email` |
-| `full_name` | `userinfo.name` |
-| `google_id` | `userinfo.id` |
-
-**Profile picture is NOT stored.** Google's userinfo endpoint also returns `picture` but the callback does not read or persist it. Never reference `user.profile_picture`, `user.avatar`, or any similar field — it does not exist on the `User` model. If a profile picture UI is ever added, it must be fetched from Google at display time or stored separately.
-
-## Database Field
-```python
-# User model — google_id is unique and indexed
-google_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, unique=True, index=True)
-auth_method: Mapped[str] = mapped_column(String(50), default=AuthMethod.LOCAL.value)
-```
-
-## Mixed Auth
-`password_hash` is `nullable` to support OAuth-only accounts (no password set).
-
-## Frontend Availability Check
-Before showing the "Sign in with Google" button, call:
-```
-GET /api/v1/auth/oauth/status
-```
-Response includes `google_oauth_enabled: bool`.
-
-## Security Summary
-- CSRF state is stored in Redis and verified + consumed in the callback (not just compared in-process).
-- JWT is never placed in a redirect URL — only a short-lived one-time code is.
-- Redirect destination is validated as a relative path in both initiation and callback.
-- Error details from Google or internal exceptions are never forwarded to the browser via redirect params.
-- `client_secret` is never exposed to the frontend.
+## New-user welcome email
+Sent in-callback after commit (Google already verified the email), existing users never re-welcomed (`email-and-misc-utils.mdc`). Failure log uses `%s` + `sanitize_log_value()` — never f-string the email/exception.

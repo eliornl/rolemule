@@ -3,6 +3,7 @@ API endpoints for hiring outreach generation.
 Provides on-demand hiring contact suggestions and draft messages for completed job applications.
 """
 
+import copy
 import uuid
 import logging
 from typing import Dict, Any, Optional
@@ -10,7 +11,7 @@ from typing import Dict, Any, Optional
 from fastapi import APIRouter, Depends, status, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, update
 from sqlalchemy.orm.attributes import flag_modified
 
 from utils.auth import get_current_user
@@ -443,8 +444,8 @@ async def _generate_hiring_outreach_background(
         llm_provider: Resolved LLM provider (gemini, openai, anthropic, ollama)
     """
     try:
+        # Phase 1: load inputs in a short-lived session (no DB connection held during the LLM call)
         async with get_session() as db:
-            # Get workflow session
             result = await db.execute(
                 select(WorkflowSession).where(WorkflowSession.session_id == session_id)
             )
@@ -458,42 +459,48 @@ async def _generate_hiring_outreach_background(
                 return
 
             ws_user_id = user_id or str(workflow_session.user_id)
+            job_analysis = copy.deepcopy(workflow_session.job_analysis or {})
+            company_research = copy.deepcopy(workflow_session.company_research or {})
+            profile_matching = copy.deepcopy(workflow_session.profile_matching or {})
+            user_profile = copy.deepcopy(workflow_session.user_data or {})
 
-            # Notify clients that generation is underway
-            await broadcast_hiring_outreach_started(ws_user_id, session_id)
+        # Notify clients that generation is underway
+        await broadcast_hiring_outreach_started(ws_user_id, session_id)
 
-            # Initialize agent
-            agent = HiringOutreachAgent()
+        # Generate hiring outreach (outside any DB session)
+        agent = HiringOutreachAgent()
+        hiring_outreach = await agent.generate(
+            job_analysis=job_analysis,
+            company_research=company_research,
+            profile_matching=profile_matching,
+            user_profile=user_profile,
+            user_api_key=user_api_key,
+            model=preferred_model,
+            llm_provider=llm_provider,
+        )
 
-            # Generate hiring outreach
-            hiring_outreach = await agent.generate(
-                job_analysis=workflow_session.job_analysis or {},
-                company_research=workflow_session.company_research or {},
-                profile_matching=workflow_session.profile_matching or {},
-                user_profile=workflow_session.user_data or {},
-                user_api_key=user_api_key,
-                model=preferred_model,
-                llm_provider=llm_provider,
+        # Sanitize all string values before storing to prevent XSS when rendered
+        hiring_outreach = sanitize_llm_output(hiring_outreach)
+
+        # Phase 2: persist in a fresh session
+        async with get_session() as db:
+            await db.execute(
+                update(WorkflowSession)
+                .where(WorkflowSession.session_id == session_id)
+                .values(hiring_outreach=hiring_outreach)
             )
-
-            # Sanitize all string values before storing to prevent XSS when rendered
-            hiring_outreach = sanitize_llm_output(hiring_outreach)
-
-            # Save to database
-            workflow_session.hiring_outreach = hiring_outreach
-            flag_modified(workflow_session, "hiring_outreach")
             await db.commit()
 
-            # Cache result
-            await cache_hiring_outreach(session_id, hiring_outreach)
+        # Cache result
+        await cache_hiring_outreach(session_id, hiring_outreach)
 
-            logger.info(
-                'Hiring outreach generated successfully for session %s',
-                sanitize_log_value(session_id),
-            )
+        logger.info(
+            'Hiring outreach generated successfully for session %s',
+            sanitize_log_value(session_id),
+        )
 
-            # Notify clients that generation completed
-            await broadcast_hiring_outreach_complete(ws_user_id, session_id)
+        # Notify clients that generation completed
+        await broadcast_hiring_outreach_complete(ws_user_id, session_id)
 
     except Exception as e:
         logger.error(
@@ -504,14 +511,15 @@ async def _generate_hiring_outreach_background(
         )
         await report_exception(e, user_id=user_id)
         try:
-            ws_user_id = user_id or session_id
-            await broadcast_hiring_outreach_error(
-                ws_user_id, session_id, "Hiring outreach generation failed"
-            )
+            if user_id:
+                await broadcast_hiring_outreach_error(
+                    user_id, session_id, "Hiring outreach generation failed"
+                )
         except Exception as broadcast_err:
             logger.debug(
                 'Failed to broadcast hiring outreach error (WebSocket may be closed): %s',
                 sanitize_log_value(broadcast_err),
+                exc_info=True,
             )
     finally:
         # Always clear the generating flag so clients don't get stuck on is_generating=True

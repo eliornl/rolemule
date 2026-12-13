@@ -46,7 +46,6 @@ async def _seed_application(
                 job_title="Backend Engineer",
                 company_name="Acme Corp",
                 status=ApplicationStatus.COMPLETED.value,
-                match_score=0.82,
                 created_at=now,
                 updated_at=now,
             )

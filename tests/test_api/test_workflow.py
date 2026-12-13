@@ -49,6 +49,20 @@ class TestWorkflowStart:
         assert resp.status_code in (400, 422)
 
     @pytest.mark.asyncio
+    async def test_validation_error_releases_creation_lock(self, authed_client):
+        """Regression: validation raises after lock acquisition must release
+        workflow_creating:{user_id} so an immediate retry isn't blocked."""
+        mock_redis = AsyncMock()
+        mock_redis.set = AsyncMock(return_value=True)
+        mock_redis.delete = AsyncMock()
+        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+            resp = await authed_client.post(f"{BASE}/start", data={})
+        assert resp.status_code in (400, 422)
+        assert mock_redis.delete.await_count >= 1
+        deleted_key = mock_redis.delete.await_args.args[0]
+        assert deleted_key.startswith("workflow_creating:")
+
+    @pytest.mark.asyncio
     async def test_start_with_text_input_returns_session_or_error(self, authed_client):
         """A valid text input should return 200/202 (session created) or validation error."""
         with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
@@ -201,7 +215,6 @@ class TestWorkflowStartDuplicate:
             )
             session.add(
                 UserProfile(
-                    id=uuid.uuid4(),
                     user_id=uid,
                     professional_title="Engineer",
                     years_experience=5,
@@ -245,7 +258,7 @@ class TestWorkflowStartDuplicate:
             "config.settings.get_settings",
             return_value=MagicMock(
                 gemini_api_key=DUMMY_GEMINI_API_KEY,
-                use_cloud_tasks=False,
+
                 use_vertex_ai=False,
             ),
         ):
@@ -285,7 +298,6 @@ class TestWorkflowStartDuplicate:
             )
             session.add(
                 UserProfile(
-                    id=uuid.uuid4(),
                     user_id=uid,
                     professional_title="Engineer",
                     years_experience=5,
@@ -316,7 +328,6 @@ class TestWorkflowStartDuplicate:
 
         mock_settings = MagicMock(
             gemini_api_key=DUMMY_GEMINI_API_KEY,
-            use_cloud_tasks=False,
             use_vertex_ai=False,
         )
 

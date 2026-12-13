@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Help & FAQ | {{ app_name or "RoleMule" }}{% endblock %}
 {% block description %}Get help with RoleMule - FAQ, guides, and support{% endblock %}
+{% block robots %}index, follow, max-image-preview:large, max-snippet:-1{% endblock %}
 {% block extra_head %}
 <style nonce="{{ request.state.csp_nonce | default('') }}">
         .navbar {
@@ -572,7 +573,7 @@
                                 <li>A final <strong>cover letter</strong> is generated to match the best-scoring CV</li>
                             </ol>
                             <p>You can configure max iterations (2–7) and the score threshold (7.0–9.5) before starting. When you click <strong>Start Optimization</strong>, the setup panel hides and progress appears. Results include the optimized CV, cover letter, gap analysis (skills that could not be fixed by rephrasing alone), and a full iteration history. Copy buttons and <strong>Download CV</strong> are available when complete.</p>
-                            <p><strong>Download CV</strong> runs on the RoleMule server — you do not need LibreOffice on your computer. Docker deployments return a formatted <code>.odt</code> file (Gemini HTML → layout normalizer → LibreOffice). Local dev without LibreOffice returns a Word <code>.docx</code> with proper bullets and section layout. Rate limits and quota errors show as toasts, not as a markdown file download.</p>
+                            <p><strong>Download CV</strong> runs on the RoleMule server — you do not need LibreOffice on your computer. Downloads return a formatted <code>.odt</code> file generated on the server (LibreOffice when installed, otherwise the built-in converter — no LibreOffice needed in Docker). Word <code>.docx</code> is only a last-resort fallback if ODT generation fails. Rate limits and quota errors show as toasts, not as a markdown file download.</p>
                             <p>If the loop stops early due to API quota, the best CV reached is saved; a banner explains what happened and the cover letter section shows an empty state if it could not be generated.</p>
                             <p>Requires an AI provider configured in Settings → AI Setup (or Vertex AI if your operator enabled it). Rate limit: <strong>10 optimization runs per hour</strong>, <strong>10 CV downloads per hour</strong>.</p>
                         </div>

@@ -7,10 +7,12 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Dict, Optional, Any
-from workflows.state_schema import WorkflowState, ResumeRecommendationsResult
+from workflows.state_schema import WorkflowContext, WorkflowState, ResumeRecommendationsResult
 from utils.llm_parsing import parse_json_from_llm_response
-from utils.llm_preferences import preferred_model_from_state
+from utils.llm_preferences import resolve_llm_context
 from utils.logging_config import sanitize_log_value
+from utils.text_processing import as_dict, item_text, join_strs, safe_float, text_or
+from utils.llm.constants import DEFAULT_MAX_TOKENS
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +21,7 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 
 LLM_TEMPERATURE: float = 0.25  # Low for consistent, practical advice
-LLM_MAX_TOKENS: int = 16000  # Aligned with unified agent output cap
+LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS  # Aligned with unified agent output cap
 LLM_TIMEOUT: float = 90.0  # Longer timeout for detailed analysis
 
 # =============================================================================
@@ -196,17 +198,23 @@ class ResumeAdvisorAgent:
         if gemini_client is None:
             raise TypeError("gemini_client cannot be None")
         self.gemini_client: Any = gemini_client
+        self._current_user_api_key: Optional[str] = None
+        self._current_llm_provider: Optional[str] = None
         logger.info("Resume Advisor Agent initialized")
 
-    async def process(self, state: WorkflowState) -> WorkflowState:
+    async def process(
+        self, state: WorkflowState, ctx: Optional[WorkflowContext] = None
+    ) -> Dict[str, Any]:
         """
         Process resume advisory analysis using expert LLM consultation.
 
         Args:
             state: Current workflow state containing all analysis results
+            ctx: Per-run context carrying the BYOK key (never checkpointed).
+                Falls back to ``state["user_api_key"]`` for direct callers.
 
         Returns:
-            Updated workflow state with structured resume recommendations
+            Partial update ``{"resume_recommendations": {...}}``
 
         Raises:
             ValueError: If required data is missing
@@ -216,9 +224,13 @@ class ResumeAdvisorAgent:
         logger.info('Starting resume advisory for session %s', sanitize_log_value(session_id))
         start_time = datetime.now(timezone.utc)
 
-        # Store user API key for use in LLM calls (BYOK mode)
-        self._current_user_api_key = state.get("user_api_key")
-        self._current_llm_provider = state.get("llm_provider")
+        # Store user API key for use in LLM calls (BYOK mode), and resolve
+        # the preferred model once here (passed down as a parameter).
+        (
+            self._current_user_api_key,
+            self._current_llm_provider,
+            user_model,
+        ) = resolve_llm_context(state, ctx)
 
         try:
             # Extract and validate required data
@@ -228,9 +240,6 @@ class ResumeAdvisorAgent:
             company_research: Optional[Dict[str, Any]] = state.get("company_research")
             prefs: Dict[str, Any] = state.get("workflow_preferences") or {}
             resume_length: str = prefs.get("resume_length", "concise")
-            user_model: Optional[str] = preferred_model_from_state(
-                state, self._current_user_api_key
-            )
 
             if not user_profile:
                 raise ValueError("User profile is required for resume advisory")
@@ -255,16 +264,13 @@ class ResumeAdvisorAgent:
             result.comprehensive_advice = recommendations
             result.processing_time = recommendations["processing_time"]
 
-            # Store in state
-            state["resume_recommendations"] = result.to_dict()
-
             logger.info('Resume advisory completed for session %s', sanitize_log_value(session_id))
+
+            return {"resume_recommendations": result.to_dict()}
 
         except Exception as e:
             logger.error("Resume advisory failed: %s", sanitize_log_value(str(e)), exc_info=True)
             raise
-
-        return state
 
     async def _generate_recommendations(
         self,
@@ -325,7 +331,7 @@ class ResumeAdvisorAgent:
                     max_tokens=LLM_MAX_TOKENS,
                     user_api_key=self._current_user_api_key,
                     model=user_model,
-                    provider=getattr(self, "_current_llm_provider", None),
+                    provider=self._current_llm_provider,
                 ),
                 timeout=LLM_TIMEOUT,
             )
@@ -367,7 +373,7 @@ class ResumeAdvisorAgent:
             profile.get("state", ""),
             profile.get("country", ""),
         ]
-        location = ", ".join([p for p in location_parts if p])
+        location = ", ".join(str(p) for p in location_parts if p)
         if location:
             sections.append(f"Location: {location}")
 
@@ -389,25 +395,29 @@ class ResumeAdvisorAgent:
         # Skills
         skills = profile.get("skills", [])
         if skills:
-            sections.append(f"\nSkills: {', '.join(skills)}")
+            sections.append(f"\nSkills: {join_strs(skills, limit=30)}")
 
         # Experience
         work_exp = profile.get("work_experience", [])
-        if work_exp:
+        if isinstance(work_exp, list) and work_exp:
             sections.append("\nWork Experience:")
             for i, exp in enumerate(work_exp, 1):
+                if not isinstance(exp, dict):
+                    continue
                 title = exp.get("job_title", "N/A")
                 company = exp.get("company", exp.get("company_name", "N/A"))
                 start = exp.get("start_date", "N/A")
                 end = exp.get("end_date", "Present")
                 sections.append(f"\n{i}. {title} at {company} ({start} - {end})")
                 if exp.get("description"):
-                    sections.append(f"   {exp['description']}")
+                    sections.append(f"   {str(exp['description'])[:500]}")
 
         edu_rows = profile.get("education", []) or []
-        if edu_rows:
+        if isinstance(edu_rows, list) and edu_rows:
             sections.append("\nEducation:")
             for i, edu in enumerate(edu_rows, 1):
+                if not isinstance(edu, dict):
+                    continue
                 deg = edu.get("degree", "N/A")
                 inst = edu.get("institution", "N/A")
                 start = edu.get("start_date", "N/A")
@@ -433,7 +443,7 @@ class ResumeAdvisorAgent:
             job.get("job_state", ""),
             job.get("job_country", ""),
         ]
-        location = ", ".join([p for p in location_parts if p])
+        location = ", ".join(str(p) for p in location_parts if p)
         if location:
             sections.append(f"Location: {location}")
 
@@ -443,29 +453,29 @@ class ResumeAdvisorAgent:
         # Skills
         required_skills = job.get("required_skills", [])
         if required_skills:
-            sections.append(f"\nRequired Skills: {', '.join(required_skills)}")
+            sections.append(f"\nRequired Skills: {join_strs(required_skills, limit=30)}")
 
         soft_skills = job.get("soft_skills", [])
         if soft_skills:
-            sections.append(f"Soft Skills: {', '.join(soft_skills)}")
+            sections.append(f"Soft Skills: {join_strs(soft_skills, limit=15)}")
 
         # Qualifications
         required_quals = job.get("required_qualifications", [])
-        if required_quals:
+        if isinstance(required_quals, list) and required_quals:
             sections.append("\nRequired Qualifications:")
             for q in required_quals:
-                sections.append(f"  • {q}")
+                sections.append(f"  • {item_text(q)}")
 
         preferred_quals = job.get("preferred_qualifications", [])
-        if preferred_quals:
+        if isinstance(preferred_quals, list) and preferred_quals:
             sections.append("\nPreferred Qualifications:")
             for q in preferred_quals:
-                sections.append(f"  • {q}")
+                sections.append(f"  • {item_text(q)}")
 
         # ATS Keywords
         ats_keywords = job.get("ats_keywords", [])
         if ats_keywords:
-            sections.append(f"\nATS Keywords: {', '.join(ats_keywords)}")
+            sections.append(f"\nATS Keywords: {join_strs(ats_keywords, limit=30)}")
 
         return "\n".join(sections)
 
@@ -477,47 +487,44 @@ class ResumeAdvisorAgent:
         sections = []
 
         # Executive summary from new format
-        exec_summary = matching.get("executive_summary", {})
+        exec_summary = as_dict(matching.get("executive_summary"))
         if exec_summary:
             sections.append(f"Overall Assessment: {exec_summary.get('fit_assessment', 'N/A')}")
             sections.append(f"Recommendation: {exec_summary.get('recommendation', 'N/A')}")
             sections.append(f"Verdict: {exec_summary.get('one_line_verdict', 'N/A')}")
 
         # Scores
-        sections.append(f"\nQualification Score: {matching.get('qualification_score', 0):.2f}")
-        sections.append(f"Preference Score: {matching.get('preference_score', 0):.2f}")
-        sections.append(f"Overall Score: {matching.get('overall_score', 0):.2f}")
+        sections.append(f"\nQualification Score: {safe_float(matching.get('qualification_score')):.2f}")
+        sections.append(f"Preference Score: {safe_float(matching.get('preference_score')):.2f}")
+        sections.append(f"Overall Score: {safe_float(matching.get('overall_score')):.2f}")
 
         # Skills analysis from new format
-        qual_analysis = matching.get("qualification_analysis", {})
-        skills_assessment = qual_analysis.get("skills_assessment", {})
+        qual_analysis = as_dict(matching.get("qualification_analysis"))
+        skills_assessment = as_dict(qual_analysis.get("skills_assessment"))
         if skills_assessment:
             matched = skills_assessment.get("matched_skills", [])
-            if matched:
-                skill_names = [s.get("skill", s) if isinstance(s, dict) else s for s in matched[:10]]
-                sections.append(f"\nMatched Skills: {', '.join(skill_names)}")
+            if isinstance(matched, list) and matched:
+                sections.append(f"\nMatched Skills: {join_strs(matched, limit=10)}")
 
             missing = skills_assessment.get("missing_critical_skills", [])
-            if missing:
-                skill_names = [s.get("skill", s) if isinstance(s, dict) else s for s in missing[:10]]
-                sections.append(f"Missing Skills: {', '.join(skill_names)}")
+            if isinstance(missing, list) and missing:
+                sections.append(f"Missing Skills: {join_strs(missing, limit=10)}")
 
             hidden = skills_assessment.get("hidden_skills", [])
-            if hidden:
-                skill_names = [s.get("skill", s) if isinstance(s, dict) else s for s in hidden[:5]]
-                sections.append(f"Hidden Skills (likely have): {', '.join(skill_names)}")
+            if isinstance(hidden, list) and hidden:
+                sections.append(f"Hidden Skills (likely have): {join_strs(hidden, limit=5)}")
 
         # Application strategy from new format
-        app_strategy = matching.get("application_strategy", {})
+        app_strategy = as_dict(matching.get("application_strategy"))
         if app_strategy:
             talking_points = app_strategy.get("key_talking_points", [])
-            if talking_points:
+            if isinstance(talking_points, list) and talking_points:
                 sections.append("\nKey Points to Emphasize:")
                 for point in talking_points[:5]:
                     sections.append(f"  • {point}")
 
             concerns = app_strategy.get("address_these_concerns", [])
-            if concerns:
+            if isinstance(concerns, list) and concerns:
                 sections.append("\nConcerns to Address:")
                 for concern in concerns[:3]:
                     if isinstance(concern, dict):
@@ -539,15 +546,14 @@ class ResumeAdvisorAgent:
         if company.get("industry"):
             sections.append(f"Industry: {company['industry']}")
 
-        if company.get("mission_vision"):
-            mission = company["mission_vision"]
+        mission = text_or(company.get("mission_vision"))
+        if mission:
             if len(mission) > 300:
                 mission = mission[:300] + "..."
             sections.append(f"\nMission: {mission}")
 
         if company.get("core_values"):
-            values = company["core_values"][:5]
-            sections.append(f"Core Values: {', '.join(values)}")
+            sections.append(f"Core Values: {join_strs(company['core_values'], limit=5)}")
 
         return "\n".join(sections) if sections else "Limited company information available"
 

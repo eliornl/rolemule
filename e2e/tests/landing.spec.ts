@@ -241,7 +241,7 @@ test.describe('3. Hero Section', () => {
   test('hero title contains tagline "One mule for every role"', async ({ page }) => {
     const title = page.locator('.hero-title');
     await expect(title).toBeVisible();
-    await expect(title).toContainText(/One mule for every role/i);
+    await expect(title).toContainText(/One mule for\s+every role/i);
   });
 
   test('hero title does not use old Job Search Companion headline', async ({ page }) => {
@@ -312,7 +312,7 @@ test.describe('4. Tech Stack Bar', () => {
     await expect(page.locator('.tech-bar-label')).toContainText(/Built with/i);
   });
 
-  const techTags = ['Python', 'FastAPI', 'PostgreSQL', 'Redis', 'Google Gemini', 'OpenAI', 'Anthropic', 'Ollama', 'LangGraph', 'Docker'];
+  const techTags = ['Python', 'FastAPI', 'SQLite', 'In-Process Cache', 'Google Gemini', 'OpenAI', 'Anthropic', 'Ollama', 'LangGraph', 'Docker'];
   for (const tag of techTags) {
     test(`tech tag "${tag}" is visible`, async ({ page }) => {
       const tagEl = page.locator('.tech-bar-tags span').filter({ hasText: tag });

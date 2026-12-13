@@ -47,8 +47,8 @@ def test_extract_text_from_file_no_filename() -> None:
 
 
 def test_extract_text_from_pdf_import_error() -> None:
-    with patch.dict("sys.modules", {"fitz": None}):
-        with pytest.raises(ValueError, match="PyMuPDF"):
+    with patch.dict("sys.modules", {"pypdf": None}):
+        with pytest.raises(ValueError, match="pypdf"):
             extract_text_from_pdf(b"%PDF")
 
 
@@ -141,23 +141,20 @@ def test_supported_extensions() -> None:
 
 
 def test_extract_text_from_pdf_success() -> None:
-    mock_doc = MagicMock()
     mock_page = MagicMock()
-    mock_page.get_text.return_value = "Page one text"
-    mock_doc.__iter__ = MagicMock(return_value=iter([mock_page]))
-    mock_fitz = MagicMock()
-    mock_fitz.open.return_value = mock_doc
+    mock_page.extract_text.return_value = "Page one text"
+    mock_pypdf = MagicMock()
+    mock_pypdf.PdfReader.return_value.pages = [mock_page]
 
-    with patch.dict("sys.modules", {"fitz": mock_fitz}):
+    with patch.dict("sys.modules", {"pypdf": mock_pypdf}):
         text = extract_text_from_pdf(b"%PDF-1.4 fake")
     assert "Page one text" in text
-    mock_doc.close.assert_called_once()
 
 
 def test_extract_text_from_pdf_processing_error() -> None:
-    mock_fitz = MagicMock()
-    mock_fitz.open.side_effect = RuntimeError("corrupt pdf")
-    with patch.dict("sys.modules", {"fitz": mock_fitz}):
+    mock_pypdf = MagicMock()
+    mock_pypdf.PdfReader.side_effect = RuntimeError("corrupt pdf")
+    with patch.dict("sys.modules", {"pypdf": mock_pypdf}):
         with pytest.raises(ValueError, match="Failed to extract PDF"):
             extract_text_from_pdf(b"%PDF bad")
 
@@ -230,13 +227,11 @@ async def test_parse_resume_from_file_success(monkeypatch) -> None:
 
 
 def test_extract_text_from_file_pdf_branch() -> None:
-    mock_doc = MagicMock()
     mock_page = MagicMock()
-    mock_page.get_text.return_value = "PDF resume text"
-    mock_doc.__iter__ = MagicMock(return_value=iter([mock_page]))
-    mock_fitz = MagicMock()
-    mock_fitz.open.return_value = mock_doc
-    with patch.dict("sys.modules", {"fitz": mock_fitz}):
+    mock_page.extract_text.return_value = "PDF resume text"
+    mock_pypdf = MagicMock()
+    mock_pypdf.PdfReader.return_value.pages = [mock_page]
+    with patch.dict("sys.modules", {"pypdf": mock_pypdf}):
         text = extract_text_from_file(b"%PDF-1.4", "resume.pdf")
     assert "PDF resume text" in text
 

@@ -1,6 +1,7 @@
 """Tests for config/settings.py validators and helpers."""
 
 import pytest
+from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
 from config.settings import (
@@ -20,237 +21,219 @@ def _clear_cache():
     clear_settings_cache()
 
 
-def test_database_url_converts_to_asyncpg() -> None:
-    s = Settings(
-        database_url="postgresql://user:pass@localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-    )
-    assert s.database_url.startswith("postgresql+asyncpg://")
+def _settings(**overrides) -> Settings:
+    data = {
+        "database_url": "sqlite:///./data/rolemule.db",
+        "jwt_secret": "a" * 32 + "Ab1!",
+    }
+    data.update(overrides)
+    return Settings(**data)
 
 
-def test_database_url_rejects_invalid_scheme() -> None:
-    with pytest.raises(ValidationError):
-        Settings(database_url="mysql://localhost/db", jwt_secret="a" * 32 + "Ab1!")
+def test_sqlite_url_normalised_to_aiosqlite() -> None:
+    s = _settings()
+    assert s.database_url.startswith("sqlite+aiosqlite://")
+    assert DatabaseSettings(s).is_sqlite is True
 
 
-def test_jwt_secret_rejects_short() -> None:
-    with pytest.raises(ValidationError):
-        Settings(database_url="postgresql://localhost/db", jwt_secret="short")
+def test_postgres_url_rejected() -> None:
+    with pytest.raises(ValidationError, match="SQLite-only"):
+        _settings(database_url="postgresql://user:pass@localhost/db")
 
 
-def test_jwt_secret_rejects_weak_pattern() -> None:
-    with pytest.raises(ValidationError):
-        Settings(
-            database_url="postgresql://localhost/db",
-            jwt_secret="password" * 4,
-        )
-
-
-def test_jwt_secret_rejects_low_entropy() -> None:
-    with pytest.raises(ValidationError):
-        Settings(
-            database_url="postgresql://localhost/db",
-            jwt_secret="a" * 40,
-        )
-
-
-def test_encryption_key_validates_fernet() -> None:
-    from cryptography.fernet import Fernet
-
-    key = Fernet.generate_key().decode()
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        encryption_key=key,
-    )
-    assert s.encryption_key == key
-
-
-def test_encryption_key_rejects_invalid() -> None:
-    with pytest.raises(ValidationError):
-        Settings(
-            database_url="postgresql://localhost/db",
-            jwt_secret="a" * 32 + "Ab1!",
-            encryption_key="not-a-fernet-key",
-        )
-
-
-def test_gemini_api_key_rejects_invalid() -> None:
-    with pytest.raises(ValidationError):
-        Settings(
-            database_url="postgresql://localhost/db",
-            jwt_secret="a" * 32 + "Ab1!",
-            gemini_api_key="bad key with spaces",
-        )
-
-
-def test_cors_origins_list_input() -> None:
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        cors_origins=["http://localhost:3000"],
-    )
-    assert s.cors_origins == ["http://localhost:3000"]
-
-
-def test_cors_origins_empty_string() -> None:
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        cors_origins="   ",
-    )
-    assert s.cors_origins == []
-
-
-def test_cors_origins_rejects_invalid_scheme() -> None:
-    with pytest.raises(ValidationError):
-        Settings(
-            database_url="postgresql://localhost/db",
-            jwt_secret="a" * 32 + "Ab1!",
-            cors_origins="ftp://evil.com",
-        )
-
-
-def test_allowed_hosts_list_input() -> None:
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        allowed_hosts=["example.com"],
-    )
-    assert s.allowed_hosts == ["example.com"]
-
-
-def test_allowed_hosts_empty_defaults_localhost() -> None:
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        allowed_hosts="",
-    )
-    assert "localhost" in s.allowed_hosts
-
-
-def test_base_url_rejects_http_in_production_host() -> None:
-    with pytest.raises(ValidationError):
-        Settings(
-            database_url="postgresql://localhost/db",
-            jwt_secret="a" * 32 + "Ab1!",
-            base_url="http://rolemule.example.com",
-        )
-
-
-def test_is_production_property() -> None:
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        debug=False,
-        testing=False,
-    )
-    assert s.is_production is True
-    assert s.session_cookie_secure_production is True
-
-
-def test_is_google_oauth_configured() -> None:
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        google_client_id="id",
-        google_client_secret="secret",
-    )
-    assert s.is_google_oauth_configured is True
-
-
-def test_database_settings_urls() -> None:
-    s = Settings(
-        database_url="postgresql://user:pass@localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-    )
-    db = DatabaseSettings(s)
-    assert db.async_database_url.startswith("postgresql+asyncpg://")
-    assert "+asyncpg" not in db.sync_database_url
-    assert db.connection_pool_params["pool_size"] == 5
+def test_invalid_database_scheme_rejected() -> None:
+    with pytest.raises(ValidationError, match="SQLite-only"):
+        _settings(database_url="mysql://localhost/db")
 
 
 def test_database_url_empty_rejected() -> None:
     with pytest.raises(ValidationError):
-        Settings(database_url="", jwt_secret="a" * 32 + "Ab1!")
+        _settings(database_url="")
 
 
-def test_jwt_secret_empty_rejected() -> None:
-    with pytest.raises(ValidationError):
-        Settings(database_url="postgresql://localhost/db", jwt_secret="")
+def test_jwt_secret_short_rejected() -> None:
+    with pytest.raises(ValidationError, match="at least 32"):
+        _settings(jwt_secret="short")
+
+
+def test_jwt_secret_weak_pattern_rejected() -> None:
+    with pytest.raises(ValidationError, match="predictable"):
+        _settings(jwt_secret="password" * 4)
+
+
+def test_jwt_placeholder_is_replaced(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("ROLEMULE_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+    s = _settings(jwt_secret="REPLACE_WITH_STRONG_SECRET_AT_LEAST_32_CHARS")
+    assert len(s.jwt_secret) >= 32
+    assert (tmp_path / "secrets.json").exists()
 
 
 def test_encryption_key_none_allowed() -> None:
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        encryption_key=None,
-    )
-    assert s.encryption_key is None
+    assert _settings(encryption_key=None).encryption_key is None
+
+
+def test_encryption_key_valid() -> None:
+    key = Fernet.generate_key().decode()
+    assert _settings(encryption_key=key).encryption_key == key
+
+
+def test_encryption_key_invalid_rejected() -> None:
+    with pytest.raises(ValidationError, match="valid Fernet key"):
+        _settings(encryption_key="not-a-fernet-key")
+
+
+def test_encryption_placeholder_is_generated(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("ROLEMULE_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
+    s = _settings(encryption_key="REPLACE_WITH_FERNET_KEY")
+    Fernet(s.encryption_key.encode())  # raises if invalid
+
+
+def test_cors_origins_list_input() -> None:
+    s = _settings(cors_origins=["http://localhost:3000"])
+    assert s.cors_origins == ["http://localhost:3000"]
+
+
+def test_cors_origins_csv_input() -> None:
+    s = _settings(cors_origins="http://localhost:3000, http://localhost:8000")
+    assert s.cors_origins == ["http://localhost:3000", "http://localhost:8000"]
+
+
+def test_cors_origins_empty_string() -> None:
+    assert _settings(cors_origins="   ").cors_origins == []
+
+
+def test_cors_origins_rejects_invalid_scheme() -> None:
+    with pytest.raises(ValidationError):
+        _settings(cors_origins="ftp://evil.com")
+
+
+def test_allowed_hosts_list_input() -> None:
+    assert _settings(allowed_hosts=["example.com"]).allowed_hosts == ["example.com"]
+
+
+def test_allowed_hosts_empty_defaults_localhost() -> None:
+    assert "localhost" in _settings(allowed_hosts="").allowed_hosts
+
+
+def test_base_url_http_allowed_in_local_mode() -> None:
+    s = _settings(base_url="http://rolemule.example.com/")
+    assert s.base_url == "http://rolemule.example.com"
+    assert s.is_production is False
+
+
+def test_base_url_http_rejected_in_server_mode() -> None:
+    with pytest.raises(ValidationError, match="HTTPS"):
+        _settings(rolemule_mode="server", base_url="http://rolemule.example.com")
+
+
+def test_base_url_http_localhost_allowed_in_server_mode() -> None:
+    s = _settings(rolemule_mode="server", base_url="http://localhost:8000")
+    assert s.is_production is True
+
+
+def test_is_production_only_for_server_mode() -> None:
+    assert _settings(debug=False, testing=False).is_production is False
+    assert _settings(rolemule_mode="server").is_production is True
+
+
+def test_is_google_oauth_configured() -> None:
+    s = _settings(google_client_id="id", google_client_secret="secret")
+    assert s.is_google_oauth_configured is True
+    assert _settings().is_google_oauth_configured is False
+
+
+def test_database_settings_urls_and_pool() -> None:
+    db = DatabaseSettings(_settings())
+    assert db.async_database_url.startswith("sqlite+aiosqlite://")
+    assert db.connection_pool_params["poolclass"].__name__ == "NullPool"
+    assert db.connection_pool_params["connect_args"] == {"check_same_thread": False}
+
+
+def test_database_settings_rewrites_plain_sqlite_scheme() -> None:
+    class _SettingsStub:
+        database_url = "sqlite:///./data/rolemule.db"
+
+    db = DatabaseSettings(_SettingsStub())
+    assert db.async_database_url == "sqlite+aiosqlite:///./data/rolemule.db"
 
 
 def test_gemini_api_key_none_allowed() -> None:
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        gemini_api_key=None,
-    )
-    assert s.gemini_api_key is None
+    assert _settings(gemini_api_key=None).gemini_api_key is None
 
 
 def test_gemini_api_key_valid_passes() -> None:
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        gemini_api_key="AIzaSyD" + "a" * 30,
-    )
-    assert s.gemini_api_key.startswith("AIza")
+    from tests.gemini_test_keys import DUMMY_GEMINI_API_KEY
+
+    assert _settings(gemini_api_key=DUMMY_GEMINI_API_KEY).gemini_api_key == DUMMY_GEMINI_API_KEY
 
 
-def test_database_settings_asyncpg_url_passthrough() -> None:
-    s = Settings(
-        database_url="postgresql+asyncpg://user:pass@localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-    )
-    db = DatabaseSettings(s)
-    assert db.async_database_url.startswith("postgresql+asyncpg://")
+def test_gemini_api_key_invalid_rejected() -> None:
+    with pytest.raises(ValidationError, match="appears invalid"):
+        _settings(gemini_api_key="short")
+
+
+def test_jwt_secret_empty_generates(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("ROLEMULE_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+    s = _settings(jwt_secret="")
+    assert len(s.jwt_secret) >= 32
+    assert (tmp_path / "secrets.json").exists()
+
+
+def test_jwt_secret_low_entropy_rejected() -> None:
+    with pytest.raises(ValidationError, match="3 different character types"):
+        _settings(jwt_secret="a" * 32)
+
+
+def test_llm_provider_empty_defaults_to_gemini() -> None:
+    assert _settings(llm_provider="").llm_provider == "gemini"
+
+
+def test_llm_provider_invalid_rejected() -> None:
+    with pytest.raises(ValidationError, match="LLM_PROVIDER"):
+        _settings(llm_provider="bogus-provider")
+
+
+def test_llm_provider_normalised() -> None:
+    assert _settings(llm_provider=" OpenAI ").llm_provider == "openai"
+
+
+
 
 
 def test_get_settings_cached() -> None:
-    a = get_settings()
-    b = get_settings()
-    assert a is b
+    assert get_settings() is get_settings()
 
 
 def test_get_security_settings() -> None:
-    sec = get_security_settings()
-    assert "secret_key" in sec.jwt_config
+    assert "secret_key" in get_security_settings().jwt_config
 
 
-def test_get_database_settings() -> None:
-    db = get_database_settings()
-    assert db.async_database_url.startswith("postgresql")
+def test_get_database_settings_is_sqlite() -> None:
+    assert get_database_settings().async_database_url.startswith("sqlite")
 
 
-def test_database_settings_rewrites_postgresql_scheme() -> None:
-    class _SettingsStub:
-        database_url = "postgresql://user:pass@localhost:5432/rolemule"
+def test_jwt_secret_none_generates(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("ROLEMULE_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+    s = _settings(jwt_secret=None)
+    assert len(s.jwt_secret) >= 32
 
-    db = DatabaseSettings(_SettingsStub())
-    assert db.async_database_url == "postgresql+asyncpg://user:pass@localhost:5432/rolemule"
+
+def test_jwt_secret_required_guard_direct() -> None:
+    # The post-validator guard (resolve already replaces empty/None, so this
+    # is reachable only via a direct call) still rejects empty values.
+    with pytest.raises(ValueError, match="JWT secret is required"):
+        Settings.validate_jwt_secret("")
 
 
-def test_use_cloud_tasks_property() -> None:
-    s = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-        cloud_tasks_service_url="https://svc.run.app",
-        cloud_tasks_service_account="sa@proj.iam.gserviceaccount.com",
-        cloud_tasks_secret="secret",
-    )
-    assert s.use_cloud_tasks is True
-    s2 = Settings(
-        database_url="postgresql://localhost/db",
-        jwt_secret="a" * 32 + "Ab1!",
-    )
-    assert s2.use_cloud_tasks is False
+def test_decision_model_mode_empty_defaults_off() -> None:
+    assert _settings(decision_model_mode="").decision_model_mode == "off"
+    assert _settings(decision_model_mode=" shadow ").decision_model_mode == "shadow"
+
+
+def test_decision_model_mode_invalid_rejected() -> None:
+    with pytest.raises(ValidationError, match="DECISION_MODEL_MODE"):
+        _settings(decision_model_mode="bogus-mode")

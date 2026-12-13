@@ -1,0 +1,13 @@
+# Source distribution contents — keep in sync with the `ui` package-data
+# patterns in pyproject.toml.
+# Build the frontend first (`make build-frontend`) so ui/static/dist ships.
+graft ui/auth
+graft ui/dashboard
+graft ui/errors
+graft ui/legal
+graft ui/partials
+graft ui/profile
+graft ui/static
+include ui/base.html ui/help.html ui/index.html ui/maintenance.html
+global-exclude *.map
+global-exclude *.pyc

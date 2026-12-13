@@ -9,6 +9,7 @@ from typing import Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from models.database import JobApplication, WorkflowSession
 
@@ -64,6 +65,8 @@ async def find_conflicting_job_application(
         return None
     nt, nc = key
 
+    # Only the effective title/company are compared: load session rows with
+    # just job_analysis (the fallback source), not all ~15 JSON result blobs.
     stmt = (
         select(JobApplication, WorkflowSession)
         .join(WorkflowSession, WorkflowSession.session_id == JobApplication.session_id)
@@ -72,6 +75,7 @@ async def find_conflicting_job_application(
             JobApplication.deleted_at.is_(None),
             JobApplication.session_id != session_id,
         )
+        .options(load_only(WorkflowSession.job_analysis, WorkflowSession.session_id))
     )
     result = await db.execute(stmt)
     for app, ws in result.all():

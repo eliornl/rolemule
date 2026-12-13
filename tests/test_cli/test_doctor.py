@@ -38,6 +38,8 @@ def test_doctor_server_down(invoke, rolemule_home) -> None:
 
 
 def test_version(invoke) -> None:
+    from cli import __version__
+
     result = invoke("version")
     assert result.exit_code == 0
-    assert result.stdout.strip() == "0.0.0"
+    assert result.stdout.strip() == __version__

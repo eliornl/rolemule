@@ -347,6 +347,8 @@ test.describe('API Key Configuration', () => {
     await apiKeysTab.click();
     await page.waitForTimeout(500);
     
+    // BYOK form appears only after a cloud provider is selected.
+    await page.selectOption('#preferredProviderSelect', 'gemini');
     // Wait for API key input to be visible
     await expect(settingsPage.apiKeyInput).toBeVisible({ timeout: 10000 });
     

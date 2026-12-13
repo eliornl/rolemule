@@ -12,6 +12,13 @@ from utils.llm.providers.anthropic import AnthropicProvider
 from utils.llm.providers.gemini import GeminiProvider
 from utils.llm.providers.ollama import OllamaProvider
 from utils.llm.providers.openai import OpenAIProvider
+from utils.llm.providers.openai_compatible import (
+    DeepSeekProvider,
+    GlmProvider,
+    HuggingFaceProvider,
+    KimiProvider,
+    MetaProvider,
+)
 from utils.logging_config import sanitize_log_value
 
 logger = logging.getLogger(__name__)
@@ -21,6 +28,11 @@ _PROVIDER_FACTORIES: Dict[str, Callable[[], LLMProvider]] = {
     "openai": OpenAIProvider,
     "anthropic": AnthropicProvider,
     "ollama": OllamaProvider,
+    "deepseek": DeepSeekProvider,
+    "glm": GlmProvider,
+    "meta": MetaProvider,
+    "kimi": KimiProvider,
+    "huggingface": HuggingFaceProvider,
 }
 
 

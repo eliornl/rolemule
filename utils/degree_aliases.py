@@ -448,9 +448,8 @@ def _best_fallback_label(spec: DegreeAliasSpec, options: Sequence[str]) -> str:
                     continue
                 if low == opt_low or low in opt_low or opt_low in low:
                     return opt
-        picked = _pick_level_generic_option(spec, options)
-        if picked:
-            return picked
+        # NOTE: no level-generic pick here — pick_degree_from_options already
+        # tried that with the same spec/options before falling back to here.
     return spec.fallback_labels[0]
 
 

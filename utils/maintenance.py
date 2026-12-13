@@ -112,7 +112,7 @@ async def enable_maintenance_mode(
             )
             return True
         
-        logger.warning("Redis not available - maintenance mode not enabled")
+        logger.warning("Cache not available - maintenance mode not enabled")
         return False
     except Exception as e:
         logger.error('Error enabling maintenance mode: %s', sanitize_log_value(e), exc_info=True)
@@ -138,7 +138,7 @@ async def disable_maintenance_mode() -> bool:
             logger.info("Maintenance mode disabled")
             return True
         
-        logger.warning("Redis not available - maintenance mode not disabled")
+        logger.warning("Cache not available - maintenance mode not disabled")
         return False
     except Exception as e:
         logger.error('Error disabling maintenance mode: %s', sanitize_log_value(e), exc_info=True)
@@ -149,9 +149,6 @@ async def disable_maintenance_mode() -> bool:
 MAINTENANCE_BYPASS_PATHS = [
     "/api/v1/admin/maintenance",           # Admin maintenance endpoint
     "/api/v1/auth/verify",                 # Token verification (for admin check)
-    "/api/v1/internal/workflow/execute",           # Cloud Tasks callbacks must always reach the app
-    "/api/v1/internal/workflow/continue",          # Cloud Tasks continuation callbacks
-    "/api/v1/admin/internal/cleanup",              # Cloud Scheduler cleanup jobs
     "/api/health",                         # Health check
     "/api/ready",                          # Readiness check
     "/maintenance",                        # Maintenance page itself

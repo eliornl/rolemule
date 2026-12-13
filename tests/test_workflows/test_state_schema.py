@@ -164,11 +164,12 @@ class TestCreateInitialState:
             session_id="sess-1",
             user_profile=profile,
             job_input_data=job,
-            user_api_key="key-abc",
             workflow_preferences={"auto_generate_documents": True},
         )
         assert state["session_id"] == "sess-1"
-        assert state["user_api_key"] == "key-abc"
+        # BYOK key is never part of (checkpointed) state — see WorkflowContext.
+        assert "user_api_key" not in state
+        assert state["analyzer_dedupe_checked"] is False
         assert state["workflow_preferences"]["auto_generate_documents"] is True
         assert state["workflow_status"] == WorkflowStatus.INITIALIZED
         assert state["agent_status"]["job_analyzer"] == AgentStatus.PENDING

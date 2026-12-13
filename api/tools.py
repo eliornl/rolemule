@@ -24,7 +24,7 @@ from utils.cache import (
 )
 from utils.security import sanitize_text
 from utils.logging_config import sanitize_log_value
-from utils.error_responses import internal_error, no_api_key_error, rate_limit_error, validation_error
+from utils.error_responses import APIError, ErrorCode, internal_error, no_api_key_error, rate_limit_error, validation_error
 from models.database import JobApplication
 from agents.thank_you_writer import ThankYouWriterAgent
 from agents.rejection_analyzer import RejectionAnalyzerAgent
@@ -78,7 +78,7 @@ async def _check_rate_limit_and_get_headers(
     )
     
     if not rate_result.allowed:
-        raise rate_limit_error(f"Rate limit exceeded. Maximum {limit} requests per hour. Resets in {rate_result.reset_seconds} seconds.")
+        raise rate_limit_error(f"Rate limit exceeded. Maximum {limit} requests per hour. Resets in {rate_result.reset_seconds} seconds.", retry_after=rate_result.reset_seconds)
     
     return rate_result.get_headers()
 
@@ -172,6 +172,12 @@ class RejectionAnalysisResponse(BaseModel):
     )
     follow_up_template: Optional[str] = Field(
         None, description="Optional follow-up email template"
+    )
+    follow_up_subject: Optional[str] = Field(
+        None, description="Subject line of the recommended follow-up email"
+    )
+    follow_up_body: Optional[str] = Field(
+        None, description="Body of the recommended follow-up email"
     )
     encouragement: str = Field(..., description="Encouraging message")
     generated_at: str = Field(..., description="Generation timestamp")
@@ -267,12 +273,21 @@ async def _get_user_api_key(db: AsyncSession, user_id: uuid.UUID) -> Optional[st
 
 
 async def _check_api_key_available(db: AsyncSession, user_id: uuid.UUID) -> bool:
-    """Check if the user has configured provider + credentials."""
+    """Check if the user has configured provider + credentials.
+
+    Only the CFG_6001 (not-ready) case maps to False; infrastructure errors
+    are logged and re-raised instead of masquerading as "no API key".
+    """
     try:
         await _resolve_llm(db, user_id)
         return True
-    except Exception:
-        return False
+    except APIError as e:
+        if e.error_code == ErrorCode.NO_API_KEY:
+            return False
+        raise
+    except Exception as e:
+        logger.error('Failed to resolve LLM context: %s', sanitize_log_value(e), exc_info=True)
+        raise
 
 
 async def _get_application_context(
@@ -302,8 +317,11 @@ async def _get_application_context(
             "company_name": application.company_name,
         }
         
-    except (ValueError, Exception) as e:
-        logger.warning('Failed to get application context: %s', sanitize_log_value(e))
+    except ValueError:
+        # Malformed application_id — not a server error.
+        return None
+    except Exception as e:
+        logger.warning('Failed to get application context: %s', sanitize_log_value(e), exc_info=True)
         return None
 
 
@@ -393,7 +411,10 @@ async def generate_thank_you_note(
                 model=preferred_model,
                 llm_provider=llm_provider,
             )
-            await cache_tool_result("thank_you", sanitized_payload, result)
+            # Never cache degraded fallbacks - a transient filter/parse
+            # failure would otherwise be re-served until TTL expiry.
+            if not result.get("filtered") and not result.get("parse_error"):
+                await cache_tool_result("thank_you", sanitized_payload, result)
 
         logger.info('Generated thank you note for user %s', sanitize_log_value(user_id))
 
@@ -490,19 +511,35 @@ async def analyze_rejection(
                 model=preferred_model,
                 llm_provider=llm_provider,
             )
-            await cache_tool_result("rejection_analysis", sanitized_payload, result)
+            # Never cache degraded fallbacks - a transient filter/parse
+            # failure would otherwise be re-served until TTL expiry.
+            if not result.get("filtered") and not result.get("parse_error"):
+                await cache_tool_result("rejection_analysis", sanitized_payload, result)
 
         logger.info('Generated rejection analysis for user %s', sanitize_log_value(user_id))
         
+        follow_up_subject = result.get("follow_up_subject")
+        follow_up_body = result.get("follow_up_body")
+        # Agent emits subject/body separately; keep follow_up_template as a
+        # backward-compatible assembled view for existing clients.
+        follow_up_template = result.get("follow_up_template")
+        if not follow_up_template and follow_up_body:
+            follow_up_template = (
+                f"Subject: {follow_up_subject}\n\n{follow_up_body}"
+                if follow_up_subject
+                else follow_up_body
+            )
         return RejectionAnalysisResponse(
-            analysis_summary=result.get("analysis_summary", ""),
-            likely_reasons=result.get("likely_reasons", []),
-            improvement_suggestions=result.get("improvement_suggestions", []),
-            positive_signals=result.get("positive_signals", []),
+            analysis_summary=result.get("analysis_summary") or "",
+            likely_reasons=result.get("likely_reasons") or [],
+            improvement_suggestions=result.get("improvement_suggestions") or [],
+            positive_signals=result.get("positive_signals") or [],
             follow_up_recommended=result.get("follow_up_recommended", False),
-            follow_up_template=result.get("follow_up_template"),
-            encouragement=result.get("encouragement", "Keep going!"),
-            generated_at=result.get("generated_at", datetime.now(timezone.utc).isoformat()),
+            follow_up_template=follow_up_template,
+            follow_up_subject=follow_up_subject,
+            follow_up_body=follow_up_body,
+            encouragement=result.get("encouragement") or "Keep going!",
+            generated_at=result.get("generated_at") or datetime.now(timezone.utc).isoformat(),
         )
         
     except HTTPException:
@@ -588,7 +625,10 @@ async def generate_reference_request(
                 model=preferred_model,
                 llm_provider=llm_provider,
             )
-            await cache_tool_result("reference_request", sanitized_payload, result)
+            # Never cache degraded fallbacks - a transient filter/parse
+            # failure would otherwise be re-served until TTL expiry.
+            if not result.get("filtered") and not result.get("parse_error"):
+                await cache_tool_result("reference_request", sanitized_payload, result)
 
         logger.info('Generated reference request for user %s', sanitize_log_value(user_id))
         
@@ -620,8 +660,8 @@ class JobInput(BaseModel):
     company: str = Field(..., min_length=1, max_length=200, description="Company name")
     location: Optional[str] = Field(None, max_length=200, description="Job location")
     salary: Optional[str] = Field(None, max_length=100, description="Salary range")
-    job_type: Optional[str] = Field("Full-time", description="Job type")
-    remote_policy: Optional[str] = Field(None, description="Remote work policy")
+    job_type: Optional[str] = Field("Full-time", max_length=100, description="Job type")
+    remote_policy: Optional[str] = Field(None, max_length=100, description="Remote work policy")
     description: Optional[str] = Field(None, max_length=5000, description="Job description")
 
 
@@ -631,9 +671,9 @@ class UserContext(BaseModel):
     career_goals: Optional[str] = Field(None, max_length=500, description="Career goals")
     priorities: Optional[str] = Field(None, max_length=500, description="Top priorities")
     experience_years: Optional[int] = Field(None, ge=0, le=50, description="Years of experience")
-    work_style: Optional[str] = Field(None, description="Preferred work style")
-    location_preference: Optional[str] = Field(None, description="Location preference")
-    salary_expectations: Optional[str] = Field(None, description="Salary expectations")
+    work_style: Optional[str] = Field(None, max_length=500, description="Preferred work style")
+    location_preference: Optional[str] = Field(None, max_length=500, description="Location preference")
+    salary_expectations: Optional[str] = Field(None, max_length=500, description="Salary expectations")
 
 
 class JobComparisonRequest(BaseModel):
@@ -714,7 +754,7 @@ class FollowUpRequest(BaseModel):
     contact_role: Optional[str] = Field(None, max_length=100, description="Contact person's role")
     days_since_contact: Optional[int] = Field(None, ge=0, le=365, description="Days since last contact")
     previous_interactions: Optional[str] = Field(None, max_length=500, description="Previous interactions")
-    key_points: Optional[List[str]] = Field(None, description="Key points to mention")
+    key_points: Optional[List[str]] = Field(None, max_length=20, description="Key points to mention")
     user_name: Optional[str] = Field(None, max_length=100, description="Your name")
 
 
@@ -752,20 +792,20 @@ class SalaryCoachRequest(BaseModel):
     years_experience: Optional[int] = Field(None, ge=0, le=50, description="Years of experience (auto-filled from profile if not provided)")
     additional_context: Optional[str] = Field(None, max_length=2000, description="Additional context (target salary, achievements, other offers, etc.)")
     location: Optional[str] = Field(None, max_length=200, description="Job location")
-    company_size: Optional[str] = Field(None, description="Company size (startup, mid-size, enterprise)")
+    company_size: Optional[str] = Field(None, max_length=100, description="Company size (startup, mid-size, enterprise)")
     industry: Optional[str] = Field(None, max_length=100, description="Industry")
     offered_benefits: Optional[str] = Field(None, max_length=500, description="Offered benefits")
     current_salary: Optional[str] = Field(None, max_length=100, description="Current/previous salary")
-    achievements: Optional[List[str]] = Field(None, description="Key achievements")
-    unique_value: Optional[List[str]] = Field(None, description="Unique value propositions")
+    achievements: Optional[List[str]] = Field(None, max_length=20, description="Key achievements")
+    unique_value: Optional[List[str]] = Field(None, max_length=20, description="Unique value propositions")
     other_offers: Optional[str] = Field(None, max_length=500, description="Other offers/leverage")
-    urgency: Optional[str] = Field(None, description="Timeline urgency")
+    urgency: Optional[str] = Field(None, max_length=100, description="Timeline urgency")
     target_range: Optional[str] = Field(None, max_length=100, description="Target salary range")
     market_info: Optional[str] = Field(None, max_length=500, description="Market rate information")
-    priority_areas: Optional[List[str]] = Field(None, description="Priority negotiation areas")
-    flexibility_areas: Optional[List[str]] = Field(None, description="Areas of flexibility")
-    non_negotiables: Optional[List[str]] = Field(None, description="Non-negotiables")
-    style_preference: Optional[str] = Field(None, description="Negotiation style preference")
+    priority_areas: Optional[List[str]] = Field(None, max_length=20, description="Priority negotiation areas")
+    flexibility_areas: Optional[List[str]] = Field(None, max_length=20, description="Areas of flexibility")
+    non_negotiables: Optional[List[str]] = Field(None, max_length=20, description="Non-negotiables")
+    style_preference: Optional[str] = Field(None, max_length=100, description="Negotiation style preference")
 
 
 class MarketAnalysis(BaseModel):
@@ -934,7 +974,10 @@ async def compare_jobs(
                 model=preferred_model,
                 llm_provider=llm_provider,
             )
-            await cache_tool_result("job_comparison", sanitized_payload, result)
+            # Never cache degraded fallbacks - a transient filter/parse
+            # failure would otherwise be re-served until TTL expiry.
+            if not result.get("filtered") and not result.get("parse_error"):
+                await cache_tool_result("job_comparison", sanitized_payload, result)
 
         logger.info('Generated job comparison for user %s', sanitize_log_value(user_id))
         
@@ -979,7 +1022,8 @@ async def compare_jobs(
     except HTTPException:
         raise
     except ValueError as e:
-        raise validation_error(str(e))
+        logger.warning('Invalid job comparison request: %s', sanitize_log_value(e), exc_info=True)
+        raise validation_error("Invalid job comparison request. Please check the job details and try again.")
     except Exception as e:
         logger.error('Failed to compare jobs: %s', sanitize_log_value(e), exc_info=True)
         raise internal_error("Failed to compare jobs")
@@ -1073,7 +1117,10 @@ async def generate_followup(
                 model=preferred_model,
                 llm_provider=llm_provider,
             )
-            await cache_tool_result("followup", sanitized_payload, result)
+            # Never cache degraded fallbacks - a transient filter/parse
+            # failure would otherwise be re-served until TTL expiry.
+            if not result.get("filtered") and not result.get("parse_error"):
+                await cache_tool_result("followup", sanitized_payload, result)
 
         logger.info(
             "Generated follow-up email for user %s, stage: %s",
@@ -1096,7 +1143,8 @@ async def generate_followup(
     except HTTPException:
         raise
     except ValueError as e:
-        raise validation_error(str(e))
+        logger.warning('Invalid follow-up request: %s', sanitize_log_value(e), exc_info=True)
+        raise validation_error("Invalid follow-up request. Please check the details and try again.")
     except Exception as e:
         logger.error('Failed to generate follow-up: %s', sanitize_log_value(e), exc_info=True)
         raise internal_error("Failed to generate follow-up email")
@@ -1199,7 +1247,10 @@ async def get_salary_coaching(
                 model=preferred_model,
                 llm_provider=llm_provider,
             )
-            await cache_tool_result("salary_coach", sanitized_payload, result)
+            # Never cache degraded fallbacks - a transient filter/parse
+            # failure would otherwise be re-served until TTL expiry.
+            if not result.get("filtered") and not result.get("parse_error"):
+                await cache_tool_result("salary_coach", sanitized_payload, result)
 
         logger.info('Generated salary coaching for user %s', sanitize_log_value(user_id))
         

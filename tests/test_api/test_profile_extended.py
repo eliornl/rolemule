@@ -90,13 +90,11 @@ async def _create_user_with_password(
                 auth_method=AuthMethod.LOCAL.value,
                 full_name="Profile Extended User",
                 profile_completed=False,
-                profile_completion_percentage=0,
                 email_verified=True,
             )
         )
         session.add(
             UserWorkflowPreferences(
-                id=uuid.uuid4(),
                 user_id=uid,
                 preferred_provider="ollama",
             )
@@ -355,13 +353,11 @@ class TestResumeExtended:
             async with _NullSessionLocal() as session:
                 session.add(
                     UserResumeAsset(
-                        id=uuid.uuid4(),
                         user_id=uid,
                         storage_relative_path=f"{uid}/resume.txt",
                         original_filename="resume.txt",
                         mime_type="text/plain",
                         byte_size=12,
-                        sha256_hex="abc",
                     )
                 )
                 await session.commit()
@@ -509,10 +505,10 @@ class TestApiKeyExtended:
 
             patch_model = await client.patch(
                 f"{BASE}/preferences",
-                json={"preferred_model": "gemini-2.5-flash"},
+                json={"preferred_model": "gemini-3.8-flash"},
             )
             assert patch_model.status_code == 200, patch_model.text
-            assert patch_model.json().get("preferred_model") == "gemini-2.5-flash"
+            assert patch_model.json().get("preferred_model") == "gemini-3.8-flash"
 
             switch = await client.patch(
                 f"{BASE}/preferences",
@@ -553,6 +549,231 @@ class TestApiKeyExtended:
         try:
             with patch("api.profile.validate_gemini_api_key", return_value=False):
                 resp = await client.post(f"{BASE}/api-key/validate", json={"api_key": "bad-key"})
+            assert resp.status_code == 422
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+
+class TestApiKeyCompatProviders:
+    """DeepSeek/GLM/Kimi/Meta/HuggingFace key save + validate branches."""
+
+    @staticmethod
+    def _mock_models_client(status_code=200, exc=None):
+        mock_client = AsyncMock()
+        if exc is not None:
+            mock_client.get = AsyncMock(side_effect=exc)
+        else:
+            mock_client.get = AsyncMock(
+                return_value=MagicMock(status_code=status_code, text="err-body")
+            )
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        return mock_client
+
+    @pytest.mark.asyncio
+    async def test_save_rejects_bad_formats(self):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        try:
+            bad_cases = [
+                ("deepseek", "not-a-deepseek-key"),
+                ("glm", "tiny"),
+                ("kimi", "not-a-kimi-key"),
+                ("huggingface", "hf-missing-underscore-prefix"),
+                ("meta", "tiny"),
+                ("ollama", "sk-" + "x" * 20),
+                ("bogus-provider", "sk-" + "x" * 20),
+            ]
+            for provider, key in bad_cases:
+                resp = await client.post(
+                    f"{BASE}/api-key", json={"api_key": key, "provider": provider}
+                )
+                assert resp.status_code == 422, (provider, resp.text)
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
+    async def test_save_deepseek_and_glm_keys(self):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        try:
+            with patch("api.profile.invalidate_user_profile", AsyncMock(return_value=None)), patch(
+                "api.profile.invalidate_user_llm_cache", AsyncMock(return_value=None)
+            ):
+                resp = await client.post(
+                    f"{BASE}/api-key",
+                    json={"api_key": "sk-" + "d" * 32, "provider": "deepseek"},
+                )
+            assert resp.status_code == 200, resp.text
+            assert resp.json().get("provider") == "deepseek"
+
+            with patch("api.profile.invalidate_user_profile", AsyncMock(return_value=None)), patch(
+                "api.profile.invalidate_user_llm_cache", AsyncMock(return_value=None)
+            ):
+                resp = await client.post(
+                    f"{BASE}/api-key",
+                    json={"api_key": "glm-id-123456.secret-abcdef", "provider": "glm"},
+                )
+            assert resp.status_code == 200, resp.text
+
+            status_resp = await client.get(f"{BASE}/api-key/status")
+            status = status_resp.json()
+            assert status["providers"]["deepseek"]["has_key"] is True
+            assert status["providers"]["glm"]["has_key"] is True
+            assert status["preferred_provider"] == "glm"
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
+    async def test_save_creates_prefs_row_when_missing(self):
+        uid, email = await _create_user_with_password()
+        async with _NullSessionLocal() as session:
+            await session.execute(
+                delete(UserWorkflowPreferences).where(
+                    UserWorkflowPreferences.user_id == uid
+                )
+            )
+            await session.commit()
+        client = await _client_for(uid, email)
+        try:
+            with patch("api.profile.invalidate_user_profile", AsyncMock(return_value=None)), patch(
+                "api.profile.invalidate_user_llm_cache", AsyncMock(return_value=None)
+            ):
+                resp = await client.post(
+                    f"{BASE}/api-key",
+                    json={"api_key": "sk-" + "d" * 32, "provider": "deepseek"},
+                )
+            assert resp.status_code == 200, resp.text
+            status_resp = await client.get(f"{BASE}/api-key/status")
+            assert status_resp.json()["preferred_provider"] == "deepseek"
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
+    async def test_validate_compat_providers_success(self):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        cases = [
+            ("deepseek", "sk-" + "d" * 32),
+            ("glm", "glm-id-123456.secret-abcdef"),
+            ("meta", "meta-key-123456"),
+            ("kimi", "sk-" + "k" * 32),
+            ("huggingface", "hf_testtoken1234567890"),
+        ]
+        try:
+            for provider, key in cases:
+                with patch(
+                    "httpx.AsyncClient",
+                    return_value=self._mock_models_client(status_code=200),
+                ):
+                    resp = await client.post(
+                        f"{BASE}/api-key/validate",
+                        json={"api_key": key, "provider": provider},
+                    )
+                assert resp.status_code == 200, (provider, resp.text)
+                assert resp.json()["valid"] is True
+                assert resp.json()["provider"] == provider
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
+    async def test_validate_compat_provider_http_and_transport_failures(self):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        try:
+            with patch(
+                "httpx.AsyncClient",
+                return_value=self._mock_models_client(status_code=401),
+            ):
+                resp = await client.post(
+                    f"{BASE}/api-key/validate",
+                    json={"api_key": "sk-" + "d" * 32, "provider": "deepseek"},
+                )
+            assert resp.status_code == 422
+
+            with patch(
+                "httpx.AsyncClient",
+                return_value=self._mock_models_client(exc=RuntimeError("down")),
+            ):
+                resp = await client.post(
+                    f"{BASE}/api-key/validate",
+                    json={"api_key": "glm-id-123456.secret-abcdef", "provider": "glm"},
+                )
+            assert resp.status_code == 422
+
+            # Format failures are rejected before any HTTP call.
+            for provider, key in [
+                ("deepseek", "bad"),
+                ("glm", "tiny"),
+                ("kimi", "bad"),
+                ("huggingface", "not-hf-token-value"),
+                ("meta", "tiny"),
+                ("bogus-provider", "sk-" + "x" * 20),
+            ]:
+                resp = await client.post(
+                    f"{BASE}/api-key/validate",
+                    json={"api_key": key, "provider": provider},
+                )
+                assert resp.status_code == 422, (provider, resp.text)
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
+    async def test_validate_openai_and_anthropic_http_failures(self):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        try:
+            with patch(
+                "httpx.AsyncClient",
+                return_value=self._mock_models_client(status_code=401),
+            ):
+                resp = await client.post(
+                    f"{BASE}/api-key/validate",
+                    json={"api_key": "sk-" + "x" * 40, "provider": "openai"},
+                )
+            assert resp.status_code == 422
+
+            with patch(
+                "httpx.AsyncClient",
+                return_value=self._mock_models_client(exc=RuntimeError("down")),
+            ):
+                resp = await client.post(
+                    f"{BASE}/api-key/validate",
+                    json={"api_key": "sk-" + "x" * 40, "provider": "openai"},
+                )
+            assert resp.status_code == 422
+
+            anthropic_key = "sk-ant-" + "a" * 40
+            with patch(
+                "httpx.AsyncClient",
+                return_value=self._mock_models_client(status_code=403),
+            ):
+                resp = await client.post(
+                    f"{BASE}/api-key/validate",
+                    json={"api_key": anthropic_key, "provider": "anthropic"},
+                )
+            assert resp.status_code == 422
+
+            with patch(
+                "httpx.AsyncClient",
+                return_value=self._mock_models_client(exc=RuntimeError("down")),
+            ):
+                resp = await client.post(
+                    f"{BASE}/api-key/validate",
+                    json={"api_key": anthropic_key, "provider": "anthropic"},
+                )
             assert resp.status_code == 422
         finally:
             await client.aclose()
@@ -692,3 +913,306 @@ class TestAccountManagement:
             await client.aclose()
             app.dependency_overrides.clear()
             await _delete_user_data(uid)
+
+
+# ---------------------------------------------------------------------------
+# Branch coverage: validators, provider guards, preferences, export, delete
+# ---------------------------------------------------------------------------
+
+
+class TestProfileBranchCoverage:
+    def test_validator_field_values_helper(self):
+        from types import SimpleNamespace
+
+        from api.profile import _validator_field_values, _validate_skills_list
+
+        assert _validator_field_values(None) == {}
+        assert _validator_field_values({"a": 1}) == {"a": 1}
+        assert _validator_field_values(SimpleNamespace(data={"b": 2})) == {"b": 2}
+        assert _validator_field_values(SimpleNamespace()) == {}
+        # Single-char skills are dropped; duplicates collapse case-insensitively.
+        assert _validate_skills_list(["x", "Go", "go", "Rust"]) == ["Go", "Rust"]
+
+    @pytest.mark.asyncio
+    async def test_skills_update_http_exception_reraises(self, authed_client_with_user):
+        from utils.error_responses import validation_error
+
+        with patch(
+            "api.profile.invalidate_user_profile",
+            AsyncMock(side_effect=validation_error("boom")),
+        ):
+            resp = await authed_client_with_user.put(
+                f"{BASE}/skills-qualifications", json={"skills": ["Go"]}
+            )
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_career_prefs_http_exception_reraises(self, authed_client_with_user):
+        from utils.error_responses import validation_error
+
+        with patch(
+            "api.profile.invalidate_user_profile",
+            AsyncMock(side_effect=validation_error("boom")),
+        ):
+            resp = await authed_client_with_user.put(
+                f"{BASE}/career-preferences",
+                json={
+                    "desired_salary_range": {"min": 90000, "max": 120000},
+                    "desired_company_sizes": ["Startup (1-10 employees)"],
+                    "job_types": ["Full-time"],
+                    "work_arrangements": ["Remote"],
+                    "willing_to_relocate": False,
+                    "requires_visa_sponsorship": False,
+                    "work_authorization": "us_citizen",
+                    "has_security_clearance": False,
+                    "max_travel_preference": "0",
+                },
+            )
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_status_decrypt_failure_shows_invalid_preview(
+        self, authed_client_with_user
+    ):
+        # Store a key first so the status handler actually decrypts it.
+        with patch("api.profile.invalidate_user_profile", AsyncMock(return_value=None)), patch(
+            "api.profile.invalidate_user_llm_cache", AsyncMock(return_value=None)
+        ):
+            save_resp = await authed_client_with_user.post(
+                f"{BASE}/api-key", json={"api_key": DUMMY_GEMINI_API_KEY}
+            )
+        assert save_resp.status_code == 200, save_resp.text
+        calls = {"n": 0}
+
+        def _flaky_decrypt(user, provider):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return "sk-resolved-key-value"  # context resolution succeeds
+            raise RuntimeError("decrypt boom")
+
+        with patch(
+            "utils.llm.availability.decrypt_user_key_for_provider",
+            side_effect=_flaky_decrypt,
+        ):
+            resp = await authed_client_with_user.get(f"{BASE}/api-key/status")
+        assert resp.status_code == 200, resp.text
+        assert "(invalid)" in resp.text
+
+    @pytest.mark.asyncio
+    async def test_status_api_error_reraises(self, authed_client_with_user):
+        from utils.error_responses import validation_error
+
+        with patch("api.profile.invalidate_user_profile", AsyncMock(return_value=None)), patch(
+            "api.profile.invalidate_user_llm_cache", AsyncMock(return_value=None)
+        ):
+            save_resp = await authed_client_with_user.post(
+                f"{BASE}/api-key", json={"api_key": DUMMY_GEMINI_API_KEY}
+            )
+        assert save_resp.status_code == 200, save_resp.text
+        with patch(
+            "utils.llm.availability.decrypt_user_key_for_provider",
+            side_effect=validation_error("boom"),
+        ):
+            resp = await authed_client_with_user.get(f"{BASE}/api-key/status")
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_save_glm_meta_short_key_direct(self):
+        from api.profile import ApiKeyRequest, set_api_key
+        from utils.error_responses import APIError
+
+        for provider in ("glm", "meta"):
+            req = ApiKeyRequest.model_construct(api_key="tiny", provider=provider)
+            with pytest.raises(APIError) as exc:
+                await set_api_key(
+                    req, {"id": str(uuid.uuid4())}, AsyncMock()
+                )
+            assert exc.value.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_save_unknown_attr_guard(self, authed_client_with_user):
+        with patch(
+            "utils.llm.availability.encrypted_key_attr_for_provider",
+            return_value=None,
+        ):
+            resp = await authed_client_with_user.post(
+                f"{BASE}/api-key",
+                json={"api_key": "sk-" + "d" * 32, "provider": "deepseek"},
+            )
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_delete_unknown_attr_guard(self, authed_client_with_user):
+        with patch(
+            "utils.llm.availability.encrypted_key_attr_for_provider",
+            return_value=None,
+        ):
+            resp = await authed_client_with_user.delete(
+                f"{BASE}/api-key?provider=deepseek"
+            )
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_delete_ollama_provider_422(self, authed_client_with_user):
+        resp = await authed_client_with_user.delete(f"{BASE}/api-key?provider=ollama")
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_validate_deepseek_bad_format_long_key(
+        self, authed_client_with_user
+    ):
+        resp = await authed_client_with_user.post(
+            f"{BASE}/api-key/validate",
+            json={"api_key": "not-a-deepseek-key", "provider": "deepseek"},
+        )
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_validate_unsupported_provider_fallback_direct(self):
+        from api.profile import ApiKeyRequest, validate_api_key_endpoint
+
+        req = ApiKeyRequest.model_construct(
+            api_key="sk-" + "x" * 20, provider="deepseek"
+        )
+        with (
+            patch(
+                "api.profile._normalize_key_provider", return_value="bogus"
+            ),
+            patch(
+                "api.profile.check_rate_limit",
+                AsyncMock(return_value=(True, 0)),
+            ),
+        ):
+            result = await validate_api_key_endpoint(
+                req, {"id": str(uuid.uuid4())}
+            )
+        assert result["valid"] is False
+        assert result["provider"] == "bogus"
+
+    @pytest.mark.asyncio
+    async def test_preferences_no_row_defaults_and_create(self):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        try:
+            async with _NullSessionLocal() as db:
+                await db.execute(
+                    delete(UserWorkflowPreferences).where(
+                        UserWorkflowPreferences.user_id == uid
+                    )
+                )
+                await db.commit()
+
+            resp = await client.get(f"{BASE}/preferences")
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["workflow_gate_threshold"] == 0.5
+
+            patch_resp = await client.patch(
+                f"{BASE}/preferences", json={"workflow_gate_threshold": 0.7}
+            )
+            assert patch_resp.status_code == 200, patch_resp.text
+
+            resp2 = await client.get(f"{BASE}/preferences")
+            assert resp2.json()["workflow_gate_threshold"] == 0.7
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
+    async def test_preferences_provider_set_ch_then_clear_and_bogus(
+        self, authed_client_with_user
+    ):
+        resp = await authed_client_with_user.patch(
+            f"{BASE}/preferences", json={"preferred_provider": "bogus-provider"}
+        )
+        assert resp.status_code == 422
+
+        resp = await authed_client_with_user.patch(
+            f"{BASE}/preferences", json={"preferred_provider": "anthropic"}
+        )
+        assert resp.status_code == 200, resp.text
+
+        resp = await authed_client_with_user.patch(
+            f"{BASE}/preferences", json={"preferred_provider": None}
+        )
+        assert resp.status_code == 200, resp.text
+        got = await authed_client_with_user.get(f"{BASE}/preferences")
+        assert got.json().get("preferred_provider") is None
+
+    @pytest.mark.asyncio
+    async def test_export_increments_rate_limit_in_production(
+        self, authed_client_with_user
+    ):
+        from types import SimpleNamespace
+
+        increment = AsyncMock()
+        with (
+            patch(
+                "api.profile.get_settings",
+                return_value=SimpleNamespace(is_production=True, testing=False),
+            ),
+            patch("api.profile.increment_rate_limit", increment),
+        ):
+            resp = await authed_client_with_user.get(f"{BASE}/export")
+        assert resp.status_code == 200, resp.text
+        increment.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_delete_account_resume_file_failure_tolerated(self):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        try:
+            async with _NullSessionLocal() as db:
+                db.add(
+                    UserResumeAsset(
+                        user_id=uid,
+                        storage_relative_path="resume.pdf",
+                        original_filename="resume.pdf",
+                        mime_type="application/pdf",
+                        byte_size=10,
+                    )
+                )
+                await db.commit()
+            with patch("api.profile.invalidate_all_user_tokens", AsyncMock(return_value=True)), patch(
+                "api.profile.invalidate_user_profile", AsyncMock(return_value=None)
+            ), patch("api.profile.invalidate_user_llm_cache", AsyncMock(return_value=None)), patch(
+                "api.profile.delete_resume_file",
+                side_effect=RuntimeError("fs boom"),
+            ):
+                resp = await client.request(
+                    "DELETE",
+                    f"{BASE}/delete-account",
+                    json={"password": "SecurePass123!"},
+                )
+            assert resp.status_code == 200, resp.text
+            async with _NullSessionLocal() as session:
+                row = await session.execute(select(User).where(User.id == uid))
+                assert row.scalar_one_or_none() is None
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+
+
+class TestValidateDeepseekLongBadKey:
+    @pytest.mark.asyncio
+    async def test_validate_deepseek_format_reject_long_key(
+        self, authed_client_with_user
+    ):
+        resp = await authed_client_with_user.post(
+            f"{BASE}/api-key/validate",
+            json={"api_key": "not-a-deepseek-key", "provider": "deepseek"},
+        )
+        assert resp.status_code == 422
+
+
+class TestProfileStatusBranches:
+    @pytest.mark.asyncio
+    async def test_status_api_error_reraises(self, authed_client_with_user):
+        from utils.error_responses import validation_error
+
+        with patch(
+            "api.profile.select",
+            side_effect=validation_error("boom"),
+        ):
+            resp = await authed_client_with_user.get(f"{BASE}/status")
+        assert resp.status_code == 422

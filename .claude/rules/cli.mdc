@@ -1,82 +1,27 @@
 ---
-description: RoleMule CLI conventions — Typer commands, HTTP client, tests, and docs
+description: RoleMule CLI — Typer commands, require_client/emit helpers (make_client auth exception), PAT, credentials, docs pointers
 globs: cli/**/*.py, rolemule_client/**/*.py, tests/test_cli/**/*.py
 alwaysApply: false
 ---
 
-# RoleMule CLI Conventions
+# CLI (`rolemule`, Typer)
 
-**Product:** RoleMule CLI (`rolemule` entry point). **Server parity** via `rolemule_client/` — never duplicate HTTP paths in command handlers.
+Canonical command inventory: `docs/cli-reference.md` + `cli/main.py` — read there, don't restate here. Install: `.[cli]` extra is now an empty compat extra (deps ship by default, `pyproject.toml`); `pip install rolemule[cli]` still works, rationale changed.
 
-## Architecture
+## Structure & helpers
+Top-level: `version, serve, doctor, config, auth, profile, workflow, apps, interview, cv, tools, extension`, hidden `admin` (`cli/main.py`). Notable: profile `set/resume/api-key/workflow-preferences`, workflow `regenerate`, tools `schema`, extension `autofill map`, admin `maintenance`. Global flags: `--base-url, -q, -v, --no-color` (+ completion via `add_completion=True`).
+- Authenticated commands: `require_client(ctx)` (`cli/output.py`) then `emit`/`emit_error`/`emit_workflow_error`.
+- **Exception:** auth commands use `make_client(cli_ctx)` exclusively (pre-auth flow, `cli/commands/auth.py`) — "HTTP only through require_client" is false for auth. Auth also imports a private `_now_iso` — known wart, don't copy the pattern elsewhere.
+- Shared utils: `require_confirm` (`cli/util.py`), `payload_from_file`, `maybe_page` (`cli/pager.py`), `parse_error_response` (`rolemule_client/errors.py`).
+- **`serve` exception:** `rolemule serve` (`cli/commands/serve.py`) runs the bundled server locally — no HTTP/client. Server imports (`main`, `uvicorn`) lazy inside `run_server()`; `--data-dir` sets `ROLEMULE_DATA_DIR` before import; single worker. Packaging owned by `pyproject.toml` (+ `MANIFEST.in` mirror for `ui` assets); `make package` = frontend build → wheel/sdist in `dist/` (unpublished until release). Server asset paths from `Path(__file__).parent` (`_UI_DIR`, `main.py`), never cwd-relative.
 
-```
-cli/                    — Typer commands, formatters, config, output, pager, workflow watch
-rolemule_client/      — Sync httpx client + resource modules
-tests/test_cli/         — CliRunner tests (no live server in CI)
-tests/test_cli_integration/ — ASGI tests (requires DATABASE_URL)
-```
+## Auth & credentials (invariants)
+- Credentials file `0600`. **Register never saves a JWT** (verification first — `auth-patterns.mdc`).
+- PAT: shown once, `--save` to persist (`rm_pat_` — `auth-patterns.mdc` canonical).
+- Admin visibility: hidden command group (`cli/main.py`) — don't surface in help.
 
-Install: bundled with **`make setup`** / **`make start-local`** / **`just setup`** (`pip install -e ".[cli]"` into the project venv). Tests: `make cli-test`.
+## Parity note (explicit non-goal today)
+`rolemule_client` resources (9 properties, `rolemule_client/client.py`) have **no** `mock_interview`/`hiring_outreach` resource or CLI command. Adding either is a feature decision, not an oversight to silently patch around.
 
-## Command patterns
-
-1. **Global flags before subcommand:** `rolemule --format json --no-pager workflow analyze -`
-2. **HTTP only through client:** `require_client(ctx)` → `client.<resource>.<method>()`
-3. **Errors:** `emit_error()` or `emit_workflow_error()` (handles `CFG_6001`, `RES_3002`)
-4. **Destructive ops:** `require_confirm()` from `cli/util.py` (`--confirm`)
-5. **JSON payloads:** `payload_from_file()` / `--file -` for stdin
-6. **Human vs JSON:** `emit(ctx, data, human=...)` from `cli/output.py` (pager for long human text)
-
-## Auth: JWT vs PAT
-
-- **Local JWT:** `auth token set` / `auth token show` — stored in `credentials.json`
-- **PATs:** `auth token create|list|revoke` → `/api/v1/auth/tokens` (`rm_pat_` prefix; hash at rest); `auth token create --save` stores PAT in `credentials.json`
-- PAT works as `Authorization: Bearer` on all API + WebSocket endpoints
-
-## Adding a command
-
-1. Add method to `rolemule_client/resources/<area>.py`
-2. Expose via `@property` on `RoleMuleClient` if new resource
-3. Implement Typer command in `cli/commands/<area>.py`
-4. Add human formatter in `cli/formatters/` when output is not raw JSON
-5. Register typer in `cli/main.py`
-6. Tests: `tests/test_cli/test_<area>_client.py` + `test_<area>_commands.py` + matrix case
-7. Update `docs/cli-reference.md`
-
-## Security
-
-- Credentials: `~/.rolemule/credentials.json` mode `0600`
-- Passwords: `getpass` only (TTY required)
-- Register success: **never** save JWT — only `verify-code` / `login` / `token set`
-- PAT plaintext shown once on `auth token create`
-- `--file` paths: read JSON only, never execute
-- No tokens in log output
-
-## Pager and file output
-
-- `cli/pager.py` — `maybe_page()`; disable with global `--no-pager`
-- `cli/workflow_output.py` — `workflow results --out` / `--out-dir`
-- `cli/workflow_watch.py` — `workflow watch` (WebSocket)
-
-## Config subcommands
-
-- `config` / `config set` in `cli/commands/config_cmd.py`
-
-## Admin visibility
-
-`cli/admin_visibility.py` — `ROLEMULE_ADMIN=1` before process start shows `admin` in top-level `--help`. Commands work regardless.
-
-## Shell completion
-
-Main app uses `add_completion=True`. Users run `rolemule --install-completion bash`.
-
-## Error codes (mirror server)
-
-Use client `parse_error_response()` — do not invent parallel error shapes. JSON errors match server `ErrorResponse`.
-
-## Docs
-
-- Full reference: `docs/cli-reference.md`
-- Implementation plan: `docs/cli-implementation-plan.md` (§13 post-v1 enhancements)
-- User-facing: `USER_GUIDE.md` CLI section, README Quick Start CLI block
+## Tests & docs
+`tests/test_cli/` (46 files): command tests + `*_formatters`, `*_polling`, `*_extended`, `test_error_matrix`, `test_completion`, `test_smoke`, `test_doctor_extended`, `test_auth_security`, shared `helpers.py`/`conftest.py`. ASGI integration: `tests/test_cli_integration/` (`unit-testing.mdc`). Docs: `docs/cli-reference.md` (canonical), `USER_GUIDE.md` CLI section — keep pointers, not copies.

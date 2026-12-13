@@ -3,9 +3,9 @@ API endpoints for interview preparation generation.
 Provides on-demand interview prep materials for completed job applications.
 """
 
+import copy
 import uuid
 import logging
-from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
@@ -106,33 +106,6 @@ def _get_user_uuid(current_user: Dict[str, Any]) -> uuid.UUID:
     return user_id
 
 
-async def _get_user_api_key(db: AsyncSession, user_id: uuid.UUID) -> Optional[str]:
-    """Get decrypted BYOK key for the user's preferred provider (if ready)."""
-    try:
-        from utils.llm_context import require_user_llm_context
-
-        _u, ctx, _p = await require_user_llm_context(db, user_id)
-        return ctx.user_api_key
-    except Exception as e:
-        from utils.error_responses import APIError
-
-        if isinstance(e, APIError) and getattr(e, "error_code", None) and getattr(e.error_code, "value", e.error_code) == "CFG_6001":
-            return None
-        logger.warning('Failed to resolve user API key: %s', sanitize_log_value(e))
-    return None
-
-
-async def _check_api_key_available(db: AsyncSession, user_id: uuid.UUID) -> bool:
-    """Check if the user has configured provider + credentials."""
-    try:
-        from utils.llm_context import require_user_llm_context
-
-        await require_user_llm_context(db, user_id)
-        return True
-    except Exception:
-        return False
-
-
 # =============================================================================
 # API ENDPOINTS
 # =============================================================================
@@ -162,18 +135,8 @@ async def get_interview_prep(
     """
     try:
         user_id = _get_user_uuid(current_user)
-        
-        # Check cache first
-        cached = await get_cached_interview_prep(session_id)
-        if cached and "data" in cached:
-            return InterviewPrepResponse(
-                session_id=session_id,
-                has_interview_prep=True,
-                interview_prep=cached["data"],
-                generated_at=cached.get("cached_at"),
-            )
-        
-        # Query database
+
+        # Verify ownership first, then serve from cache if available
         result = await db.execute(
             select(WorkflowSession).where(
                 and_(
@@ -183,10 +146,19 @@ async def get_interview_prep(
             )
         )
         workflow_session = result.scalar_one_or_none()
-        
+
         if not workflow_session:
             raise not_found_error("Workflow session not found")
-        
+
+        cached = await get_cached_interview_prep(session_id)
+        if cached and "data" in cached:
+            return InterviewPrepResponse(
+                session_id=session_id,
+                has_interview_prep=True,
+                interview_prep=cached["data"],
+                generated_at=cached.get("cached_at"),
+            )
+
         interview_prep = workflow_session.interview_prep
         generated_at = None
         
@@ -296,16 +268,7 @@ async def generate_interview_prep(
     """
     try:
         user_id = _get_user_uuid(current_user)
-        
-        # Rate limiting
-        is_allowed, remaining = await check_rate_limit(
-            identifier=f"{user_id}:interview_prep",
-            limit=RATE_LIMIT_INTERVIEW_PREP,
-            window_seconds=RATE_LIMIT_WINDOW_SECONDS,
-        )
-        if not is_allowed:
-            raise rate_limit_error(f"Rate limit exceeded. Maximum {RATE_LIMIT_INTERVIEW_PREP} generations per hour.")
-        
+
         # Query workflow session
         result = await db.execute(
             select(WorkflowSession).where(
@@ -324,14 +287,24 @@ async def generate_interview_prep(
         if not workflow_session.job_analysis:
             raise validation_error("Workflow must have job analysis before generating interview prep. Please complete the workflow first.")
         
-        # Check if already exists (unless regenerating)
+        # Check if already exists (unless regenerating) — before rate limit so
+        # no-op exists responses do not consume the hourly budget.
         if workflow_session.interview_prep and not regenerate:
             return InterviewPrepGenerateResponse(
                 session_id=session_id,
                 status="exists",
                 message="Interview prep already exists. Use regenerate=true to regenerate.",
             )
-        
+
+        # Rate limiting (only when we will actually generate)
+        is_allowed, remaining = await check_rate_limit(
+            identifier=f"{user_id}:interview_prep",
+            limit=RATE_LIMIT_INTERVIEW_PREP,
+            window_seconds=RATE_LIMIT_WINDOW_SECONDS,
+        )
+        if not is_allowed:
+            raise rate_limit_error(f"Rate limit exceeded. Maximum {RATE_LIMIT_INTERVIEW_PREP} generations per hour.")
+
         # Resolve LLM context (BYOK / Ollama / Vertex)
         from utils.llm_context import require_user_llm_context
 
@@ -452,8 +425,8 @@ async def _generate_interview_prep_background(
         preferred_model: Optional BYOK preferred Gemini model from Settings
     """
     try:
+        # Phase 1: load inputs in a short-lived session (no DB connection held during the LLM call)
         async with get_session() as db:
-            # Get workflow session
             result = await db.execute(
                 select(WorkflowSession).where(WorkflowSession.session_id == session_id)
             )
@@ -464,65 +437,55 @@ async def _generate_interview_prep_background(
                 return
 
             ws_user_id = user_id or str(workflow_session.user_id)
+            job_analysis = copy.deepcopy(workflow_session.job_analysis or {})
+            company_research = copy.deepcopy(workflow_session.company_research or {})
+            profile_matching = copy.deepcopy(workflow_session.profile_matching or {})
+            user_profile = copy.deepcopy(workflow_session.user_data or {})
 
-            # Notify clients that generation is underway
-            await broadcast_interview_prep_started(ws_user_id, session_id)
+        # Notify clients that generation is underway
+        await broadcast_interview_prep_started(ws_user_id, session_id)
 
-            # Initialize agent
-            agent = InterviewPrepAgent()
+        # Generate interview prep (outside any DB session)
+        agent = InterviewPrepAgent()
+        interview_prep = await agent.generate(
+            job_analysis=job_analysis,
+            company_research=company_research,
+            profile_matching=profile_matching,
+            user_profile=user_profile,
+            user_api_key=user_api_key,
+            model=preferred_model,
+            llm_provider=llm_provider,
+        )
 
-            # Generate interview prep
-            interview_prep = await agent.generate(
-                job_analysis=workflow_session.job_analysis or {},
-                company_research=workflow_session.company_research or {},
-                profile_matching=workflow_session.profile_matching or {},
-                user_profile=workflow_session.user_data or {},
-                user_api_key=user_api_key,
-                model=preferred_model,
-                llm_provider=llm_provider,
+        # Sanitize recursively before storing to prevent XSS when rendered
+        interview_prep = sanitize_llm_output(interview_prep)
+
+        # Phase 2: persist in a fresh session
+        async with get_session() as db:
+            await db.execute(
+                update(WorkflowSession)
+                .where(WorkflowSession.session_id == session_id)
+                .values(interview_prep=interview_prep)
             )
-
-            # Sanitize all string values before storing to prevent XSS when rendered
-            interview_prep = {
-                k: sanitize_llm_output(v) if isinstance(v, str) else v
-                for k, v in interview_prep.items()
-            }
-
-            # Save to database
-            workflow_session.interview_prep = interview_prep
-            flag_modified(workflow_session, "interview_prep")
             await db.commit()
 
-            # Cache result
-            await cache_interview_prep(session_id, interview_prep)
+        # Cache result
+        await cache_interview_prep(session_id, interview_prep)
 
-            logger.info('Interview prep generated successfully for session %s', sanitize_log_value(session_id))
+        logger.info('Interview prep generated successfully for session %s', sanitize_log_value(session_id))
 
-            # Notify clients that generation completed
-            await broadcast_interview_prep_complete(ws_user_id, session_id)
+        # Notify clients that generation completed
+        await broadcast_interview_prep_complete(ws_user_id, session_id)
 
     except Exception as e:
         logger.error('Interview prep generation failed for session %s: %s', sanitize_log_value(session_id), sanitize_log_value(e), exc_info=True)
         await report_exception(e, user_id=user_id)
-        # Mark session as errored so it can be retried
+        # No error state to persist: interview_prep stays empty, so the client can retry.
         try:
-            async with get_session() as _err_db:
-                await _err_db.execute(
-                    update(WorkflowSession)
-                    .where(WorkflowSession.session_id == session_id)
-                    .values(
-                        error_message="Interview prep generation failed",
-                        processing_end_time=datetime.now(timezone.utc),
-                    )
-                )
-                await _err_db.commit()
-        except Exception as _db_err:
-            logger.error('Interview prep %s: failed to persist error state: %s', sanitize_log_value(session_id), sanitize_log_value(_db_err))
-        try:
-            ws_user_id = user_id or session_id
-            await broadcast_interview_prep_error(ws_user_id, session_id, "Interview prep generation failed")
+            if user_id:
+                await broadcast_interview_prep_error(user_id, session_id, "Interview prep generation failed")
         except Exception as broadcast_err:
-            logger.debug('Failed to broadcast interview prep error (WebSocket may be closed): %s', sanitize_log_value(broadcast_err))
+            logger.debug('Failed to broadcast interview prep error (WebSocket may be closed): %s', sanitize_log_value(broadcast_err), exc_info=True)
     finally:
         # Always clear the generating flag so clients don't get stuck on is_generating=True
         await clear_interview_prep_generating(session_id)

@@ -957,7 +957,6 @@ def log_startup_info(
     vertex_project: Optional[str],
     vertex_location: str,
     database_url: str,
-    redis_url: str,
     log_level: str,
 ) -> None:
     """
@@ -992,9 +991,8 @@ def log_startup_info(
     )
     _log.info("  LLM model  : %s", sanitize_log_value(gemini_model))
     _log.info("  LLM backend: %s", sanitize_log_value(llm_backend))
-    redis_display = _re.sub(r"://[^@]+@", "://<credentials>@", redis_url)
     _log.info("  database   : %s", sanitize_log_value(db_display))
-    _log.info("  redis      : %s", sanitize_log_value(redis_display))
+    _log.info("  cache      : in-process")
     _log.info("  log level  : %s", sanitize_log_value(log_level))
     _log.info(sep)
 

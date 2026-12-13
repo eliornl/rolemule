@@ -21,6 +21,31 @@ const PROVIDER_KEY_LINKS: Record<string, { label: string; href: string; subtitle
     href: 'https://console.anthropic.com/settings/keys',
     subtitle: 'Add your Anthropic API key (starts with sk-ant-)',
   },
+  deepseek: {
+    label: 'Get API Key',
+    href: 'https://platform.deepseek.com/api_keys',
+    subtitle: 'Add your DeepSeek API key (starts with sk-)',
+  },
+  glm: {
+    label: 'Get API Key',
+    href: 'https://z.ai/manage-apikey/apikey-list',
+    subtitle: 'Add your Z.ai GLM API key',
+  },
+  meta: {
+    label: 'Get API Key',
+    href: 'https://dev.meta.ai/docs/overview',
+    subtitle: 'Add your Meta Model API key',
+  },
+  kimi: {
+    label: 'Get API Key',
+    href: 'https://platform.kimi.ai/console/api-keys',
+    subtitle: 'Add your Moonshot Kimi API key (starts with sk-)',
+  },
+  huggingface: {
+    label: 'Get API Key',
+    href: 'https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained',
+    subtitle: 'Add your Hugging Face token (starts with hf_)',
+  },
 };
 
 let _lastStatus: ApiKeyStatusResponse | null = null;

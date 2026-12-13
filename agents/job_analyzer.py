@@ -10,17 +10,19 @@ import re
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 from utils.text_processing import clean_text
-from workflows.state_schema import WorkflowState, InputMethod, JobAnalysisResult
+from workflows.state_schema import WorkflowContext, WorkflowState, InputMethod, JobAnalysisResult
 from utils.llm_parsing import parse_json_from_llm_response
-from utils.llm_preferences import preferred_model_from_state
+from utils.llm_preferences import resolve_llm_context
 from utils.logging_config import sanitize_log_value
 from utils.cache import (
     get_cached_job_analysis,
     cache_job_analysis,
     acquire_compute_lock,
     release_compute_lock,
+    wait_for_computed_cache,
     _get_job_cache_key,
 )
+from utils.llm.constants import DEFAULT_MAX_TOKENS
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -148,7 +150,7 @@ MAX_CONTENT_LENGTH_FOR_AI: int = 50000  # Align with extension cap / cache key n
 
 # AI processing parameters
 AI_TEMPERATURE: float = 0.1  # Low temperature for consistent extraction
-AI_MAX_TOKENS: int = 16000  # Aligned with unified agent output cap
+AI_MAX_TOKENS: int = DEFAULT_MAX_TOKENS  # Aligned with unified agent output cap
 
 # =============================================================================
 # PROMPTS
@@ -353,36 +355,43 @@ class JobAnalyzerAgent:
         self.gemini_client = gemini_client
         self._current_user_api_key: Optional[str] = None
         self._current_user_model: Optional[str] = None
+        self._current_llm_provider: Optional[str] = None
 
-    async def process(self, state: WorkflowState) -> WorkflowState:
+    async def process(
+        self, state: WorkflowState, ctx: Optional[WorkflowContext] = None
+    ) -> Dict[str, Any]:
         """
         Process job posting and extract structured data.
 
         Routes to the appropriate processing method based on input type (file/manual/extension),
-        performs AI-powered analysis, and updates workflow state with results.
+        performs AI-powered analysis, and returns a partial state update.
         Utilizes caching to avoid redundant LLM calls for the same job posting.
 
         Args:
             state: Workflow state containing job input data and processing status
+            ctx: Per-run context carrying the BYOK key (never checkpointed).
+                Falls back to ``state["user_api_key"]`` for direct callers
+                that build ad-hoc state dicts.
 
         Returns:
-            Updated workflow state with job analysis results or error information
+            Partial update ``{"job_analysis": {...}}``
 
         Raises:
             ValueError: If input method is invalid or required data is missing
-            Exception: Any exception will be caught by _execute_agent_node
+            Exception: Any exception will be caught by the workflow node wrapper
         """
         session_id = sanitize_log_value(str(state.get("session_id", "unknown")))
         logger.info('Starting job analysis for session %s', sanitize_log_value(session_id))
         start_time: datetime = datetime.now(timezone.utc)
 
         # Store user API key / preferred model for LLM calls (BYOK mode)
-        self._current_user_api_key = state.get("user_api_key")
-        self._current_llm_provider = state.get("llm_provider")
-        self._current_user_model = preferred_model_from_state(
-            state, self._current_user_api_key
-        )
+        (
+            self._current_user_api_key,
+            self._current_llm_provider,
+            self._current_user_model,
+        ) = resolve_llm_context(state, ctx)
 
+        analysis_dict: Dict[str, Any] = {}
         try:
             analysis_result: JobAnalysisResult
 
@@ -403,25 +412,25 @@ class JobAnalyzerAgent:
             )
             if cached_analysis:
                 logger.info("Using cached job analysis result")
-                state["job_analysis"] = cached_analysis
-                state["job_analysis"]["from_cache"] = True
-                return state
+                cached = dict(cached_analysis)
+                cached["from_cache"] = True
+                return {"job_analysis": cached}
 
             # Stampede protection: only one coroutine should compute for this job at a time
             cache_key = _get_job_cache_key(job_url, job_content)
             lock_claimed = await acquire_compute_lock(cache_key) if cache_key else True
 
             if not lock_claimed:
-                import asyncio as _asyncio
                 logger.info("Compute lock busy for job analysis, waiting for cache population")
-                for _ in range(6):  # up to ~3 seconds
-                    await _asyncio.sleep(0.5)
-                    cached_analysis = await get_cached_job_analysis(job_url=job_url, job_content=job_content)
-                    if cached_analysis:
-                        logger.info("Using cached job analysis result (lock wait)")
-                        state["job_analysis"] = cached_analysis
-                        state["job_analysis"]["from_cache"] = True
-                        return state
+                cached_analysis = await wait_for_computed_cache(
+                    cache_key or "",
+                    lambda: get_cached_job_analysis(job_url=job_url, job_content=job_content),
+                )
+                if cached_analysis:
+                    logger.info("Using cached job analysis result (lock wait)")
+                    cached_copy = dict(cached_analysis)
+                    cached_copy["from_cache"] = True
+                    return {"job_analysis": cached_copy}
                 logger.warning("Compute lock wait timed out for job analysis, computing independently")
 
             try:
@@ -450,9 +459,8 @@ class JobAnalyzerAgent:
                 analysis_result.processing_time = processing_time
                 logger.info("Job analysis completed in %.2f seconds", processing_time)
 
-                # Update state with successful results
+                # Successful result (returned as partial update below)
                 analysis_dict = analysis_result.to_dict()
-                state["job_analysis"] = analysis_dict
 
                 # Cache the result for future requests
                 await cache_job_analysis(
@@ -473,7 +481,7 @@ class JobAnalyzerAgent:
             logger.error("Job analyzer failed: %s", sanitize_log_value(str(e)), exc_info=True)
             raise
 
-        return state
+        return {"job_analysis": analysis_dict}
 
     async def _process_manual_input(
         self,
@@ -554,7 +562,7 @@ class JobAnalyzerAgent:
                 max_tokens=AI_MAX_TOKENS,
                 user_api_key=self._current_user_api_key,
                 model=self._current_user_model,
-                provider=getattr(self, "_current_llm_provider", None),
+                provider=self._current_llm_provider,
             )
 
             # Use our shared utility function to parse JSON from LLM response
@@ -576,7 +584,7 @@ class JobAnalyzerAgent:
 
             def get_optional_str(key: str) -> Optional[str]:
                 val = parsed_data.get(key)
-                if val is None:
+                if val is None or isinstance(val, (dict, list)):
                     return None
                 s = str(val).strip()
                 if not s or s.lower() in ("null", "none"):
@@ -588,6 +596,10 @@ class JobAnalyzerAgent:
                 if val and val.upper() in ("HIGH", "MEDIUM", "LOW"):
                     return val.upper()
                 return None
+
+            def get_dict(key: str) -> Dict[str, Any]:
+                val = parsed_data.get(key)
+                return val if isinstance(val, dict) else {}
 
             def get_employer_type(key: str) -> Optional[str]:
                 val = get_optional_str(key)
@@ -606,26 +618,26 @@ class JobAnalyzerAgent:
             job_analysis_result = JobAnalysisResult(
                 source=source,
                 # Basic information
-                job_title=resolved_title or get_str("job_title"),
+                job_title=resolved_title or "",
                 company_name=get_optional_str("company_name"),
-                job_city=parsed_data.get("job_city"),
-                job_state=parsed_data.get("job_state"),
-                job_country=parsed_data.get("job_country"),
+                job_city=get_optional_str("job_city"),
+                job_state=get_optional_str("job_state"),
+                job_country=get_optional_str("job_country"),
                 additional_locations=_normalize_string_list(
                     parsed_data.get("additional_locations")
                 ),
-                employment_type=parsed_data.get("employment_type"),
-                work_arrangement=parsed_data.get("work_arrangement"),
-                salary_range=parsed_data.get("salary_range") or {},
+                employment_type=get_optional_str("employment_type"),
+                work_arrangement=get_optional_str("work_arrangement"),
+                salary_range=get_dict("salary_range"),
                 posted_date=_validate_posted_date(parsed_data.get("posted_date")),
-                application_deadline=parsed_data.get("application_deadline"),
+                application_deadline=get_optional_str("application_deadline"),
                 benefits=_normalize_string_list(parsed_data.get("benefits")),
                 is_student_position=parsed_data.get("is_student_position"),
-                company_size=parsed_data.get("company_size"),
+                company_size=get_optional_str("company_size"),
                 employer_type=get_employer_type("employer_type"),
                 company_name_confidence=get_confidence("company_name_confidence"),
                 # Skills and qualifications
-                required_skills=get_list("required_skills"),
+                required_skills=_normalize_string_list(parsed_data.get("required_skills")),
                 soft_skills=_normalize_string_list(parsed_data.get("soft_skills")),
                 required_qualifications=_normalize_string_list(
                     parsed_data.get("required_qualifications")
@@ -633,14 +645,16 @@ class JobAnalyzerAgent:
                 preferred_qualifications=_normalize_string_list(
                     parsed_data.get("preferred_qualifications")
                 ),
-                education_requirements=parsed_data.get("education_requirements") or {},
+                education_requirements=get_dict("education_requirements"),
                 years_experience_required=parsed_data.get("years_experience_required"),
-                language_requirements=get_list("language_requirements"),
+                language_requirements=[
+                    item for item in get_list("language_requirements") if isinstance(item, dict)
+                ],
                 # Classification and keywords
-                industry=parsed_data.get("industry"),
-                role_classification=parsed_data.get("role_classification"),
-                keywords=get_list("keywords"),
-                ats_keywords=get_list("ats_keywords"),
+                industry=get_optional_str("industry"),
+                role_classification=get_optional_str("role_classification"),
+                keywords=_normalize_string_list(parsed_data.get("keywords")),
+                ats_keywords=_normalize_string_list(parsed_data.get("ats_keywords")),
                 # Additional details
                 visa_sponsorship=parsed_data.get("visa_sponsorship"),
                 security_clearance=parsed_data.get("security_clearance"),
@@ -650,13 +664,17 @@ class JobAnalyzerAgent:
                 responsibilities=_normalize_string_list(
                     parsed_data.get("responsibilities"), split_lines=True
                 ),
-                team_info=parsed_data.get("team_info"),
-                reporting_to=parsed_data.get("reporting_to"),
+                team_info=get_optional_str("team_info"),
+                reporting_to=get_optional_str("reporting_to"),
             )
 
             return job_analysis_result
 
         except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse AI response as JSON: {str(e)}")
+            raise ValueError(f"Failed to parse AI response as JSON: {str(e)}") from e
+        except ValueError:
+            # Already a clean validation message (e.g. no JSON); don't
+            # double-wrap it or mask its type for downstream error mapping.
+            raise
         except Exception as e:
-            raise ValueError(f"AI extraction failed: {str(e)}")
+            raise ValueError(f"AI extraction failed: {str(e)}") from e

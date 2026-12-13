@@ -19,6 +19,7 @@ from cli.commands.doctor import doctor_app
 from cli.commands.extension import extension_app
 from cli.commands.interview import interview_app
 from cli.commands.profile import profile_app
+from cli.commands.serve import serve
 from cli.commands.tools import tools_app
 from cli.commands.workflow import workflow_app
 from cli.context import build_context
@@ -69,6 +70,9 @@ def main_callback(
 def version_cmd() -> None:
     """Print CLI version."""
     typer.echo(__version__)
+
+
+app.command("serve")(serve)
 
 
 app.add_typer(doctor_app, name="doctor")

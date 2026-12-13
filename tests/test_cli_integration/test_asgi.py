@@ -1,4 +1,4 @@
-"""ASGI integration tests — CLI against real FastAPI app (requires Postgres)."""
+"""ASGI integration tests — CLI against real FastAPI app (SQLite test DB)."""
 
 from __future__ import annotations
 

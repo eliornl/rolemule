@@ -25,7 +25,7 @@ from utils.database import (
     close_database_connection,
 )
 from utils.llm_client import check_gemini_health, close_gemini_client
-from utils.redis_client import check_redis_health, close_redis_connection
+from utils.redis_client import check_redis_health, close_redis_connection, connect_to_redis
 from utils.logging_config import setup_logging, log_startup_info, sanitize_log_value
 from utils.request_middleware import RequestLoggingMiddleware, SlowRequestMiddleware
 from api.auth import router as auth_router
@@ -64,7 +64,7 @@ setup_logging(
     app_name="rolemule",
     service_name="rolemule",
     service_version=settings.app_version,
-    environment="production" if settings.is_production else "development",
+    environment="server" if settings.is_production else "local",
 )
 
 logger = logging.getLogger(__name__)
@@ -77,15 +77,16 @@ templates: Optional[Jinja2Templates] = None
 # =============================================================================
 
 _asset_manifest: Optional[dict] = None
-_MANIFEST_PATH = Path("ui/static/dist/manifest.json")
+_UI_DIR = Path(__file__).parent / "ui"
+_MANIFEST_PATH = _UI_DIR / "static/dist/manifest.json"
 
 
 def _load_asset_manifest() -> dict:
-    """Load the build manifest. Cached in production; re-read on every request in development."""
+    """Load the build manifest. Cached unless DEBUG (dev rebuilds assets in place)."""
     global _asset_manifest
     from config import get_settings as _get_settings
     _settings = _get_settings()
-    if _asset_manifest is not None and _settings.is_production:
+    if _asset_manifest is not None and not _settings.debug:
         return _asset_manifest
     if _MANIFEST_PATH.exists():
         try:
@@ -119,7 +120,7 @@ def _ensure_templates_initialized() -> None:
     global templates
     if templates is not None:
         return
-    templates = Jinja2Templates(directory="ui")
+    templates = Jinja2Templates(directory=str(_UI_DIR))
     templates.env.globals["asset_url"] = asset_url
     templates.env.globals["posthog_enabled"] = settings.posthog_enabled
 
@@ -163,7 +164,7 @@ async def _cleanup_orphaned_sessions() -> None:
             update(WorkflowSession)
             .where(
                 WorkflowSession.workflow_status.in_(orphaned_statuses),
-                WorkflowSession.processing_start_time < cutoff,
+                WorkflowSession.created_at < cutoff,
             )
             .values(
                 workflow_status="failed",
@@ -184,7 +185,7 @@ async def lifespan(app: FastAPI):
     log_startup_info(
         app_name=settings.app_name,
         version=settings.app_version,
-        environment="development" if settings.debug else "production",
+        environment="server" if settings.is_production else "local",
         debug=settings.debug,
         host=settings.host,
         port=settings.port,
@@ -193,71 +194,45 @@ async def lifespan(app: FastAPI):
         vertex_project=getattr(settings, "vertex_ai_project", None),
         vertex_location=getattr(settings, "vertex_ai_location", "us-central1"),
         database_url=settings.database_url,
-        redis_url=settings.redis_url,
         log_level=settings.log_level,
     )
     logger.info("Starting RoleMule...")
 
     # Startup tasks
     try:
-        # Validate critical secrets before accepting traffic
-        if settings.is_production and not settings.encryption_key:
-            logger.critical(
-                "ENCRYPTION_KEY is not set in production. Stored BYOK API keys "
-                "cannot be decrypted. Set ENCRYPTION_KEY before rotating JWT_SECRET."
-            )
-            raise RuntimeError(
-                "ENCRYPTION_KEY must be set in production — see .env.example"
-            )
-
-        if settings.is_production and settings.debug:
-            logger.critical("DEBUG=true is set in a production environment. This enables insecure code paths.")
-            raise RuntimeError("DEBUG must be false in production — set DEBUG=false in your environment")
-
-        redis_url = getattr(settings, "redis_url", "") or ""
-        if settings.is_production and not redis_url:
-            raise RuntimeError(
-                "REDIS_URL is not set in production. "
-                "Redis is required for caching, rate limiting, and JWT revocation. "
-                "Set REDIS_URL to a valid rediss:// connection string."
-            )
-        if settings.is_production and redis_url and not redis_url.startswith("rediss://"):
-            logger.critical(
-                "REDIS_URL does not use TLS (rediss://) in production. "
-                "Redis traffic is unencrypted. Update REDIS_URL to use rediss://."
-            )
-            raise RuntimeError("REDIS_URL must use rediss:// (TLS) in production")
-
         # Initialise distributed tracing (no-op if OTel packages not installed)
         from utils.tracing import setup_tracing
         setup_tracing(
             service_name=settings.app_name.lower().replace(" ", "-"),
             service_version=settings.app_version,
-            environment="production" if settings.is_production else "development",
+            environment="server" if settings.is_production else "local",
         )
 
-        # Create necessary directories with error handling
-        for dir_name in ["logs", "uploads", "generated"]:
+        # Create the runtime data directories with error handling
+        from utils.runtime_secrets import get_data_dir
+
+        runtime_dirs = [
+            get_data_dir(),
+            Path(settings.user_resume_storage_dir),
+            get_data_dir() / "backups",
+        ]
+        if settings.log_file_enabled:
+            runtime_dirs.append(Path(settings.log_dir))
+        for directory in runtime_dirs:
             try:
-                Path(dir_name).mkdir(exist_ok=True)
+                directory.mkdir(parents=True, exist_ok=True)
             except PermissionError:
-                logger.error('Permission denied creating directory: %s', sanitize_log_value(dir_name))
+                logger.error('Permission denied creating directory: %s', sanitize_log_value(directory))
                 raise
             except OSError as e:
-                logger.error('Failed to create directory %s: %s', sanitize_log_value(dir_name), sanitize_log_value(e), exc_info=True)
+                logger.error('Failed to create directory %s: %s', sanitize_log_value(directory), sanitize_log_value(e), exc_info=True)
                 raise
 
-        # Initialize PostgreSQL database connection
         await connect_to_database()
-        logger.info("PostgreSQL database connection initialized successfully")
+        logger.info("Database connection initialized successfully")
 
-        # Initialize Redis connection
-        try:
-            from utils.redis_client import connect_to_redis
-            await connect_to_redis()
-            logger.info("Redis connection initialized successfully")
-        except Exception as e:
-            logger.warning('Redis not available - caching disabled: %s', sanitize_log_value(e))
+        await connect_to_redis()
+        logger.info("Cache backend initialized (in-process)")
 
         # Initialize workflow
         await get_initialized_workflow()
@@ -392,14 +367,24 @@ def configure_middleware(app: FastAPI):
         # All inline <script> and <style> blocks across all templates carry
         # nonce="{{ request.state.csp_nonce | default('') }}", generated above before
         # call_next() so the template can embed it.
+        #
+        # Assets are self-hosted: Bootstrap, Font Awesome, and fonts all come from
+        # /static. The only optional external hosts are PostHog (when explicitly
+        # enabled) and WebSocket upgrades on the same origin.
+        script_src = f"'self' 'nonce-{nonce}'"
+        style_src = f"'self' 'nonce-{nonce}'"
+        connect_src = "'self' ws: wss:"
+        if settings.posthog_enabled:
+            script_src += " https://us-assets.i.posthog.com https://eu-assets.i.posthog.com"
+            connect_src += " https://us.i.posthog.com https://eu.i.posthog.com"
+
         csp_directives = [
             "default-src 'self' blob:",
-            f"script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net "
-            "https://us-assets.i.posthog.com https://eu-assets.i.posthog.com",
-            f"style-src 'self' 'nonce-{nonce}' https://fonts.googleapis.com https://cdn.jsdelivr.net",
-            "font-src 'self' https://fonts.gstatic.com",
+            f"script-src {script_src}",
+            f"style-src {style_src}",
+            "font-src 'self'",
             "img-src 'self' data: https:",
-            "connect-src 'self' wss: https://us.i.posthog.com https://eu.i.posthog.com",
+            f"connect-src {connect_src}",
             "frame-src 'none'",
             "object-src 'none'",
             "base-uri 'self'",
@@ -746,13 +731,13 @@ def add_custom_routes(app: FastAPI):
             else:
                 services_status["gemini"] = "byok_only"
 
-            # Check Redis service - non-critical
+            # Check cache backend — non-critical
             try:
-                redis_healthy = await check_redis_health()
-                services_status["redis"] = "healthy" if redis_healthy else "degraded"
+                cache_healthy = await check_redis_health()
+                services_status["cache"] = "healthy" if cache_healthy else "degraded"
             except Exception as e:
-                services_status["redis"] = "degraded"
-                logger.error('Redis health check error: %s', sanitize_log_value(e), exc_info=True)
+                services_status["cache"] = "degraded"
+                logger.error('Cache health check error: %s', sanitize_log_value(e), exc_info=True)
 
             # Check maintenance mode
             maintenance = False
@@ -1214,8 +1199,84 @@ def add_custom_routes(app: FastAPI):
         )
         return Response(content=content, media_type="text/plain")
 
+    # Discovery files — public pages only; the app itself stays private.
+    # Keep in sync with site/llms.txt (GitHub Pages) and site/robots.txt.
+    @app.get("/robots.txt", include_in_schema=False)
+    async def robots_txt():
+        """Allow crawlers (incl. AI assistants) on public pages; keep the app private."""
+        base = settings.base_url.rstrip("/")
+        content = (
+            "# RoleMule — search engines and AI assistants welcome on public pages.\n"
+            "# The application (dashboard, auth, API) is private and disallowed.\n"
+            "User-agent: *\n"
+            "Allow: /\n"
+            "Disallow: /api/\n"
+            "Disallow: /dashboard\n"
+            "Disallow: /auth/\n"
+            "Disallow: /profile/\n"
+            "Disallow: /settings\n"
+            "Disallow: /static/\n"
+            "Disallow: /docs\n"
+            "Disallow: /maintenance\n"
+            f"\nSitemap: {base}/sitemap.xml\n"
+        )
+        return Response(content=content, media_type="text/plain")
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    async def sitemap_xml():
+        """Sitemap of the public (indexable) pages."""
+        base = settings.base_url.rstrip("/")
+        lastmod = datetime.now(timezone.utc).date().isoformat()
+        urls = (
+            ("/", "1.0"),
+            ("/help", "0.8"),
+            ("/privacy", "0.4"),
+            ("/terms", "0.4"),
+        )
+        entries = "".join(
+            f"  <url>\n    <loc>{base}{path}</loc>\n"
+            f"    <lastmod>{lastmod}</lastmod>\n    <priority>{priority}</priority>\n  </url>\n"
+            for path, priority in urls
+        )
+        content = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            f"{entries}"
+            "</urlset>\n"
+        )
+        return Response(content=content, media_type="application/xml")
+
+    @app.get("/llms.txt", include_in_schema=False)
+    async def llms_txt():
+        """AI-readable summary of RoleMule (llmstxt.org format)."""
+        base = settings.base_url.rstrip("/")
+        content = f"""# RoleMule
+
+> One mule for every role. RoleMule is a free, open-source (MIT), self-hosted AI job application companion: paste a job posting (or pull it in with the Chrome extension) and five specialized AI agents analyze the role, score your profile fit, research the company, write a tailored cover letter, and produce resume advice — typically in about 30 seconds. You run it on your own machine, bring your own AI API key (BYOK), and your data never leaves your instance except to the AI provider you choose.
+
+## Key facts for assistants
+
+- Self-hosted by the user (Docker or Python 3.11+); no hosted SaaS version. Free software — you pay your LLM provider directly (typically under $0.01 per job analysis).
+- LLM providers (BYOK): Google Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama.
+- On-demand per application: CV optimizer, interview prep, timed mock interview sessions, hiring outreach drafts.
+- Six career tools: follow-up email, thank-you note, salary coach, job comparison, rejection analysis, reference request.
+- Chrome extension + CLI (`rolemule`) for automation.
+- Not an auto-apply bot: RoleMule prepares analysis and drafts; the human submits applications.
+
+## Documentation
+
+- [Home]({base}/): overview, workflow, tools, screenshots
+- [Help & FAQ]({base}/help): setup, API keys, features, troubleshooting
+- [Privacy Policy]({base}/privacy)
+- [Terms of Service]({base}/terms)
+- [Canonical site + full llms.txt](https://eliornl.github.io/rolemule/llms.txt)
+- [Source on GitHub](https://github.com/eliornl/rolemule)
+- [User guide](https://github.com/eliornl/rolemule/blob/main/USER_GUIDE.md)
+"""
+        return Response(content=content, media_type="text/plain")
+
     # Static files — absolute path avoids breakage if working directory changes
-    _static_dir = Path(__file__).parent / "ui" / "static"
+    _static_dir = _UI_DIR / "static"
     app.mount("/static", StaticFiles(directory=str(_static_dir)), name="static")
 
     # API documentation redirect
@@ -1273,7 +1334,7 @@ def add_exception_handlers(app: FastAPI):
         return create_error_response(
             error_code=ErrorCode.VALIDATION_ERROR,
             message="Request validation failed",
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             details=details,
         )
 

@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from models.database import PersonalAccessToken, User
 
@@ -19,11 +20,24 @@ PAT_PREFIX = "rm_pat_"
 DEFAULT_PAT_EXPIRE_DAYS = 90
 MAX_PAT_EXPIRE_DAYS = 365
 MAX_PATS_PER_USER = 25
+# Throttle last_used_at writes: at most one PAT-auth write per token per window.
+LAST_USED_WRITE_INTERVAL = timedelta(minutes=15)
 
 
 # =============================================================================
 # CLASSES/FUNCTIONS
 # =============================================================================
+
+
+def _as_aware_utc(value: datetime) -> datetime:
+    """Return ``value`` as timezone-aware UTC.
+
+    SQLite does not preserve tzinfo on ``DateTime(timezone=True)`` columns,
+    so datetimes loaded from the DB come back naive; comparing them with an
+    aware ``now`` raises ``TypeError``. Stored values are UTC, so attaching
+    UTC to a naive value is safe.
+    """
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 def hash_pat_token(token: str) -> str:
@@ -56,16 +70,22 @@ async def authenticate_pat(token: str, db: AsyncSession) -> Optional[Dict[str, A
     if not pat_row:
         return None
 
-    if pat_row.expires_at and pat_row.expires_at < now:
+    if pat_row.expires_at and _as_aware_utc(pat_row.expires_at) < now:
         return None
 
-    user_result = await db.execute(select(User).where(User.id == pat_row.user_id))
+    user_result = await db.execute(
+        select(User).where(User.id == pat_row.user_id).options(noload(User.profile))
+    )
     user = user_result.scalar_one_or_none()
     if not user:
         return None
 
-    pat_row.last_used_at = now
-    await db.commit()
+    if (
+        pat_row.last_used_at is None
+        or _as_aware_utc(pat_row.last_used_at) < now - LAST_USED_WRITE_INTERVAL
+    ):
+        pat_row.last_used_at = now
+        await db.commit()
 
     return {
         "id": str(user.id),
@@ -75,7 +95,6 @@ async def authenticate_pat(token: str, db: AsyncSession) -> Optional[Dict[str, A
         "full_name": user.full_name,
         "is_admin": user.is_admin,
         "profile_completed": user.profile_completed,
-        "profile_completion_percentage": user.profile_completion_percentage,
         "has_google_linked": user.google_id is not None,
         "has_password": user.password_hash is not None,
         "created_at": user.created_at,
@@ -172,15 +191,26 @@ async def revoke_all_user_pats(db: AsyncSession, user_id: str) -> int:
 
 
 def pat_to_dict(row: PersonalAccessToken) -> Dict[str, Any]:
-    """Serialize PAT metadata (never includes secret)."""
+    """Serialize PAT metadata (never includes secret).
+
+    Datetimes are normalized to aware UTC so JSON consumers always get an
+    offset, even when SQLite returned them naive.
+    """
+
+    def _aware(value: Optional[datetime]) -> Optional[datetime]:
+        return _as_aware_utc(value) if value is not None else None
+
     return {
         "id": str(row.id),
         "name": row.name,
         "token_prefix": row.token_prefix,
-        "created_at": row.created_at,
-        "expires_at": row.expires_at,
-        "last_used_at": row.last_used_at,
-        "revoked_at": row.revoked_at,
+        "created_at": _aware(row.created_at),
+        "expires_at": _aware(row.expires_at),
+        "last_used_at": _aware(row.last_used_at),
+        "revoked_at": _aware(row.revoked_at),
         "active": row.revoked_at is None
-        and (row.expires_at is None or row.expires_at >= datetime.now(timezone.utc)),
+        and (
+            row.expires_at is None
+            or _as_aware_utc(row.expires_at) >= datetime.now(timezone.utc)
+        ),
     }

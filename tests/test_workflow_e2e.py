@@ -9,7 +9,7 @@ Tests are marked as 'slow' and can be skipped in CI with: pytest -m "not slow"
 IMPORTANT: These tests require:
 1. Running server at localhost:8000
 2. Valid Gemini API key configured
-3. PostgreSQL and Redis running
+3. The app running locally (SQLite + in-process cache built in)
 """
 
 import uuid
@@ -51,7 +51,7 @@ Requirements:
 - 3+ years of experience in software development
 - Proficiency in Python and JavaScript
 - Experience with React or Vue.js
-- Familiarity with PostgreSQL and Redis
+- Familiarity with SQLite (no external DB/cache services)
 - Experience with cloud platforms (AWS, GCP)
 - Strong problem-solving skills
 

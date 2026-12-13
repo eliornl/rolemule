@@ -3,22 +3,86 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RoleMule | One mule for every role</title>
+    <title>RoleMule | One mule for every role — Self-hosted AI job application companion</title>
     <meta name="description" content="One mule for every role. Paste a job, run five AI agents in ~30 seconds, then optimize your CV, practice interviews, draft outreach, and use career tools — self-hosted, BYOK, 100% local data.">
     <link rel="canonical" href="https://eliornl.github.io/rolemule/">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+    <meta name="theme-color" content="#0a0a0f">
+    <meta name="author" content="RoleMule">
+    <link rel="alternate" type="text/plain" title="RoleMule llms.txt — AI-readable summary" href="llms.txt">
 
+    <meta property="og:site_name" content="RoleMule">
     <meta property="og:title" content="RoleMule | One mule for every role">
     <meta property="og:description" content="Self-hosted AI job companion. Five agents analyze the role, score fit, research the company, write a cover letter, and produce resume tips in ~30s. BYOK. Open source.">
     <meta property="og:type" content="website">
+    <meta property="og:locale" content="en_US">
     <meta property="og:url" content="https://eliornl.github.io/rolemule/">
-    <meta property="og:image" content="https://eliornl.github.io/rolemule/assets/img/rolemule-icon.png">
-    <meta name="twitter:card" content="summary">
+    <meta property="og:image" content="https://eliornl.github.io/rolemule/assets/img/og-image.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="RoleMule — One mule for every role. Self-hosted AI job companion, BYOK, open source.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="RoleMule | One mule for every role">
+    <meta name="twitter:description" content="Self-hosted AI job companion. Five agents analyze the role, score fit, research the company, write a cover letter, and produce resume tips in ~30s. BYOK. Open source.">
+    <meta name="twitter:image" content="https://eliornl.github.io/rolemule/assets/img/og-image.png">
+    <meta name="twitter:image:alt" content="RoleMule — One mule for every role. Self-hosted AI job companion, BYOK, open source.">
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://eliornl.github.io/rolemule/#organization",
+          "name": "RoleMule",
+          "url": "https://eliornl.github.io/rolemule/",
+          "sameAs": ["https://github.com/eliornl/rolemule"]
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://eliornl.github.io/rolemule/#website",
+          "url": "https://eliornl.github.io/rolemule/",
+          "name": "RoleMule",
+          "description": "Self-hosted AI job application companion — one mule for every role.",
+          "publisher": { "@id": "https://eliornl.github.io/rolemule/#organization" },
+          "inLanguage": "en"
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "RoleMule",
+          "alternateName": "One mule for every role",
+          "applicationCategory": "BusinessApplication",
+          "applicationSubCategory": "Job application assistant",
+          "operatingSystem": "Windows, macOS, Linux (Docker or Python 3.11+)",
+          "url": "https://eliornl.github.io/rolemule/",
+          "downloadUrl": "https://github.com/eliornl/rolemule",
+          "softwareHelp": "https://eliornl.github.io/rolemule/help.html",
+          "description": "Self-hosted AI job application companion. Paste a job description, upload a PDF/TXT/DOCX, or use the Chrome extension, and five LangGraph agents analyze the role, score profile fit, research the company, write a cover letter, and produce resume tips in ~30 seconds. Includes a dashboard, CV optimizer, interview prep, timed mock sessions, hiring outreach drafts, six career tools, and a CLI. Bring your own AI API key (BYOK) or use local Ollama; your data stays on your own machine.",
+          "license": "https://opensource.org/licenses/MIT",
+          "isAccessibleForFree": true,
+          "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD" },
+          "author": { "@id": "https://eliornl.github.io/rolemule/#organization" },
+          "featureList": [
+            "AI job analysis: requirements, skills and ATS keywords",
+            "Profile fit scoring and application strategy",
+            "Company research: culture, leadership and interview approach",
+            "Personalized cover letter and resume advisor",
+            "CV optimizer with AI hiring-manager scoring loop",
+            "Interview prep guide and timed mock interview sessions",
+            "Hiring outreach drafts from public web contacts",
+            "Six career tools: follow-up, thank you note, salary coach, job comparison, rejection analysis, reference request",
+            "Chrome extension for extracting postings and autofilling forms",
+            "CLI for automation from the terminal or coding agents",
+            "BYOK: Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama"
+          ],
+          "screenshot": "https://eliornl.github.io/rolemule/assets/img/screenshots/tab-job-details.png"
+        }
+      ]
+    }
+    </script>
 
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="assets/vendor/fonts/fonts.css">
+    <link rel="stylesheet" href="assets/vendor/bootstrap/bootstrap.min.css">
     <link rel="stylesheet" href="assets/vendor/fontawesome/css/all.min.css">
     <link rel="stylesheet" href="assets/css/base/variables.css">
     <link rel="stylesheet" href="assets/css/landing.css">
@@ -142,9 +206,8 @@
                 <div class="tech-bar-tags">
                     <span>Python</span>
                     <span>FastAPI</span>
-                    <span>PostgreSQL</span>
-                    <span>Redis</span>
-                    <span>Google Gemini</span>
+                    <span>SQLite</span>
+                                        <span>Google Gemini</span>
                     <span>OpenAI</span>
                     <span>Anthropic</span>
                     <span>Ollama</span>
@@ -720,7 +783,7 @@ rolemule workflow results SESSION --section cover-letter</code></pre>
 
             <div class="pricing-card animate-fade-up delay-2">
                 <div class="pricing-description">
-                    This is an open-source project. You bring your own AI API key (Gemini, OpenAI, or Anthropic — or use local Ollama) and pay
+                    This is an open-source project. You bring your own AI API key (Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face — or use local Ollama) and pay
                     the provider directly for usage (typically <strong>less than $0.01 per job analysis</strong> on cloud providers).
                     No subscription fee — you only pay for what you use.
                 </div>
@@ -759,7 +822,7 @@ rolemule workflow results SESSION --section cover-letter</code></pre>
         </div>
     </footer>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="assets/js/landing.js"></script>
 </body>
 </html>

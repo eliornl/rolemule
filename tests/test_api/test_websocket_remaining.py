@@ -26,6 +26,7 @@ class TestWebSocketRemainingHandlers:
 
         with (
             patch("api.websocket.verify_websocket_token", AsyncMock(return_value={"sub": "ws-user"})),
+            patch("api.websocket._user_owns_session", AsyncMock(return_value=True)),
             patch.object(manager, "connect", AsyncMock(return_value=True)),
             patch.object(manager, "disconnect") as disconnect,
         ):

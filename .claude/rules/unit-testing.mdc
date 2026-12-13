@@ -1,222 +1,32 @@
 ---
-description: Python integration and unit testing — pytest patterns, test classes, workflow test tips
+description: Python testing — collected-count method (no frozen numbers), CI coverage gate, test_api fixtures, agent mocking, CLI/ASGI, live-server split
 globs: tests/**/*.py
 alwaysApply: false
 ---
 
-# Python Testing
+# Unit / Integration Testing
 
-**Approximate counts (CI suites):** ~300 agent unit tests in `tests/test_agents/`, ~1,050 API integration tests in `tests/test_api/`, **364** mocked CLI tests in `tests/test_cli/`, **6** ASGI CLI integration tests in `tests/test_cli_integration/` (run with `--override-ini="addopts="`).
+**No frozen counts in rules** (they rot immediately — previous "~300/~1,050" figures were off by hundreds). Truth command (collected, parametrized): `venv/bin/pytest <suite> --collect-only -q --override-ini="addopts="`. At last audit: agents 529, API 1,355, CLI 364, CLI-integration 6, `tests/` total 3,817 collected / 3,626 `def test_`.
 
-## Test Suites
+## CI coverage gate (canonical: `.github/workflows/ci.yml` + `release.yml`)
+`pytest tests/` with `--cov=. --cov-config=.coveragerc --cov-fail-under=97`, ignoring only the two CLI suites (separate `cli-tests` job) and the live-server root files listed in `ci.yml`/`release.yml` (keep the two ignore lists in sync). New in-process test files are picked up automatically — never go back to an explicit inclusion list, which silently drops new files. Setup (install/secrets/`init_db`) is the composite action `.github/actions/setup-python-ci`. Ruff pinned `<0.16` (`codeql-security-scanning.mdc`).
 
-### CLI Tests (`tests/test_cli/`)
-Typer `CliRunner` + mocked `RoleMuleClient` — no running server required.
-```bash
-make cli-test
-# or:
-pip install -e ".[cli]" && pytest tests/test_cli/ -v --override-ini="addopts="
-```
+## Suites map
+- `test_api/` — main API integration (in-process ASGI, no live server). `test_agents/` — agent unit tests. `test_utils/` — **major suite** (~986 collected: cache/LLM/database/encryption/backup…), not two streaming files. `test_workflows/` — graph tests (in gate). `tests/security/pentest.py`, `tests/load/locustfile.py` — non-pytest auxiliaries.
+- Root `tests/test_*.py` split: **live-server tests** (`test_auth`, `test_tools`, … hit `localhost:8000` via `tests/live_server_helpers.py` — the exact ignore list lives in `ci.yml`) vs in-process files, which run in the CI gate (`test_security`, `test_db_migrations`, `test_cv_*`, …). Never run live root tests in CI without a server; a new live file must be added to the `ci.yml` ignore list.
+- Frontend: Vitest `ui/src/**/*.test.ts` (`npm run test`, CI `frontend-build`) — `frontend-build-pipeline.mdc`.
 
-### CLI ASGI Integration (`tests/test_cli_integration/`)
-Real FastAPI app + Postgres (same stack as `test_api/`). Run locally with `DATABASE_URL` set, or in CI `python-tests` job.
+## test_api pattern (canonical fixtures: `tests/test_api/conftest.py`)
+NullPool engine + session-scoped event loop (`asyncio_default_fixture_loop_scope=session` in `pytest.ini` — required; function-scoped loops break aiosqlite/NullPool reuse). `authed_client_with_user` for FK-constrained endpoints (plain `authed_client` suffices otherwise). `no_rate_limit` autouse fixture — to test limiting, patch the check (`utils/cache.py`) explicitly.
 
-**Event loop:** `patch_httpx_asgi` in `tests/test_cli_integration/conftest.py` must route sync `httpx.Client` through **`httpx.ASGITransport` + `AsyncClient` on the pytest-asyncio session loop**. Do **not** use Starlette `TestClient` — after `tests/test_api` has run, TestClient’s private loop causes “Event loop is closed” / “Future attached to a different loop” and auth failures (`AUTH_1003`).
-```bash
-pytest tests/test_cli_integration/ -v --override-ini="addopts="
-```
+## Agent mocking (corrected)
+Patch `agents.<module>.get_gemini_client` (career-agent pattern: `tests/test_agents/test_thank_you_writer.py`) returning a mock client with `.generate`. The old `agents.thank_you_writer.genai.Client…generate_content` patch target is **removed code — do not use**. `google.genai.Client` patching belongs to LLM-client tests (`tests/test_utils/test_llm_client.py`). Dummy keys: `tests/gemini_test_keys.py:DUMMY_GEMINI_API_KEY` only (`codeql-security-scanning.mdc`).
 
-### Unit Tests (`tests/test_agents/`)
-Pure pytest, fully mocked LLM clients, no network required.
-```bash
-pytest tests/test_agents/ -v
-pytest tests/test_agents/test_cv_optimizer_loop.py -v  # CV optimizer orchestrator + agents
-pytest tests/test_agents/test_mock_interview.py -v     # practice interview agent
-pytest tests/test_agents/test_hiring_outreach.py -v  # hiring outreach agent
-```
+## CLI tests
+Mocked suite `tests/test_cli/` (368 collected; shared `helpers.py`/`conftest.py`). ASGI integration `tests/test_cli_integration/`: **ASGITransport, not TestClient**; runs in CI `cli-tests` job; DB via NullPool plugin fixture (`conftest.py`), not a `DATABASE_URL` env requirement.
 
-### API Integration Tests (`tests/test_api/`)
-Uses `ASGITransport` (no running server). Real test DB, mocked rate limits + LLM agents.
-```bash
-# Strip the coverage addopts that require the pytest-cov plugin:
-pytest tests/test_api/ -v --override-ini="addopts="
-pytest tests/test_api/test_auth.py -v           # auth endpoints
-pytest tests/test_api/test_career_tools.py -v   # 6 career tools
-pytest tests/test_api/test_extension_autofill.py -v  # extension POST /extension/autofill/map
-pytest tests/test_api/test_interview_prep.py     # interview prep
-pytest tests/test_api/test_mock_interview.py     # practice / mock interview
-pytest tests/test_api/test_hiring_outreach.py    # hiring outreach
-pytest tests/test_api/test_cv_optimizer.py       # CV optimizer (ownership-before-cache, cache unwrap)
-pytest tests/test_api/test_workflow.py           # workflow trigger/status; duplicate start → RES_3002 (409); duplicate start → RES_3002 (409)
-pytest tests/test_api/test_profile.py            # profile/settings
-pytest tests/test_api/test_applications.py       # applications list (search/sort/filter/pagination)
-```
+## Quirks worth knowing (non-obvious rows only — behavior canonical in code/tests)
+`BasicInfoRequest` (`api/profile.py`), `JobInput.title` (`api/tools.py`), followup-stages requires auth (`api/tools.py`). Duplicate-start → `RES_3002` (`rolemule-core.mdc`).
 
-### Streaming / speak helpers (`tests/test_utils/`)
-```bash
-pytest tests/test_utils/test_llm_streaming.py tests/test_utils/test_speak_stream.py -v --override-ini="addopts="
-```
-
-### Live Server Tests (`tests/test_tools.py`, `tests/test_auth.py`, `tests/test_interview_prep.py`, etc.)
-Old-style tests that hit `http://localhost:8000`. Require the server to be running AND real Redis.
-**Do not run in CI** — they will fail due to rate limiting without a live server.
-
-Use **`tests/live_server_helpers.py`**:
-- `ensure_llm_ready(client, headers)` — POST BYOK Gemini key (real `GEMINI_API_KEY` or format-valid dummy)
-- `skip_unless_real_gemini()` — skip live LLM success paths when no real key
-- `skip_unless_llm_ok(response)` — skip on `CFG_6001` / upstream LLM failure when no real key
-
-Live profile fixtures that call workflow/interview-prep must: save **education** (`[]` OK), include **work_authorization**, call **`POST /api/v1/profile/complete`**, then `ensure_llm_ready`. Fixtures that need a **completed** workflow should call `skip_unless_real_gemini()` early (see `tests/test_interview_prep.py`).
-
-### Coverage gate (`pytest.ini` `--cov-fail-under=97`)
-CI / local coverage runs need the in-process suites **plus** root unit files that cover export helpers, e.g.:
-`tests/test_cv_docx_export.py`, `tests/test_cv_html_normalize.py`, `tests/test_cv_odt_export.py`, `tests/test_gemini_api_key_format.py`, `tests/test_application_dedupe.py`.
-Omitting those drops TOTAL below 97% (CV export modules are large and otherwise mostly uncovered).
-
----
-
-## API Integration Test Pattern (`tests/test_api/`)
-
-```python
-# tests/test_api/conftest.py provides:
-#   api_client          — unauthenticated AsyncClient (base_url="http://localhost")
-#   authed_client       — bypasses get_current_user via dependency_overrides; no real DB user
-#   authed_client_with_user — creates a real User row in the test DB; use for profile/workflow
-
-@pytest.mark.asyncio
-async def test_endpoint(authed_client):
-    resp = await authed_client.post("/api/v1/tools/thank-you", json={...})
-    assert resp.status_code == 200
-```
-
-### Critical: Use `authed_client_with_user` for DB-dependent endpoints
-Endpoints that INSERT into `user_profiles`, `user_workflow_preferences`, etc. require a real
-FK-satisfying user row. Use `authed_client_with_user` for these tests:
-```python
-async def test_get_profile(authed_client_with_user):
-    resp = await authed_client_with_user.get("/api/v1/profile/")
-    assert resp.status_code == 200
-```
-
-### Mocking LLM Agents in Integration Tests
-Always patch at both the agent method level and disable the cache:
-```python
-with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-     patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
-     patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
-     patch("agents.thank_you_writer.ThankYouWriterAgent.generate",
-           AsyncMock(return_value=MOCK_RESULT)):
-    resp = await authed_client.post(...)
-```
-
-### Rate-limit testing (force 429)
-The `no_rate_limit` autouse fixture keeps every endpoint unthrottled by default.
-To test the 429 path, patch the specific check directly:
-```python
-from utils.cache import RateLimitResult
-blocked = RateLimitResult(allowed=False, limit=10, remaining=0, reset_seconds=3600)
-with patch("api.tools.check_rate_limit_with_headers", AsyncMock(return_value=blocked)):
-    resp = await authed_client.post(...)
-assert resp.status_code == 429
-```
-
----
-
-## Known Status Code Quirks
-| Scenario | Actual code | Note |
-|----------|-------------|-------|
-| Duplicate email on `/register` | 422 | `validation_error()` returns 422, not 400 |
-| No API key on tools | 422 | `no_api_key_error()` returns 422 with `CFG_6001` |
-| Login with unverified email | 403 | Triggers verification resend |
-| Logout without token | 200 | Auth is intentionally optional on logout |
-| `BasicInfoRequest` | all fields required | `city`, `state`, `country`, `professional_title`, `years_experience`, `summary` |
-| `JobInput` in job comparison | `title` field, not `job_title` | |
-| `followup-stages` GET | requires auth | Uses `Depends(get_current_user)` |
-| Preferences endpoints | 500 if DB schema mismatch | `UserWorkflowPreferences` must be migrated before these pass |
-
----
-
-## NullPool Engine (event loop isolation)
-`tests/test_api/conftest.py` overrides `get_database` with a `NullPool` engine.  
-This is **required** because `asyncio_default_fixture_loop_scope=session` and the shared
-pool engine use asyncpg connections bound to a specific event loop — reusing them across
-test functions causes "Future attached to a different loop" errors.
-
----
-
-## Unit Test Pattern (`tests/test_agents/`)
-
-```python
-@pytest.fixture
-def mock_gemini():
-    with patch("agents.thank_you_writer.genai.Client") as mock:
-        mock.return_value.models.generate_content = MagicMock(return_value=MockResponse(...))
-        yield mock
-
-class TestThankYouWriterAgent:
-    @pytest.mark.asyncio
-    async def test_generate_returns_expected_keys(self, mock_gemini):
-        agent = ThankYouWriterAgent()
-        result = await agent.generate(interviewer_name="Sarah", ...)
-        assert "subject_line" in result
-        assert "email_body" in result
-```
-
----
-
-## Resetting the Local Dev Database
-
-Before a manual testing session, wipe all user data so each run starts clean:
-
-```bash
-make db-reset
-```
-
-This truncates (in FK-safe order):
-`workflow_sessions` → `job_applications` → `user_workflow_preferences` → `user_settings` → `user_profiles` → `users`
-
-The `alembic_version` table is intentionally left untouched — schema migrations are preserved.
-
-> **Never run `db-reset` against a production database.** It reads `DATABASE_URL` from `.env`; verify the URL points to localhost before running.
-
----
-
-## Workflow Test Tips
-- Append a timestamp to avoid Redis cache hits: `f"Job Reference: JOB-{int(time.time())}"`
-- Include company name in job text so `company_research` agent has something to work with
-
----
-
-## Test API Keys — Secret Scanning
-
-**Never commit `AIzaSy…` strings**, even as dummy keys — GitHub secret scanning flags them.
-
-Use the shared constant:
-
-```python
-from tests.gemini_test_keys import DUMMY_GEMINI_API_KEY
-
-# In mocks / MagicMock settings:
-gemini_api_key=DUMMY_GEMINI_API_KEY
-```
-
-Still passes `validate_gemini_api_key()`. For accessing private module attrs without duplicate imports (CodeQL `py/import-and-import-from`):
-
-```python
-import importlib
-mod = importlib.import_module("utils.llm_client")
-assert mod._gemini_client is None
-```
-
----
-
-## E2E Browser Tests (Playwright)
-
-The companion E2E suite lives in `e2e/` and is **separate from pytest**. See `e2e-testing.mdc` for the full pattern reference.
-
-```bash
-cd e2e
-npm install && npx playwright install chromium
-npx playwright test --project=chromium --workers=4   # all mocked tests (no server)
-npx tsc --noEmit                                      # TypeScript compile check
-```
+## Housekeeping
+`make db-reset` derives the DB path from `DATABASE_URL` and preserves secrets/resumes (`Makefile`) — don't hardcode `data/rolemule.db` in scripts. Schema stamp/drift guard: `tests/test_db_migrations.py` + `scripts/init_db.py` (`database-patterns.mdc`). E2E: `e2e-testing.mdc` (canonical — not restated here).

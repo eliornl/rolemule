@@ -5,17 +5,21 @@ Provides instant push notifications for workflow status changes instead of polli
 
 import json
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Set
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, Depends, status
+from sqlalchemy import select
 from starlette.websockets import WebSocketState
 import jwt
 
 from config.settings import get_settings
-from utils.auth import get_current_user
+from models.database import WorkflowSession
+from utils.auth import require_admin
+from utils.database import get_session
 from utils.error_reporting import report_exception
-from utils.logging_config import get_structured_logger, sanitize_log_value
+from utils.logging_config import sanitize_log_value
 
 _WS_MAX_MESSAGE_BYTES = 64 * 1024  # 64 KB — reject oversized client messages
 
@@ -24,7 +28,6 @@ _WS_MAX_MESSAGE_BYTES = 64 * 1024  # 64 KB — reject oversized client messages
 # =============================================================================
 
 logger = logging.getLogger(__name__)
-structured_logger = get_structured_logger(__name__)
 router = APIRouter()
 
 # Connection limits
@@ -163,7 +166,7 @@ class ConnectionManager:
             return
             
         dead_connections = []
-        for websocket, _ in self._user_connections[user_id]:
+        for websocket, _ in list(self._user_connections[user_id]):
             try:
                 if websocket.client_state == WebSocketState.CONNECTED:
                     await websocket.send_json(message)
@@ -191,7 +194,7 @@ class ConnectionManager:
             return
             
         dead_connections = []
-        for websocket in self._session_connections[session_id]:
+        for websocket in list(self._session_connections[session_id]):
             try:
                 if websocket.client_state == WebSocketState.CONNECTED:
                     await websocket.send_json(message)
@@ -204,6 +207,36 @@ class ConnectionManager:
                 dead_connections.append(websocket)
         
         # Clean up dead connections
+        for ws in dead_connections:
+            self.disconnect(ws)
+
+    async def send_to_user_and_session(
+        self, user_id: str, session_id: str, message: Dict[str, Any]
+    ) -> None:
+        """Send to session subscribers and user subscribers, deduplicated.
+
+        A session-scoped socket is registered in both maps, so the previous
+        send_to_session + send_to_user pair delivered every message twice.
+        """
+        targets: Dict[int, WebSocket] = {}
+        for websocket, _ in list(self._user_connections.get(user_id, set())):
+            targets[id(websocket)] = websocket
+        for websocket in list(self._session_connections.get(session_id, set())):
+            targets[id(websocket)] = websocket
+
+        dead_connections = []
+        for websocket in targets.values():
+            try:
+                if websocket.client_state == WebSocketState.CONNECTED:
+                    await websocket.send_json(message)
+            except Exception as e:
+                logger.warning(
+                    'Failed to broadcast to session %s: %s',
+                    sanitize_log_value(session_id[:8]),
+                    sanitize_log_value(e),
+                )
+                dead_connections.append(websocket)
+
         for ws in dead_connections:
             self.disconnect(ws)
 
@@ -276,7 +309,7 @@ async def verify_websocket_token(token: str) -> Optional[Dict[str, Any]]:
                     logger.warning("WebSocket rejected: token issued before user invalidation")
                     return None
         except Exception as e:
-            logger.debug('WebSocket user invalidation check skipped (Redis error): %s', sanitize_log_value(e))
+            logger.debug('WebSocket user invalidation check skipped (cache error): %s', sanitize_log_value(e))
 
     return payload
 
@@ -284,6 +317,33 @@ async def verify_websocket_token(token: str) -> Optional[Dict[str, Any]]:
 # =============================================================================
 # WEBSOCKET ENDPOINTS
 # =============================================================================
+
+
+async def _user_owns_session(user_id: str, session_id: str) -> bool:
+    """True when the workflow session belongs to the authenticated user.
+
+    Fails closed: unknown session, malformed user id, or DB error → False.
+    """
+    try:
+        uid = uuid.UUID(str(user_id))
+    except ValueError:
+        return False
+    try:
+        async with get_session() as db:
+            result = await db.execute(
+                select(WorkflowSession.user_id).where(
+                    WorkflowSession.session_id == session_id
+                )
+            )
+            owner_id = result.scalar_one_or_none()
+    except Exception as e:
+        logger.error(
+            'WebSocket session ownership check failed: %s',
+            sanitize_log_value(e),
+            exc_info=True,
+        )
+        return False
+    return owner_id is not None and str(owner_id) == str(uid)
 
 
 @router.websocket("/ws/workflow/{session_id}")
@@ -317,11 +377,16 @@ async def workflow_updates(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     
-    user_id = payload.get("sub") or payload.get("id")
+    user_id = payload.get("sub") or payload.get("id") or payload.get("user_id")
     if not user_id:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
-    
+
+    # Session-scoped broadcasts must only reach the session owner.
+    if not await _user_owns_session(str(user_id), session_id):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     # Connect and handle messages (returns False if limit exceeded)
     connected = await manager.connect(websocket, str(user_id), session_id)
     if not connected:
@@ -342,7 +407,7 @@ async def workflow_updates(
                 try:
                     # Enforce message size limit before JSON parsing
                     raw = await websocket.receive_text()
-                    if len(raw) > _WS_MAX_MESSAGE_BYTES:
+                    if len(raw.encode("utf-8")) > _WS_MAX_MESSAGE_BYTES:
                         await websocket.close(code=status.WS_1009_MESSAGE_TOO_BIG)
                         break
                     try:
@@ -390,11 +455,11 @@ async def user_updates(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     
-    user_id = payload.get("sub") or payload.get("id")
+    user_id = payload.get("sub") or payload.get("id") or payload.get("user_id")
     if not user_id:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
-    
+
     # Connect without session filter (returns False if limit exceeded)
     connected = await manager.connect(websocket, str(user_id), None)
     if not connected:
@@ -414,7 +479,7 @@ async def user_updates(
                 try:
                     # Enforce message size limit before JSON parsing
                     raw = await websocket.receive_text()
-                    if len(raw) > _WS_MAX_MESSAGE_BYTES:
+                    if len(raw.encode("utf-8")) > _WS_MAX_MESSAGE_BYTES:
                         await websocket.close(code=status.WS_1009_MESSAGE_TOO_BIG)
                         break
                     try:
@@ -473,11 +538,7 @@ async def broadcast_agent_update(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     
-    # Send to session-specific subscribers
-    await manager.send_to_session(session_id, payload)
-    
-    # Also send to general user subscribers
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_phase_change(
@@ -505,8 +566,7 @@ async def broadcast_phase_change(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_workflow_complete(
@@ -529,8 +589,7 @@ async def broadcast_workflow_complete(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_workflow_error(
@@ -558,8 +617,7 @@ async def broadcast_workflow_error(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_gate_decision(
@@ -588,8 +646,7 @@ async def broadcast_gate_decision(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_workflow_resumed(
@@ -610,8 +667,7 @@ async def broadcast_workflow_resumed(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_document_generation_started(
@@ -632,8 +688,7 @@ async def broadcast_document_generation_started(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_interview_prep_started(
@@ -654,8 +709,7 @@ async def broadcast_interview_prep_started(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_interview_prep_complete(
@@ -676,8 +730,7 @@ async def broadcast_interview_prep_complete(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_interview_prep_error(
@@ -700,8 +753,7 @@ async def broadcast_interview_prep_error(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_hiring_outreach_started(
@@ -722,8 +774,7 @@ async def broadcast_hiring_outreach_started(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_hiring_outreach_complete(
@@ -744,8 +795,7 @@ async def broadcast_hiring_outreach_complete(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_hiring_outreach_error(
@@ -768,8 +818,7 @@ async def broadcast_hiring_outreach_error(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 # =============================================================================
@@ -795,8 +844,7 @@ async def broadcast_cv_optimization_started(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_cv_optimization_iteration(
@@ -833,8 +881,7 @@ async def broadcast_cv_optimization_iteration(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_cv_optimization_complete(
@@ -865,8 +912,7 @@ async def broadcast_cv_optimization_complete(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_cv_optimization_error(
@@ -889,8 +935,7 @@ async def broadcast_cv_optimization_error(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_mock_interview_started(user_id: str, session_id: str) -> None:
@@ -901,8 +946,7 @@ async def broadcast_mock_interview_started(user_id: str, session_id: str) -> Non
         "data": {},
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_mock_interview_thinking(user_id: str, session_id: str) -> None:
@@ -913,8 +957,7 @@ async def broadcast_mock_interview_thinking(user_id: str, session_id: str) -> No
         "data": {},
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_mock_interview_speak_delta(
@@ -931,8 +974,7 @@ async def broadcast_mock_interview_speak_delta(
         "data": {"delta": delta, "run_id": run_id},
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_mock_interview_utterance(
@@ -950,8 +992,7 @@ async def broadcast_mock_interview_utterance(
         "data": {"speak": speak, "turn_idx": turn_idx, "run_id": run_id},
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_mock_interview_turn_scored(
@@ -975,8 +1016,7 @@ async def broadcast_mock_interview_turn_scored(
         },
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_mock_interview_complete(
@@ -993,8 +1033,7 @@ async def broadcast_mock_interview_complete(
         "data": {"debrief": debrief, "run_id": run_id},
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 async def broadcast_mock_interview_error(
@@ -1009,8 +1048,7 @@ async def broadcast_mock_interview_error(
         "data": {"error": error_message},
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    await manager.send_to_session(session_id, payload)
-    await manager.send_to_user(user_id, payload)
+    await manager.send_to_user_and_session(user_id, session_id, payload)
 
 
 # =============================================================================
@@ -1019,7 +1057,7 @@ async def broadcast_mock_interview_error(
 
 
 @router.get("/ws/stats")
-async def websocket_stats(current_user: dict = Depends(get_current_user)):
-    """Get WebSocket connection statistics. Requires authentication."""
+async def websocket_stats(current_user: dict = Depends(require_admin)):
+    """Get WebSocket connection statistics. Requires admin role."""
     return manager.get_connection_count()
 

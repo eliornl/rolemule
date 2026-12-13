@@ -1,242 +1,32 @@
 ---
-description: Chrome extension (Manifest V3) — structure, dev/prod URL toggle, popup design, extraction strategy, InputMethod.EXTENSION backend integration
+description: Chrome extension (MV3) — corrected submit paths (popup DOES send detected title/company), extraction incl. LinkedIn, autofill, dev/prod toggle
 globs: extension/**/*
 alwaysApply: false
 ---
 
 # Chrome Extension
 
-## Structure
-```
-extension/
-├── manifest.json          # Manifest V3, version 2.0.0
-├── popup/                 # popup.html, popup.css, popup.js
-├── content/               # content.js (extraction), content.css
-├── background/            # service-worker.js (token refresh every 55 min)
-└── icons/                 # icon16/48/128.png (generated from app logo PNG)
-```
+Structure: `extension/popup/` (html/css/js + `vendor/` local FontAwesome+Outfit fonts), `extension/background/service-worker.js`, `extension/content/content.js` (job-page **detection/feedback**, not extraction), `extension/lib/` (`extract-page-content.js` ~3.1k lines, `form-autofill.js` ~4.5k, `linkedin-*.js`), `extension/icons/` (`generate_icons.py` — face-only small sizes; inline Pillow one-liners are obsolete), `PUBLISHING.md`. Exact internals live in those files; this file keeps contracts + traps. Logo: `../icons/brand-icon.png`. Version must sync: `manifest.json` ↔ `popup.html`.
 
-## Dev / Prod URL Toggle
-Both `popup.js` and `service-worker.js` use a single flag to switch between local dev and production. **Never hardcode `PRODUCTION_URL` as the active URL.**
+## Configuration (both files, keep in sync)
+Dev/prod API base toggle + `jaa_api_url` localStorage override exist in **both** `popup.js` and `service-worker.js` — changing one without the other breaks the context-menu path. Service worker refreshes/caches the extension token on a 55-min cycle; `401` handling per file comments.
 
-```javascript
-// ⚠️  BEFORE PUBLISHING: Set IS_DEV = false and fill in PRODUCTION_URL.
-const IS_DEV = true;
-const DEV_URL = 'http://localhost:8000';
-const PRODUCTION_URL = 'https://your-rolemule-instance.com';
-const BASE_URL = IS_DEV ? DEV_URL : PRODUCTION_URL;
+## Manifest
+`host_permissions`: `<all_urls>`-scoped job-board hosts plus `*.a.run.app`, `api.ashbyhq.com`, `linkedin.com`, and optional `https://*/*` (`manifest.json` canonical — read before editing). A LinkedIn **MAIN-world** content script is registered separately.
 
-const CONFIG = {
-  API_BASE_URL: `${BASE_URL}/api/v1`,
-  DASHBOARD_URL: `${BASE_URL}/dashboard`,
-  APP_URL: BASE_URL,
-  // ...
-};
-```
+## Submit paths — CORRECTED (the old "popup sends only job_text" non-negotiable is false)
+- **Popup** (`buildExtensionWorkflowFormData`, `popup.js`): multipart FormData with `job_text`, `source=extension`, `source_url=tab.url`, and **gated** `detected_title` (only if plausible per `isPlausibleJobTitle` + not an unreliable browser-tab title) / `detected_company` (≤200 chars).
+- **Service worker / context menu**: **JSON** body via `apiCall` (may include `source_url` + detected title/company).
+- Backend accepts both JSON and Form (`api/workflow.py`); `source_url` → `effective_job_url` → `job_applications.job_url`, discarded unless http(s). `InputMethod.EXTENSION` on this path. `RES_3002` handled explicitly (warning copy) in **both** paths — keep both.
+- Canonical dedupe/failure text: `rolemule-core.mdc`.
 
-The URL can also be overridden at runtime via `chrome.storage.local` key `jaa_api_url` (useful during development):
-```javascript
-chrome.storage.local.set({ jaa_api_url: 'http://localhost:8000/api/v1' })
-```
+## Extraction principles (`lib/extract-page-content.js`)
+Priorities: explicit text selection (≥100 chars) ≥ named connectors (Ashby etc.) > page heuristics; async double-run for late-rendered pages; confidence scoring gates acceptance. `MAX_EXTRACT_CHARS = 50000`. LinkedIn subsystem: MAIN-world voyager hook, guest-prefetch injection with 750ms wait (`service-worker.js`), guest-API extraction + job-id needle matching (`extract-page-content.js`) — treat as one unit when debugging LinkedIn failures; selector minutiae live in the lib file, not here.
 
-## Manifest (current)
-- **version**: `2.0.0`
-- **description**: "One mule for every role. Analyze any job posting with AI, or match application forms to your profile."
-- **short_name**: `RoleMule`
-- **default_title**: `RoleMule — One mule for every role.`
-- `http://localhost:8000/*` is in `host_permissions` (required, not optional) so Chrome grants access automatically in dev
+## Autofill (`lib/form-autofill.js` + popup wiring)
+- Apply entry point (global): `__jaaApplyAutofillWithRematch` (`form-autofill.js`, wired in `popup.js`) — the `…AssignmentsWithRematchAsync` name in old rules does not exist.
+- Blocked input types are a choke point enforced server-side too (`api/extension_autofill.py`); map endpoint rate limit 15/hr (200/hr DEBUG).
+- Entity decoding in extension JS: **numeric references only**, never `innerHTML` decoding of user strings (`codeql-security-scanning.mdc`).
 
-## Icons
-Icons (`icon16.png`, `icon48.png`, `icon128.png`) are generated from the app's logo PNG using Pillow:
-```bash
-cd /path/to/project && source venv/bin/activate
-python3 -c "
-from PIL import Image
-src = 'path/to/logo.png'
-img = Image.open(src).convert('RGBA')
-for size in [16, 48, 128]:
-    img.resize((size, size), Image.LANCZOS).save(f'extension/icons/icon{size}.png')
-"
-```
-
-## Popup Design
-The popup (`popup.html` / `popup.css`) mirrors the main app's design system exactly:
-- **Same CSS variables**: `--accent-gradient`, `--bg-primary/secondary/tertiary`, `--text-*`, `--border-color`, etc.
-- **Same font**: `Outfit` from Google Fonts
-- **Font Awesome 6** loaded from CDN (`cdnjs.cloudflare.com`) for all icons — no emoji
-- **Header logo**: mule mark (`logo-icon` img from `extension/icons/icon48.png`) + `Role<span class="brand-accent">Mule</span>` (Mule in `var(--accent-primary)`)
-- **No rounded outer corners** — Chrome's native popup window clips them; do not add `border-radius` to `html`/`body`/`.popup-container`
-
-### Popup sections (authenticated view)
-1. Header: gradient top bar + logo + status dot
-2. **Inline notification bar** (`#popupNotification`) — hidden by default, slides in below the header on sign-in/sign-out/copy events
-3. User card: gradient avatar with initials, name, email
-4. Job detection row: briefcase icon + "Job detected on **{domain}**"
-5. "Analyze This Job" gradient button (full width, bolt icon)
-6. Hint text: "Extracts page content and sends it to AI for analysis"
-7. Quick links grid (4 cols): Dashboard / Settings / Help / Logout
-8. Footer: `v2.0.0` (must match `manifest.json` `version` and `popup.html` footer)
-
-### Inline notification bar — `#popupNotification`
-
-Replaces the old `position: fixed` floating toast. The bar is always inside the popup frame and is never clipped by popup height changes during view transitions.
-
-**Typography (source of truth: `extension/popup/popup.css`):** body text **14px**, **line-height ~1.45**, **max-height ~120px** with vertical scroll for long API messages (e.g. duplicate-job copy), **`align-items: flex-start`** so the icon aligns with wrapped lines; hint under the primary button (`.action-hint`) is **12px**. Do not shrink the bar back to a single-line **48px** clip — long `RES_3002` messages must remain readable.
-
-```html
-<!-- popup.html — inserted immediately after </header> -->
-<div id="popupNotification" class="popup-notification hidden" role="alert" aria-live="polite"></div>
-```
-
-```css
-/* popup.css — illustrative; match the live file */
-.popup-notification {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 16px;
-  font-size: 14px;
-  line-height: 1.45;
-  max-height: 120px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  transition: max-height 0.25s ease, opacity 0.25s ease, padding 0.25s ease;
-}
-.popup-notification > span { flex: 1; min-width: 0; }
-.popup-notification.hidden { max-height: 0; padding-top: 0; padding-bottom: 0; opacity: 0; }
-.popup-notification.success { background: rgba(16,185,129,.18); border-bottom: 1px solid rgba(16,185,129,.35); color: #34d399; }
-.popup-notification.error   { background: rgba(239,68,68,.18);  border-bottom: 1px solid rgba(239,68,68,.35);  color: #f87171; }
-.popup-notification.info    { background: rgba(59,130,246,.18);  border-bottom: 1px solid rgba(59,130,246,.35);  color: #60a5fa; }
-```
-
-```javascript
-// popup.js — showToast() targets the bar, not document.body
-let _notifTimer = null;
-function showToast(message, type = 'info') {
-  const bar = document.getElementById('popupNotification');
-  if (!bar) return;
-  const icons = { success: 'fa-circle-check', error: 'fa-circle-xmark', info: 'fa-circle-info' };
-  if (_notifTimer) { clearTimeout(_notifTimer); _notifTimer = null; }
-  bar.className = `popup-notification ${type}`;
-  const icon = icons[type] ?? icons.info;
-  bar.innerHTML = `<i class="fas ${icon} notif-icon"></i><span>${message}</span>`;
-  _notifTimer = setTimeout(() => { bar.classList.add('hidden'); _notifTimer = null; }, 3000);
-}
-```
-
-**Never revert to `position: fixed` toast appended to `document.body`** — it disappears when the popup changes height during view transitions.
-
-### Duplicate workflow start — `RES_3002`
-
-If `POST .../workflow/start` returns **409** with `error_code === 'RES_3002'`, the user already has an application for that job. **`popup.js`** / **`service-worker.js`** must show an **info** (or warning-style) message via `showToast` / the same UX path — not a generic network error. Details: `rolemule-core.mdc` (`RES_3002`).
-
-## Content extraction (`extension/lib/extract-page-content.js`)
-
-The popup and context menu inject **`lib/extract-page-content.js`**, then call **`window.__jaaExtractPageContent`**. One shared implementation (no duplicated logic).
-
-- **Selection first:** if the user highlighted **≥ 100** characters, that string is the payload (same as before on the context menu; now also applies to the popup primary button).
-- **JSON-LD `JobPosting`:** parse `script[type="application/ld+json"]` for `schema.org` **JobPosting** (including `@graph`). Prefer LD when it is the full description; if the visible DOM is clearly a superset of the same text, use **DOM** to avoid stubs. For partial LD (**≥ ~40** chars) plus DOM, **merge** (`source: json-ld+dom`). **`og:description` / meta description** can be appended when the body is still short.
-- **SPA retry:** `__jaaExtractPageContentAsync` runs extraction twice with a **~500ms** gap and keeps the longer result (helps lazy-loaded job panels).
-- **Site connectors:** `SITE_CONNECTOR_ROOTS` maps **hostname regex** → extra **root selectors** (Indeed, Glassdoor, ZipRecruiter, Monster, CareerBuilder, Workday `myworkdayjobs.com`, Greenhouse, Lever, Ashby). These are merged into the candidate list before scoring.
-- **Otherwise (generic DOM):** collect candidates — `main`, `[role="main"]`, `article` (when substantial), common `job-description` / `job-details` / `posting` attribute substring selectors, plus **optional hostname hints** (e.g. detail-pane selectors on split-view job search URLs). **Score** each candidate by length, job-keyword hits, paragraph count, and penalize “many very short lines” (list-like). Pick the best subtree, else **`document.body`**.
-- **Strip chrome** before `innerText`: includes **`aside`** / **`[role="complementary"]`** to drop sidebars. Light text cleanup (e.g. `(Verified job)` fragments).
-- **Split list + detail:** exclude candidates inside **`[class*="jobs-search-results"]`** (and similar list-rail substrings); **prefer** panes matching **`jobs-search__job-details`** / **`jobs-details__main`** with enough text; strip list-rail subtrees from clones when the root is still broad (`main` / `body`). On LinkedIn split views, prefer **`jobs-search__right-rail`** / job-details wrapper and exclude **`job-card-container`** list rows.
-
-**Context menu** (`service-worker.js`): loads the same file + runner; passes through `title` for metadata only (popup still sends **`job_text` only** to `/workflow/start`).
-
-**Confidence + UX:** `extractPageContent` sets **`confidence`**: `high` | `medium` | `low`. After a successful analyze, **`popup.js`** may show a longer **info** toast suggesting the user **select the job description** if confidence is not high (last-mile support, not a hard error).
-
-## Form autofill — `extension/lib/form-autofill.js` + `POST /api/v1/extension/autofill/map`
-
-- **Popup:** **Match Form To Profile** injects `lib/form-autofill.js`, runs async serialize (`__jaaSerializeAutofillFieldsAsync` when available — deep-scroll for long application pages), then POSTs JSON `{ fields, page_url }` with `Authorization: Bearer`. On success, `assignments` are applied via `__jaaApplyAutofillAssignmentsWithRematchAsync` (re-scan + label rematch before apply; script re-injected as needed). User reviews and submits on the host page.
-- **Server:** `api/extension_autofill.py` calls Gemini, then `_finalize_autofill_response()` merges **`api/extension_autofill_rules.py`** overlay (wins on duplicate `field_uid`; preserves `label_text` for client rematch). Same merge on Redis cache replay.
-- **Deterministic rules (never mention specific job sites in user-facing copy):** name/email/phone, country vs city location, work authorization, visa sponsorship, acknowledgements, education degree/discipline/school, website/portfolio, consent checkboxes, NYC commute screening, etc. Profile fields: `work_authorization`, `requires_visa_sponsorship`, `country`, education JSONB, stored resume via `utils/user_resume_storage.py`.
-- **Client apply paths:** `applyYesNoComboboxAsync` (exact Yes/No only), `applyAcknowledgementComboboxAsync` (long “Yes, I acknowledge…” options), `applyLocationCityComboboxAsync`, education block expand + sort order, `assignmentUidStillValid` / `findFieldUidForAssignment` to avoid cross-wiring screening UIDs.
-- **Entity decode (`decodeHtmlEntities`):** numeric references only (`&#...;`, `&#x...;`) — **never** `textarea.innerHTML = userString` (CodeQL `js/xss-through-dom`) or named-entity `&amp;` replace chains (`js/double-escaping`). Dashboard pages use `ui/src/shared/dom-security.ts` instead.
-- **MVP scope:** main `document` only (no iframes/shadow roots). Popup does not send **`extras`**; endpoint still accepts optional **`extras`** for other clients.
-- **Errors:** `CFG_6001` → Settings → AI Setup. **403** → complete profile setup (work authorization required for extension map). Rate limit: **15 requests/hour** per user in production (`200/hour` when `DEBUG=true`; see **`caching-redis.mdc`**).
-- **Docs:** `extension/README.md`, `USER_GUIDE.md` Chrome Extension section, `CHANGELOG.md` [Unreleased], Help FAQ — keep user-facing text generic (“any job site”, “application forms”), no third-party job board names.
-
-## Submitting to Backend
-
-Two client paths hit `POST /api/v1/workflow/start`. Both use multipart/Form (FastAPI never populates a JSON body on this endpoint when `File`/`Form` params are declared).
-
-### Popup (`popup.js`) — `job_text` only
-
-The popup sends **`FormData` with only `job_text`** — no `detected_title`, `detected_company`, or `source_url`:
-
-```javascript
-const formData = new FormData();
-formData.append('job_text', extractedText);
-// Do NOT send detected_title / detected_company from the popup — browser tab titles
-// are unreliable (e.g. "(5) LinkedIn"). The dashboard shows skeleton shimmers until
-// the Job Analyzer extracts title and company from the job text (~4 s).
-
-const response = await fetch(`${CONFIG.API_BASE_URL}/workflow/start`, {
-    method: 'POST',
-    headers: { 'Authorization': `Bearer ${state.token}` },
-    body: formData
-});
-```
-
-### Service worker / context menu (`service-worker.js`) — metadata + URL
-
-The context-menu path calls `startWorkflow(jobContent, sourceUrl, metadata)` via JSON helper and sends:
-
-- `job_text`, `source: 'extension'`
-- **`source_url`** — page URL stored as `job_applications.job_url` when http(s); powers **View posting** on the application detail page
-- **`detected_title` / `detected_company`** — optional heuristics from page title for immediate dashboard card labels (overwritten by Job Analyzer when it completes)
-
-```javascript
-await startWorkflow(data.content, data.url, {
-    detected_title: data.title,
-    detected_company: data.company,
-});
-```
-
-### Backend Form params (`api/workflow.py`)
-
-Optional Form aliases (JSON body keys mirror these when a non-multipart client exists):
-
-```python
-source_url_form:       Optional[str] = Form(None, alias="source_url")
-detected_title_form:   Optional[str] = Form(None, alias="detected_title")
-detected_company_form: Optional[str] = Form(None, alias="detected_company")
-```
-
-**`effective_job_url`** = resolved URL or `source_url`. Before persist, discard any value whose scheme is not `http://` or `https://` (see **`security-python.mdc`** and **`rolemule-core.mdc`**). When title/company are omitted, `job_title` / `company_name` are `null` at creation and the dashboard shows skeleton shimmers until the Job Analyzer runs.
-
-## Backend: InputMethod.EXTENSION
-```python
-# workflows/state_schema.py
-class InputMethod(str, Enum):
-    EXTENSION = "extension"  # from Chrome extension
-
-# api/workflow.py
-if source == "extension":
-    input_method = InputMethod.EXTENSION.value
-```
-
-## Auth Endpoint for Extension
-`GET /api/v1/auth/extension-status` — returns `{ "authenticated": bool, "user": {...} }`
-
-## Landing Page Mockup
-`ui/index.html` section `#extension` contains a `.popup-mockup` div that visually replicates the real popup UI for the landing page. CSS lives in `landing.css` under `/* ── Popup mockup ── */`. Keep it in sync with popup design changes.
-
-## Non-Negotiables
-
-1. **Never reference a popup DOM element without a null check** — elements may be absent if the HTML evolves. Example: `if (elements.copyBtn) elements.copyBtn.disabled = true;`. A missing element that is accessed unconditionally in `showExtracting()` or a similar setup function will throw a `TypeError` that silently aborts the entire extraction flow before the `try/catch` block is reached.
-2. **Never send `detected_title` or `detected_company` from the popup** — browser tab titles are unreliable. Popup path: **`job_text` only**. Service-worker / context-menu path **may** send `detected_title`, `detected_company`, and `source_url`; Job Analyzer still overwrites title/company when it completes.
-3. **Never revert to `position: fixed` toast in the popup** — use the `#popupNotification` inline bar; see above.
-4. **Handle `RES_3002` (409) from `/workflow/start` explicitly** — show the server message (or an equivalent friendly line) in the inline notification bar; do not treat it as an uncaught fetch failure.
-
-## Development Setup
-```bash
-# Chrome: chrome://extensions → Developer mode → Load unpacked → select extension/
-# After any code change: click the ↺ refresh icon on the extension card
-```
-
-## Debugging
-- Popup: right-click icon → "Inspect popup"
-- Service worker: click "service worker" on extension card
-- Content script: page DevTools console (filter by extension ID)
+## Popup UI invariants
+Popup sections: extract/submit, autofill, success, error, extraction-status (`popup.html`). Notifications use the **inline** `#popupNotification` bar (never fixed toast), sized 14px/120px (`popup.css`); message set via `textContent` (old `innerHTML` snippet was unsafe — `showToast` takes a `durationMs` param). Design tokens/CSS: `popup.css` canonical.

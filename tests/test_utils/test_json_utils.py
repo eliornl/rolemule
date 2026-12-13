@@ -4,7 +4,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from utils.json_utils import CustomJSONEncoder, serialize_object_for_json
+from utils.json_utils import CustomJSONEncoder, isoformat_utc, serialize_object_for_json
 
 
 def test_custom_json_encoder_uuid_and_datetime() -> None:
@@ -70,3 +70,19 @@ def test_serialize_object_for_json_max_depth() -> None:
         else:
             break
     assert found
+
+
+def test_naive_datetime_treated_as_utc() -> None:
+    # SQLite loads DateTime(timezone=True) values naive; the wire format must
+    # still carry +00:00 so JS parses them as UTC, not local time.
+    naive = datetime(2024, 1, 15, 12, 0)
+    assert isoformat_utc(naive) == "2024-01-15T12:00:00+00:00"
+    assert isoformat_utc(None) is None
+    assert serialize_object_for_json({"at": naive}) == {"at": "2024-01-15T12:00:00+00:00"}
+    parsed = json.loads(json.dumps({"at": naive}, cls=CustomJSONEncoder))
+    assert parsed["at"] == "2024-01-15T12:00:00+00:00"
+
+
+def test_aware_datetime_keeps_offset() -> None:
+    aware = datetime(2024, 1, 15, 12, 0, tzinfo=timezone.utc)
+    assert isoformat_utc(aware) == "2024-01-15T12:00:00+00:00"

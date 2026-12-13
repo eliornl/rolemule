@@ -33,6 +33,13 @@ class LLMError(Exception):
         self.original_error = original_error
         self.provider = provider
 
+    @property
+    def retryable(self) -> bool:
+        """True for transient failures (network/no-status, 408, 429, 5xx)."""
+        if self.status_code is None:
+            return True
+        return self.status_code in (408, 429) or self.status_code >= 500
+
     def __repr__(self) -> str:
         parts = [f"LLMError({self.message!r}"]
         if self.status_code is not None:
@@ -152,12 +159,81 @@ def user_facing_message_from_llm_exception(exc: BaseException) -> str:
         return _ANTHROPIC_QUOTA_USER_MESSAGE
     if _text_indicates_gemini_quota_exhausted(combined):
         return _GEMINI_QUOTA_USER_MESSAGE
+    if isinstance(exc, LLMError) and exc.status_code == 402:
+        return (
+            "The DeepSeek account balance is insufficient. "
+            "Top up the key's account or update the key under Settings → AI Setup."
+        )
+    if isinstance(exc, LLMError) and exc.status_code == 429 and exc.provider in (
+        "deepseek",
+        "glm",
+        "meta",
+        "kimi",
+        "huggingface",
+    ):
+        label = {
+            "deepseek": "DeepSeek",
+            "glm": "GLM",
+            "meta": "Meta",
+            "kimi": "Kimi",
+            "huggingface": "Hugging Face",
+        }.get(exc.provider or "", "AI")
+        return (
+            f"The {label} quota or rate limit for the configured API key was reached. "
+            "Try again later, check the plan and usage, or update the key."
+        )
+    if isinstance(exc, LLMError) and exc.status_code in (401, 403):
+        label = {
+            "gemini": "Gemini",
+            "openai": "OpenAI",
+            "anthropic": "Anthropic",
+            "ollama": "Ollama",
+            "deepseek": "DeepSeek",
+            "glm": "GLM",
+            "meta": "Meta",
+            "kimi": "Kimi",
+            "huggingface": "Hugging Face",
+        }.get(exc.provider or "", "AI")
+        return (
+            f"The {label} API key was rejected. "
+            "Check the key under Settings → AI Setup."
+        )
+    if isinstance(exc, LLMError) and exc.status_code == 404:
+        return (
+            "The selected model is not available for this API key. "
+            "Pick another model under Settings → AI Setup."
+        )
     return str(exc)
+
+
+def should_retry_without_grounding(exc: BaseException) -> bool:
+    """Decide whether retrying a grounded LLM call ungrounded can help.
+
+    The ungrounded retry exists for grounding-specific failures (tool/server
+    errors). Auth rejection, billing, missing-model, and quota failures are
+    provider/account-level: they fail identically without grounding, so the
+    retry would only double cost and latency.
+
+    Args:
+        exc: Exception raised by the grounded generate() call
+
+    Returns:
+        True if an ungrounded retry is worthwhile, False to surface exc
+    """
+    if isinstance(exc, LLMError) and exc.status_code in (401, 402, 403, 404):
+        return False
+    if is_llm_quota_or_rate_limit_exception(exc):
+        return False
+    return True
 
 
 def is_llm_quota_or_rate_limit_exception(exc: BaseException) -> bool:
     """Return True when an exception looks like any supported provider quota/rate limit."""
+    if isinstance(exc, LLMError) and exc.status_code == 429:
+        return True
     combined = _exception_chain_text(exc)
+    if "insufficient balance" in combined.lower():  # DeepSeek 402
+        return True
     return (
         _text_indicates_gemini_quota_exhausted(combined)
         or _text_indicates_openai_quota(combined)

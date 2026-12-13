@@ -3,7 +3,7 @@ Database models for RoleMule.
 
 SQLAlchemy ORM models:
 - User: User authentication and API keys
-- UserProfile: Extended profile with JSONB fields
+- UserProfile: Extended profile with JSON fields
 - WorkflowSession: Workflow state and agent results
 - JobApplication: Job tracking with session references
 

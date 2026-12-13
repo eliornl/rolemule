@@ -358,7 +358,7 @@ await expect(page).toHaveURL(/login/);
 
 GitHub Actions runs the **E2E smoke gate** only (`e2e-smoke` in `.github/workflows/ci.yml`): ~46 `@smoke` tests from `tests/smoke.spec.ts` on chromium. The full ~1,380 Playwright suite is **not** the default CI gate — run it locally when needed.
 
-**Runs smoke E2E when app-related files change** (paths filter): `ui/`, `e2e/`, `api/`, `agents/`, `workflows/`, `models/`, `utils/`, `middleware/`, `main.py`, `alembic/`, `requirements.txt`, `extension/`, or the CI workflow itself.
+**Runs smoke E2E when app-related files change** (paths filter): `ui/`, `e2e/`, `api/`, `agents/`, `workflows/`, `models/`, `utils/`, `middleware/`, `main.py`, `requirements.txt`, `extension/`, or the CI workflow itself.
 
 **Skips E2E** on docs-only / rules-only PRs (e.g. `docs/`, `CHANGELOG.md`, `.cursor/rules/` with no app code).
 

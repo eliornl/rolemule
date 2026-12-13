@@ -4,7 +4,7 @@ Tests for api/websocket.py — ConnectionManager, auth, endpoints, broadcasts.
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import jwt
 import pytest
@@ -241,6 +241,7 @@ class TestWebSocketEndpoints:
 
         with (
             patch("api.websocket.verify_websocket_token", AsyncMock(return_value={"sub": "ws-user"})),
+            patch("api.websocket._user_owns_session", AsyncMock(return_value=True)),
             patch.object(manager, "connect", AsyncMock(return_value=True)),
             patch.object(manager, "disconnect"),
         ):
@@ -272,10 +273,75 @@ class TestWebSocketEndpoints:
         assert resp.status_code in (401, 403)
 
     @pytest.mark.asyncio
-    async def test_ws_stats_authed(self, authed_client):
-        resp = await authed_client.get("/api/v1/ws/stats")
+    async def test_ws_stats_non_admin_forbidden(self, api_client):
+        from main import app
+        from utils.auth import get_current_user
+
+        uid = str(uuid.uuid4())
+        regular_user = {
+            "id": uid,
+            "email": f"user_{uid[:8]}@example.com",
+            "full_name": "Regular",
+            "auth_method": "local",
+            "profile_completed": True,
+            "is_admin": False,
+        }
+
+        async def _regular():
+            return regular_user
+
+        app.dependency_overrides[get_current_user] = _regular
+        try:
+            resp = await api_client.get("/api/v1/ws/stats")
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+        assert resp.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_ws_stats_admin(self, api_client):
+        from main import app
+        from utils.auth import get_current_user, require_admin
+
+        uid = str(uuid.uuid4())
+        admin_user = {
+            "id": uid,
+            "email": f"admin_{uid[:8]}@example.com",
+            "full_name": "Admin",
+            "auth_method": "local",
+            "profile_completed": True,
+            "is_admin": True,
+        }
+
+        async def _admin():
+            return admin_user
+
+        app.dependency_overrides[get_current_user] = _admin
+        app.dependency_overrides[require_admin] = _admin
+        try:
+            resp = await api_client.get("/api/v1/ws/stats")
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+            app.dependency_overrides.pop(require_admin, None)
         assert resp.status_code == 200
         assert "total_connections" in resp.json()
+
+    @pytest.mark.asyncio
+    async def test_workflow_updates_foreign_session_closes(self):
+        # Regression: subscribing to another user's session must be refused
+        # before connect, even with a valid token.
+        mock_ws = AsyncMock()
+        mock_ws.close = AsyncMock()
+        connect_mock = AsyncMock(return_value=True)
+        with (
+            patch("api.websocket.verify_websocket_token", AsyncMock(return_value={"sub": str(uuid.uuid4())})),
+            patch("api.websocket._user_owns_session", AsyncMock(return_value=False)),
+            patch.object(manager, "connect", connect_mock),
+        ):
+            await ws_module.workflow_updates(mock_ws, session_id=str(uuid.uuid4()), token="valid")
+        mock_ws.close.assert_called_once()
+        close_code = mock_ws.close.await_args.kwargs.get("code") or mock_ws.close.await_args[1].get("code")
+        assert close_code == ws_module.status.WS_1008_POLICY_VIOLATION
+        connect_mock.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -291,8 +357,7 @@ class TestBroadcastHelpers:
         uid = str(uuid.uuid4())
         sid = str(uuid.uuid4())
         with (
-            patch.object(manager, "send_to_session", AsyncMock()) as sess,
-            patch.object(manager, "send_to_user", AsyncMock()) as user,
+            patch.object(manager, "send_to_user_and_session", AsyncMock()) as both,
         ):
             await broadcast_agent_update(uid, sid, "job_analyzer", "running", "Working")
             await broadcast_phase_change(uid, sid, "analysis", 25)
@@ -312,10 +377,24 @@ class TestBroadcastHelpers:
             await broadcast_hiring_outreach_complete(uid, sid)
             await broadcast_hiring_outreach_error(uid, sid, "failed")
 
-        assert sess.await_count == 17
-        assert user.await_count == 17
-        first_payload = sess.await_args_list[0].args[1]
+        assert both.await_count == 17
+        first_payload = both.await_args_list[0].args[2]
         assert first_payload["type"] == "agent_update"
+
+    @pytest.mark.asyncio
+    async def test_send_to_user_and_session_dedupes_socket(self):
+        # A session-scoped socket sits in both maps; it must receive each
+        # broadcast exactly once.
+        cm = ConnectionManager()
+        mock_ws = AsyncMock()
+        mock_ws.accept = AsyncMock()
+        mock_ws.send_json = AsyncMock()
+        mock_ws.client_state = WebSocketState.CONNECTED
+        uid = "dedupe-user"
+        sid = "dedupe-session"
+        await cm.connect(mock_ws, uid, sid)
+        await cm.send_to_user_and_session(uid, sid, {"type": "test"})
+        assert mock_ws.send_json.await_count == 1
 
 
 class TestConnectionManagerExtended:
@@ -384,6 +463,7 @@ class TestWebSocketHandlersExtended:
 
         with (
             patch("api.websocket.verify_websocket_token", AsyncMock(return_value={"sub": "ws-user"})),
+            patch("api.websocket._user_owns_session", AsyncMock(return_value=True)),
             patch.object(manager, "connect", AsyncMock(return_value=True)),
             patch.object(manager, "disconnect"),
         ):
@@ -419,6 +499,7 @@ class TestWebSocketHandlersExtended:
         mock_ws.close = AsyncMock()
         with (
             patch("api.websocket.verify_websocket_token", AsyncMock(return_value={"sub": "ws-user"})),
+            patch("api.websocket._user_owns_session", AsyncMock(return_value=True)),
             patch.object(manager, "connect", AsyncMock(return_value=False)),
         ):
             await ws_module.workflow_updates(mock_ws, session_id=str(uuid.uuid4()), token="valid")
@@ -446,6 +527,7 @@ class TestWebSocketExceptionHandling:
 
         with (
             patch("api.websocket.verify_websocket_token", AsyncMock(return_value={"sub": "ws-user"})),
+            patch("api.websocket._user_owns_session", AsyncMock(return_value=True)),
             patch.object(manager, "connect", AsyncMock(return_value=True)),
             patch.object(manager, "disconnect") as disconnect,
             patch("api.websocket.report_exception", AsyncMock()) as report,
@@ -475,3 +557,197 @@ class TestWebSocketExceptionHandling:
         pong = [c.args[0] for c in mock_ws.send_json.await_args_list if c.args[0].get("type") == "pong"]
         assert pong
 
+
+
+# ---------------------------------------------------------------------------
+# Broadcast helpers + remaining branches (coverage)
+# ---------------------------------------------------------------------------
+
+
+class TestMockInterviewBroadcasts:
+    @pytest.mark.asyncio
+    async def test_all_mock_interview_broadcasts(self):
+        from api.websocket import (
+            broadcast_mock_interview_complete,
+            broadcast_mock_interview_error,
+            broadcast_mock_interview_started,
+            broadcast_mock_interview_speak_delta,
+            broadcast_mock_interview_thinking,
+            broadcast_mock_interview_turn_scored,
+            broadcast_mock_interview_utterance,
+        )
+
+        with patch.object(
+            manager, "send_to_user_and_session", AsyncMock()
+        ) as send:
+            await broadcast_mock_interview_started("u1", "s1")
+            await broadcast_mock_interview_thinking("u1", "s1")
+            await broadcast_mock_interview_speak_delta(
+                "u1", "s1", delta="hel", run_id="r1"
+            )
+            await broadcast_mock_interview_utterance(
+                "u1", "s1", speak="Hello there", turn_idx=2, run_id="r1"
+            )
+            await broadcast_mock_interview_turn_scored(
+                "u1", "s1", turn_idx=2, scores={"clarity": 4}, run_id="r1", tip="Be specific"
+            )
+            await broadcast_mock_interview_complete(
+                "u1", "s1", debrief={"score": 8}, run_id="r1"
+            )
+            await broadcast_mock_interview_error("u1", "s1", "boom")
+
+        payloads = [c.args[2] for c in send.await_args_list]
+        types = [p["type"] for p in payloads]
+        assert types == [
+            "mock_interview_started",
+            "mock_interview_thinking",
+            "mock_interview_speak_delta",
+            "mock_interview_utterance",
+            "mock_interview_turn_scored",
+            "mock_interview_complete",
+            "mock_interview_error",
+        ]
+        assert payloads[2]["data"] == {"delta": "hel", "run_id": "r1"}
+        assert payloads[3]["data"]["turn_idx"] == 2
+        assert payloads[4]["data"]["tip"] == "Be specific"
+        assert payloads[5]["data"]["debrief"] == {"score": 8}
+        assert payloads[6]["data"] == {"error": "boom"}
+        assert all(p["session_id"] == "s1" for p in payloads)
+
+
+class TestVerifyWebSocketTokenPat:
+    @pytest.mark.asyncio
+    async def test_pat_token_authenticated(self):
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def _fake_session():
+            yield AsyncMock()
+
+        with (
+            patch("utils.database.get_session", _fake_session),
+            patch(
+                "utils.personal_access_tokens.authenticate_pat",
+                AsyncMock(return_value={"id": "pat-user", "email": "p@example.com"}),
+            ),
+        ):
+            payload = await verify_websocket_token("rm_pat_whatever123")
+        assert payload == {"sub": "pat-user", "email": "p@example.com"}
+
+    @pytest.mark.asyncio
+    async def test_pat_token_rejected(self):
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def _fake_session():
+            yield AsyncMock()
+
+        with (
+            patch("utils.database.get_session", _fake_session),
+            patch(
+                "utils.personal_access_tokens.authenticate_pat",
+                AsyncMock(return_value=None),
+            ),
+        ):
+            assert await verify_websocket_token("rm_pat_bad") is None
+
+
+class TestUserOwnsSession:
+    @pytest.mark.asyncio
+    async def test_malformed_user_id_fails_closed(self):
+        from api.websocket import _user_owns_session
+
+        assert await _user_owns_session("not-a-uuid", "sess-1") is False
+
+    @pytest.mark.asyncio
+    async def test_owner_match_and_mismatch(self):
+        from contextlib import asynccontextmanager
+
+        from api.websocket import _user_owns_session
+
+        uid = uuid.uuid4()
+
+        def _session_factory(owner):
+            @asynccontextmanager
+            async def _fake():
+                db = AsyncMock()
+                result = AsyncMock()
+                result.scalar_one_or_none = MagicMock(return_value=owner)
+                db.execute = AsyncMock(return_value=result)
+                yield db
+
+            return _fake
+
+        with patch("api.websocket.get_session", _session_factory(uid)):
+            assert await _user_owns_session(str(uid), "sess-1") is True
+        with patch("api.websocket.get_session", _session_factory(uuid.uuid4())):
+            assert await _user_owns_session(str(uid), "sess-1") is False
+        with patch("api.websocket.get_session", _session_factory(None)):
+            assert await _user_owns_session(str(uid), "sess-1") is False
+
+    @pytest.mark.asyncio
+    async def test_db_error_fails_closed(self):
+        from contextlib import asynccontextmanager
+
+        from api.websocket import _user_owns_session
+
+        @asynccontextmanager
+        async def _boom():
+            raise RuntimeError("db down")
+            yield  # pragma: no cover
+
+        with patch("api.websocket.get_session", _boom):
+            assert await _user_owns_session(str(uuid.uuid4()), "sess-1") is False
+
+
+class TestConnectionManagerBranches:
+    @pytest.mark.asyncio
+    async def test_send_to_user_and_session_cleans_dead_connections(self):
+        cm = ConnectionManager()
+        ok_ws = AsyncMock()
+        ok_ws.client_state = WebSocketState.CONNECTED
+        ok_ws.send_json = AsyncMock()
+        dead_ws = AsyncMock()
+        dead_ws.client_state = WebSocketState.CONNECTED
+        dead_ws.send_json = AsyncMock(side_effect=RuntimeError("closed"))
+        cm._user_connections["u1"] = {(ok_ws, None), (dead_ws, None)}
+        cm._connection_info[ok_ws] = ("u1", None)
+        cm._connection_info[dead_ws] = ("u1", None)
+
+        await cm.send_to_user_and_session("u1", "no-such-session", {"type": "x"})
+
+        ok_ws.send_json.assert_awaited_once()
+        assert dead_ws not in cm._connection_info
+
+    def test_get_connection_count(self):
+        cm = ConnectionManager()
+        cm._user_connections["u1"] = {(AsyncMock(), None)}
+        cm._connection_info[AsyncMock()] = ("u1", None)
+        cm._session_connections["s1"] = {AsyncMock()}
+        counts = cm.get_connection_count()
+        assert counts == {
+            "total_users": 1,
+            "total_connections": 1,
+            "total_sessions": 1,
+        }
+
+    @pytest.mark.asyncio
+    async def test_user_updates_unexpected_error_reported(self):
+        mock_ws = AsyncMock()
+        mock_ws.accept = AsyncMock()
+        mock_ws.send_json = AsyncMock()
+        mock_ws.receive_text = AsyncMock(side_effect=RuntimeError("socket exploded"))
+        mock_ws.client_state = WebSocketState.CONNECTED
+        mock_ws.close = AsyncMock()
+
+        with (
+            patch("api.websocket.verify_websocket_token", AsyncMock(return_value={"sub": "ws-user"})),
+            patch.object(manager, "connect", AsyncMock(return_value=True)),
+            patch.object(manager, "disconnect") as disconnect,
+            patch("api.websocket.report_exception", AsyncMock()) as report,
+        ):
+            await ws_module.user_updates(mock_ws, token="valid")
+
+        report.assert_awaited_once()
+        assert isinstance(report.await_args.args[0], RuntimeError)
+        disconnect.assert_called_once_with(mock_ws)

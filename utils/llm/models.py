@@ -1,137 +1,102 @@
-"""Provider-specific model allowlists and defaults for BYOK Settings.
+"""Provider model allowlists for BYOK Settings — single source of truth.
 
-IDs verified against provider docs (as of 2026-07):
+IDs verified against provider docs (Dec 2026):
 - Gemini: https://ai.google.dev/gemini-api/docs/models
 - OpenAI: https://developers.openai.com/api/docs/models
 - Anthropic: https://platform.claude.com/docs/en/about-claude/models/overview
-- Ollama: https://ollama.com/library (pull tags; user must `ollama pull` locally)
+- Ollama: https://ollama.com/library (local pull tags only, no ``:cloud``)
+
+Each list is ordered recommended-first; the first entry is the default.
+A stored ``preferred_model`` not in its provider's list is dropped by the
+resolver and falls back to the provider default.
 """
 
 from __future__ import annotations
 
-from typing import Dict, FrozenSet, List, Optional
+from typing import Dict, FrozenSet, List, Optional, Tuple
 
 from utils.llm.constants import VALID_LLM_PROVIDERS
 
-# Gemini — AI Studio / Gemini API (stable + useful preview)
-VALID_GEMINI_MODELS: FrozenSet[str] = frozenset(
-    {
-        "gemini-3.5-flash",
-        "gemini-3.1-flash-lite",
-        "gemini-3.1-pro-preview",
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-    }
-)
-
-# OpenAI — current GPT-5.x family (Chat Completions + Responses)
-VALID_OPENAI_MODELS: FrozenSet[str] = frozenset(
-    {
-        "gpt-5.6-sol",
-        "gpt-5.6-terra",
-        "gpt-5.6-luna",
-        "gpt-5.5",
-        "gpt-5.4-mini",
-    }
-)
-
-# Anthropic — current Claude API aliases / IDs
-VALID_ANTHROPIC_MODELS: FrozenSet[str] = frozenset(
-    {
-        "claude-sonnet-5",
-        "claude-opus-4-8",
-        "claude-haiku-4-5",
-        "claude-fable-5",
-        "claude-sonnet-4-6",
-    }
-)
-
-# Ollama — local library pull tags only (no :cloud). User must `ollama pull`.
-VALID_OLLAMA_MODELS: FrozenSet[str] = frozenset(
-    {
-        "qwen3.6",
-        "gemma4",
-        "glm-4.7-flash",
-        "granite4.1",
-        "nemotron3",
-        "phi4",
-    }
-)
-
-_MODELS_BY_PROVIDER: Dict[str, FrozenSet[str]] = {
-    "gemini": VALID_GEMINI_MODELS,
-    "openai": VALID_OPENAI_MODELS,
-    "anthropic": VALID_ANTHROPIC_MODELS,
-    "ollama": VALID_OLLAMA_MODELS,
-}
-
-# Display order for Settings dropdowns (recommended first)
-_MODEL_ORDER: Dict[str, List[str]] = {
+# provider -> [(model id, dropdown label)] in recommended-first order
+_MODELS: Dict[str, List[Tuple[str, str]]] = {
     "gemini": [
-        "gemini-3.5-flash",
-        "gemini-3.1-flash-lite",
-        "gemini-3.1-pro-preview",
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
+        ("gemini-3.8-flash", "Gemini 3.8 Flash — best speed & quality (recommended)"),
+        ("gemini-4-hydrogen", "Gemini 4 Hydrogen — frontier everyday intelligence"),
+        ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite — fastest & cheapest"),
+        ("gemini-4-neon", "Gemini 4 Neon — fast frontier intelligence"),
+        ("gemini-4-carbon", "Gemini 4 Carbon — strongest reasoning"),
     ],
     "openai": [
-        "gpt-5.6-luna",
-        "gpt-5.6-terra",
-        "gpt-5.6-sol",
-        "gpt-5.5",
-        "gpt-5.4-mini",
+        ("gpt-6-luna", "GPT-6 Luna — most efficient high volume (recommended)"),
+        ("gpt-6.1-terra", "GPT-6.1 Terra — fast, balanced intelligence & cost"),
+        ("gpt-6.2-sol", "GPT-6.2 Sol — go-to everyday frontier"),
+        ("gpt-6.3-astra", "GPT-6.3 Astra — flagship hardest reasoning"),
     ],
     "anthropic": [
-        "claude-sonnet-5",
-        "claude-opus-4-8",
-        "claude-haiku-4-5",
-        "claude-fable-5",
-        "claude-sonnet-4-6",
+        ("claude-sonnet-5-5", "Claude Sonnet 5.5 — best speed & intelligence (recommended)"),
+        ("claude-haiku-5-5", "Claude Haiku 5.5 — fastest & cheapest"),
+        ("claude-opus-5-5", "Claude Opus 5.5 — long-running agentic coding"),
+        ("claude-fable-5-2", "Claude Fable 5.2 — highest capability"),
     ],
     "ollama": [
-        "qwen3.6",
-        "gemma4",
-        "glm-4.7-flash",
-        "granite4.1",
-        "nemotron3",
-        "phi4",
+        ("gemma4", "Gemma 4 — fast local general & tools (recommended)"),
+        ("qwen4", "Qwen 4 — newest Alibaba agents & coding (heavy)"),
+        ("gpt-oss", "GPT-OSS — OpenAI open weights, tools & thinking"),
+        ("qwen3.8", "Qwen 3.8 — previous flagship (27B)"),
+        ("qwen3.5", "Qwen 3.5 — many sizes incl. small/light"),
+    ],
+    "deepseek": [
+        ("deepseek-flash", "DeepSeek Flash — fast & cheapest (recommended)"),
+        ("deepseek-v4-pro", "DeepSeek V4 Pro — strongest reasoning"),
+    ],
+    "glm": [
+        ("glm-5.3-flash", "GLM-5.3 Flash — fast & cheapest (recommended)"),
+        ("glm-4.7", "GLM-4.7 — balanced flagship value"),
+        ("glm-5.3-flashx", "GLM-5.3 FlashX — faster mid-tier"),
+        ("glm-5.4", "GLM-5.4 — flagship agents & coding"),
+    ],
+    "meta": [
+        ("muse-spark-1.3", "Muse Spark 1.3 — latest Meta flagship (recommended)"),
+        ("muse-spark-1.2", "Muse Spark 1.2 — previous Meta flagship"),
+        ("muse-spark-1.1", "Muse Spark 1.1 — first Meta API flagship"),
+    ],
+    "kimi": [
+        ("kimi-k3.1-pro", "Kimi K3.1 Pro — flagship 1M context (recommended)"),
+        ("kimi-k3.1-pro-highspeed", "Kimi K3.1 Pro Highspeed — 2-3× faster"),
+        ("kimi-k3", "Kimi K3 — previous open flagship"),
+    ],
+    "huggingface": [
+        ("deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek V4.1 Flash via HF (recommended)"),
+        ("zai-org/GLM-5.3-Flash", "GLM-5.3 Flash via HF"),
+        ("moonshotai/Kimi-K3.1-Pro", "Kimi K3.1 Pro via HF"),
+        ("zai-org/GLM-5.3", "GLM-5.3 via HF"),
+        ("openai/gpt-oss-120b", "GPT-OSS 120B via HF"),
     ],
 }
 
-# Human-readable labels for Settings UI
+VALID_GEMINI_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["gemini"])
+VALID_OPENAI_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["openai"])
+VALID_ANTHROPIC_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["anthropic"])
+VALID_OLLAMA_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["ollama"])
+VALID_DEEPSEEK_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["deepseek"])
+VALID_GLM_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["glm"])
+VALID_META_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["meta"])
+VALID_KIMI_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["kimi"])
+VALID_HUGGINGFACE_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["huggingface"])
+
 MODEL_LABELS: Dict[str, str] = {
-    "gemini-3.5-flash": "Gemini 3.5 Flash — best speed & quality (recommended)",
-    "gemini-3.1-flash-lite": "Gemini 3.1 Flash-Lite — fastest & lightest",
-    "gemini-3.1-pro-preview": "Gemini 3.1 Pro (preview) — most capable",
-    "gemini-2.5-flash": "Gemini 2.5 Flash — fast & efficient",
-    "gemini-2.5-pro": "Gemini 2.5 Pro — deep reasoning",
-    "gpt-5.6-luna": "GPT-5.6 Luna — cost-efficient high volume (recommended)",
-    "gpt-5.6-terra": "GPT-5.6 Terra — balanced intelligence & cost",
-    "gpt-5.6-sol": "GPT-5.6 Sol — flagship reasoning & coding",
-    "gpt-5.5": "GPT-5.5 — frontier professional work",
-    "gpt-5.4-mini": "GPT-5.4 mini — fast high-volume mini",
-    "claude-sonnet-5": "Claude Sonnet 5 — best speed & intelligence (recommended)",
-    "claude-opus-4-8": "Claude Opus 4.8 — complex agentic & enterprise",
-    "claude-haiku-4-5": "Claude Haiku 4.5 — fastest near-frontier",
-    "claude-fable-5": "Claude Fable 5 — highest capability agents",
-    "claude-sonnet-4-6": "Claude Sonnet 4.6 — previous Sonnet generation",
-    "qwen3.6": "Qwen 3.6 — strong local general & tools (recommended)",
-    "gemma4": "Gemma 4 — newest Google open family",
-    "glm-4.7-flash": "GLM-4.7 Flash — efficient 30B-class MoE",
-    "granite4.1": "Granite 4.1 — IBM enterprise / RAG / tools",
-    "nemotron3": "Nemotron 3 — NVIDIA multimodal (heavy)",
-    "phi4": "Phi-4 — compact high quality (light)",
+    model: label for entries in _MODELS.values() for model, label in entries
 }
 
 
 def valid_models_for_provider(provider: str) -> FrozenSet[str]:
     """Return the allowlist of model ids for a provider."""
-    return _MODELS_BY_PROVIDER.get(provider, frozenset())
+    return frozenset(m for m, _ in _MODELS.get(provider, []))
 
 
 def model_list_for_provider(provider: str) -> List[str]:
     """Ordered model ids for Settings UI dropdowns."""
-    return list(_MODEL_ORDER.get(provider, []))
+    return [m for m, _ in _MODELS.get(provider, [])]
 
 
 def model_label(model_id: str) -> str:
@@ -146,49 +111,35 @@ def models_payload() -> Dict[str, List[str]]:
 
 def models_labeled_payload() -> Dict[str, List[Dict[str, str]]]:
     """Provider → [{id, label}] for richer Settings dropdowns."""
-    out: Dict[str, List[Dict[str, str]]] = {}
-    for name in sorted(VALID_LLM_PROVIDERS):
-        out[name] = [
-            {"id": mid, "label": model_label(mid)} for mid in model_list_for_provider(name)
-        ]
-    return out
+    return {
+        name: [{"id": m, "label": label} for m, label in _MODELS.get(name, [])]
+        for name in sorted(VALID_LLM_PROVIDERS)
+    }
 
 
 def is_valid_model_for_provider(provider: str, model: Optional[str]) -> bool:
-    """
-    Return True when model is None/empty (system default) or in the allowlist.
-
-    Args:
-        provider: Canonical provider name
-        model: Preferred model id or None
-
-    Returns:
-        True when the model is acceptable for the provider
-    """
+    """True when model is None/empty (system default) or in the allowlist."""
     if model is None or (isinstance(model, str) and not model.strip()):
         return True
     return model.strip() in valid_models_for_provider(provider)
 
 
 def default_model_for_provider(provider: str, settings: object = None) -> str:
-    """
-    Return the server default model string for a provider.
-
-    Args:
-        provider: Canonical provider name
-        settings: Optional Settings instance
-
-    Returns:
-        Default model id
-    """
+    """Server default model for a provider (settings env wins, else list head)."""
     if settings is None:
         from config.settings import get_settings
 
         settings = get_settings()
-    mapping = {
-        "gemini": getattr(settings, "gemini_model", "gemini-3.5-flash"),
-        "openai": getattr(settings, "openai_model", "gpt-5.6-luna"),
-        "anthropic": getattr(settings, "anthropic_model", "claude-sonnet-5"),
-        "ollama": getattr(settings, "ollama_model", "qwen3.6"),
-    }
-    return str(mapping.get(provider, mapping["gemini"]))
+    attr = {
+        "gemini": "gemini_model",
+        "openai": "openai_model",
+        "anthropic": "anthropic_model",
+        "ollama": "ollama_model",
+        "deepseek": "deepseek_model",
+        "glm": "glm_model",
+        "meta": "meta_model",
+        "kimi": "kimi_model",
+        "huggingface": "huggingface_model",
+    }.get(provider, "gemini_model")
+    head = _MODELS.get(provider, _MODELS["gemini"])[0][0]
+    return str(getattr(settings, attr, head) or head)

@@ -142,13 +142,12 @@ class TestAssetManifest:
         with patch.object(Path, "read_text", side_effect=OSError("permission denied")):
             assert _load_asset_manifest() == {}
 
-    def test_asset_url_uses_cached_manifest_in_production(self, tmp_path, monkeypatch):
+    def test_asset_url_uses_cached_manifest_when_not_debug(self, tmp_path, monkeypatch):
         manifest_path = tmp_path / "manifest.json"
         manifest_path.write_text(json.dumps({"js/app.js": "js/app.prod.js"}))
         monkeypatch.setattr(main, "_asset_manifest", {"js/app.js": "js/app.cached.js"})
         monkeypatch.setattr(main, "_MANIFEST_PATH", manifest_path)
-        settings = get_settings()
-        with patch.object(type(settings), "is_production", new_callable=PropertyMock, return_value=True):
+        with patch.object(main.settings, "debug", False):
             assert asset_url("js/app.js") == "/static/dist/js/app.cached.js"
 
 
@@ -209,15 +208,15 @@ class TestHealthEndpoint:
         assert resp.json()["services"]["gemini"] == "degraded"
 
     @pytest.mark.asyncio
-    async def test_health_redis_degraded_on_check_failure(self, api_client):
+    async def test_health_cache_degraded_on_check_failure(self, api_client):
         with (
             patch("main.check_database_health", AsyncMock(return_value=True)),
             patch("main.check_gemini_health", AsyncMock(return_value=True)),
-            patch("main.check_redis_health", AsyncMock(side_effect=RuntimeError("redis down"))),
+            patch("main.check_redis_health", AsyncMock(side_effect=RuntimeError("cache down"))),
             patch("utils.maintenance.is_maintenance_mode", AsyncMock(return_value=False)),
         ):
             resp = await api_client.get("/health")
-        assert resp.json()["services"]["redis"] == "degraded"
+        assert resp.json()["services"]["cache"] == "degraded"
 
     @pytest.mark.asyncio
     async def test_health_maintenance_check_error(self, api_client):
@@ -345,8 +344,9 @@ class TestMiscRoutes:
 
     @pytest.mark.asyncio
     async def test_docs_redirect_in_debug(self, api_client):
-        settings = get_settings()
-        with patch.object(settings, "debug", True):
+        # Patch main.settings directly: get_settings() may return a newer
+        # instance than main.settings after cache-clearing tests run first.
+        with patch.object(main.settings, "debug", True):
             resp = await api_client.get("/docs")
         assert resp.status_code == 200
 
@@ -355,6 +355,54 @@ class TestMiscRoutes:
         with patch("main.settings.debug", False):
             resp = await api_client.get("/docs")
         assert resp.status_code == 404
+
+
+class TestDiscoveryFiles:
+    """robots.txt / sitemap.xml / llms.txt + SEO meta on public vs private pages."""
+
+    @pytest.mark.asyncio
+    async def test_robots_txt(self, api_client):
+        resp = await api_client.get("/robots.txt")
+        assert resp.status_code == 200
+        assert resp.headers["content-type"].startswith("text/plain")
+        assert "User-agent: *" in resp.text
+        assert "Disallow: /dashboard" in resp.text
+        assert "Disallow: /api/" in resp.text
+        assert "Sitemap:" in resp.text and "/sitemap.xml" in resp.text
+
+    @pytest.mark.asyncio
+    async def test_sitemap_xml(self, api_client):
+        resp = await api_client.get("/sitemap.xml")
+        assert resp.status_code == 200
+        assert "application/xml" in resp.headers["content-type"]
+        assert "<urlset" in resp.text
+        assert "/help</loc>" in resp.text
+        assert "/privacy</loc>" in resp.text
+
+    @pytest.mark.asyncio
+    async def test_llms_txt(self, api_client):
+        resp = await api_client.get("/llms.txt")
+        assert resp.status_code == 200
+        assert resp.headers["content-type"].startswith("text/plain")
+        assert resp.text.startswith("# RoleMule")
+        assert "BYOK" in resp.text
+
+    @pytest.mark.asyncio
+    async def test_landing_seo_meta(self, api_client):
+        resp = await api_client.get("/")
+        assert resp.status_code == 200
+        assert "index, follow" in resp.text
+        assert 'property="og:image"' in resp.text
+        assert "/static/img/og-image.png" in resp.text
+        assert 'name="twitter:card" content="summary_large_image"' in resp.text
+        assert "application/ld+json" in resp.text
+        assert '"SoftwareApplication"' in resp.text
+
+    @pytest.mark.asyncio
+    async def test_private_page_noindex(self, api_client):
+        resp = await api_client.get("/auth/login")
+        assert resp.status_code == 200
+        assert 'content="noindex, nofollow"' in resp.text
 
 
 # ---------------------------------------------------------------------------
@@ -614,7 +662,8 @@ class TestExceptionHandlers:
             with (
                 patch("utils.error_reporting.report_exception", AsyncMock()),
                 patch("main._is_html_request", return_value=False),
-                patch.object(type(main.settings), "is_production", PropertyMock(return_value=False)),
+                # The raw exception message is only surfaced when DEBUG=true.
+                patch.object(main.settings, "debug", True),
             ):
                 resp = await client.get("/test/crash", headers={"Accept": "application/json"})
         assert resp.status_code == 500
@@ -780,30 +829,10 @@ class TestMainExtended:
             async with lifespan(mock_app):
                 assert main.templates is not None
 
-    @pytest.mark.asyncio
-    async def test_lifespan_production_guard_missing_encryption_key(self):
-        mock_app = MagicMock()
-        with (
-            patch.object(type(main.settings), "is_production", new_callable=PropertyMock, return_value=True),
-            patch.object(main.settings, "encryption_key", None),
-            patch("main.log_startup_info"),
-        ):
-            with pytest.raises(RuntimeError, match="ENCRYPTION_KEY"):
-                async with lifespan(mock_app):
-                    pass
-
-    @pytest.mark.asyncio
-    async def test_lifespan_production_debug_guard(self):
-        mock_app = MagicMock()
-        with (
-            patch.object(type(main.settings), "is_production", new_callable=PropertyMock, return_value=True),
-            patch.object(main.settings, "encryption_key", "enc-key"),
-            patch.object(main.settings, "debug", True),
-            patch("main.log_startup_info"),
-        ):
-            with pytest.raises(RuntimeError, match="DEBUG must be false"):
-                async with lifespan(mock_app):
-                    pass
+    # NOTE: the old production startup guards (missing ENCRYPTION_KEY, DEBUG in
+    # production, Redis TLS) were removed with the self-hosted build — secrets
+    # are auto-generated and the cache is in-process, so there is nothing to
+    # guard. Their tests were deleted along with the guards.
 
     @pytest.mark.asyncio
     async def test_lifespan_redis_unavailable_is_non_fatal(self):

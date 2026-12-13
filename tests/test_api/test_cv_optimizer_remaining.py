@@ -16,7 +16,6 @@ from api.cv_optimizer import (
     _export_optimized_cv_file,
     _generate_cv_html_from_markdown,
     _get_user_api_key,
-    _markdown_cv_to_odt,
     _markdown_cv_to_odt_via_libreoffice,
     delete_cv_optimization,
     download_optimized_cv_odt,
@@ -59,14 +58,12 @@ async def _seed_user_and_session(
 
         db.add(
             UserWorkflowPreferences(
-                id=uuid.uuid4(),
                 user_id=uid,
                 preferred_provider="ollama",
             )
         )
         db.add(
             WorkflowSession(
-                id=uuid.uuid4(),
                 session_id=session_id,
                 user_id=uid,
                 workflow_status=workflow_status,
@@ -271,25 +268,45 @@ class TestCvOptimizerDirectHandlers:
         assert body.startswith(b"PK")
 
     @pytest.mark.asyncio
+    async def test_download_without_soffice_needs_no_llm(self, session_bundle) -> None:
+        # Regression: with no LibreOffice, the built-in converter needs no
+        # LLM — a user without LLM config (CFG_6001) can still download.
+        from utils.error_responses import no_api_key_error
+
+        uid, email, sid = session_bundle
+        async with _NullSessionLocal() as db:
+            ws = (await db.execute(
+                select(WorkflowSession).where(WorkflowSession.session_id == sid)
+            )).scalar_one()
+            ws.cv_optimization = {"optimized_cv": "# Jane Doe\n\n## Experience\n- Built APIs"}
+            await db.commit()
+            with (
+                patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
+                patch("api.cv_optimizer.get_cached_cv_optimization", AsyncMock(return_value=None)),
+                patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
+                patch(
+                    "utils.llm_context.require_user_llm_context",
+                    AsyncMock(side_effect=no_api_key_error()),
+                ),
+            ):
+                resp = await download_optimized_cv_odt(
+                    session_id=sid,
+                    current_user=_user_dict(uid, email),
+                    db=db,
+                )
+        assert resp.status_code == 200
+        body = b""
+        async for chunk in resp.body_iterator:
+            body += chunk
+        assert body.startswith(b"PK")
+
+    @pytest.mark.asyncio
     async def test_generate_cv_html_no_html_raises(self) -> None:
         mock_client = MagicMock()
         mock_client.generate = AsyncMock(return_value={"response": "plain text only", "done": True})
         with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=mock_client)):
             with pytest.raises(ValueError, match="valid HTML"):
                 await _generate_cv_html_from_markdown("# Jane", "key")
-
-    @pytest.mark.asyncio
-    async def test_markdown_cv_to_odt_html_fallback(self) -> None:
-        with (
-            patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
-            patch(
-                "api.cv_optimizer._generate_cv_html_from_markdown",
-                AsyncMock(return_value="<!DOCTYPE html><html><body>CV</body></html>"),
-            ),
-            patch("api.cv_optimizer.html_cv_to_odt_bytes", return_value=b"odt-bytes"),
-        ):
-            result = await _markdown_cv_to_odt("# CV", None)
-        assert result == b"odt-bytes"
 
     @pytest.mark.asyncio
     async def test_start_internal_error(self, session_bundle) -> None:
@@ -403,6 +420,11 @@ class TestCvOptimizerDirectHandlers:
     async def test_download_rate_limited(self, session_bundle) -> None:
         uid, email, sid = session_bundle
         async with _NullSessionLocal() as db:
+            ws = (await db.execute(
+                select(WorkflowSession).where(WorkflowSession.session_id == sid)
+            )).scalar_one()
+            ws.cv_optimization = {"optimized_cv": "# Jane\n\n## Skills\nPython"}
+            await db.commit()
             with patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(False, 0))):
                 with pytest.raises(APIError) as exc:
                     await download_optimized_cv_odt(
@@ -429,12 +451,26 @@ class TestCvOptimizerDirectHandlers:
         assert exc.value.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_export_libreoffice_failure_falls_back_to_docx(self) -> None:
+    async def test_export_libreoffice_failure_falls_back_to_builtin_odt(self) -> None:
         with (
             patch("api.cv_optimizer._resolve_soffice_path", return_value="/usr/bin/soffice"),
             patch(
                 "api.cv_optimizer._markdown_cv_to_odt_via_libreoffice",
                 AsyncMock(side_effect=RuntimeError("lo failed")),
+            ),
+        ):
+            data, media_type, filename = await _export_optimized_cv_file("# Jane\n\n## Skills\nPython", None)
+        assert filename == "optimized-cv.odt"
+        assert data[:2] == b"PK"
+        assert "opendocument" in media_type
+
+    @pytest.mark.asyncio
+    async def test_export_odt_failure_falls_back_to_docx(self) -> None:
+        with (
+            patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
+            patch(
+                "api.cv_optimizer.markdown_cv_to_odt_bytes",
+                side_effect=RuntimeError("odfpy boom"),
             ),
         ):
             data, media_type, filename = await _export_optimized_cv_file("# Jane\n\n## Skills\nPython", None)
@@ -474,23 +510,6 @@ class TestCvOptimizerDirectHandlers:
             assert "still running" in exc.value.message.lower()
         finally:
             await _cleanup(uid)
-
-    @pytest.mark.asyncio
-    async def test_markdown_cv_to_odt_libreoffice_valueerror_fallback(self) -> None:
-        with (
-            patch("api.cv_optimizer._resolve_soffice_path", return_value="/usr/bin/soffice"),
-            patch(
-                "api.cv_optimizer._markdown_cv_to_odt_via_libreoffice",
-                AsyncMock(side_effect=ValueError("LibreOffice failed")),
-            ),
-            patch(
-                "api.cv_optimizer._generate_cv_html_from_markdown",
-                AsyncMock(return_value="<!DOCTYPE html><html><body>CV</body></html>"),
-            ),
-            patch("api.cv_optimizer.html_cv_to_odt_bytes", return_value=b"odt"),
-        ):
-            result = await _markdown_cv_to_odt("# CV", None)
-        assert result == b"odt"
 
     @pytest.mark.asyncio
     async def test_delete_not_found(self) -> None:

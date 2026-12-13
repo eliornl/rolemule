@@ -5,11 +5,13 @@ Creates tailored cover letters by connecting candidate experience to job require
 
 import asyncio
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Dict, Optional, Any
-from workflows.state_schema import WorkflowState, CoverLetterResult
-from utils.llm_preferences import preferred_model_from_state
+from workflows.state_schema import WorkflowContext, WorkflowState, CoverLetterResult
+from utils.llm_preferences import resolve_llm_context
 from utils.logging_config import sanitize_log_value
+from utils.text_processing import as_dict, item_text, join_strs, safe_float, text_or
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +20,7 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 
 LLM_TEMPERATURE: float = 0.5  # Balanced: professional yet engaging
-LLM_MAX_TOKENS: int = 16000  # Aligned with unified agent output cap
+LLM_MAX_TOKENS = 4096  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 LLM_TIMEOUT: int = 60  # seconds
 
 # =============================================================================
@@ -188,17 +190,23 @@ class CoverLetterWriterAgent:
             raise TypeError("gemini_client cannot be None")
 
         self.gemini_client = gemini_client
+        self._current_user_api_key: Optional[str] = None
+        self._current_llm_provider: Optional[str] = None
         logger.info("Cover Letter Writer Agent initialized")
 
-    async def process(self, state: WorkflowState) -> WorkflowState:
+    async def process(
+        self, state: WorkflowState, ctx: Optional[WorkflowContext] = None
+    ) -> Dict[str, Any]:
         """
         Generate a personalized cover letter for the job application.
 
         Args:
             state: Current workflow state with all analysis results
+            ctx: Per-run context carrying the BYOK key (never checkpointed).
+                Falls back to ``state["user_api_key"]`` for direct callers.
 
         Returns:
-            Updated workflow state with cover letter content
+            Partial update ``{"cover_letter": {...}}``
 
         Raises:
             ValueError: If required data is missing
@@ -208,9 +216,13 @@ class CoverLetterWriterAgent:
         logger.info('Starting cover letter writing for session %s', sanitize_log_value(session_id))
         start_time = datetime.now(timezone.utc)
 
-        # Store user API key for use in LLM calls (BYOK mode)
-        self._current_user_api_key = state.get("user_api_key")
-        self._current_llm_provider = state.get("llm_provider")
+        # Store user API key for use in LLM calls (BYOK mode), and resolve
+        # the preferred model once here (passed down as a parameter).
+        (
+            self._current_user_api_key,
+            self._current_llm_provider,
+            user_model,
+        ) = resolve_llm_context(state, ctx)
 
         try:
             # Extract required data
@@ -220,9 +232,6 @@ class CoverLetterWriterAgent:
             company_research: Optional[Dict[str, Any]] = state.get("company_research")
             prefs: Dict[str, Any] = state.get("workflow_preferences") or {}
             user_tone: str = prefs.get("cover_letter_tone", "professional")
-            user_model: Optional[str] = preferred_model_from_state(
-                state, self._current_user_api_key
-            )
 
             # Validate
             if not user_profile:
@@ -247,16 +256,13 @@ class CoverLetterWriterAgent:
                 processing_time=processing_time,
             )
 
-            # Store in state
-            state["cover_letter"] = result.to_dict()
-
             logger.info("Cover letter writing completed successfully")
+
+            return {"cover_letter": result.to_dict()}
 
         except Exception as e:
             logger.error("Cover letter writing failed: %s", sanitize_log_value(str(e)), exc_info=True)
             raise
-
-        return state
 
     async def _generate_cover_letter(
         self,
@@ -291,9 +297,10 @@ class CoverLetterWriterAgent:
         formatted_company = self._format_company(company_research)
 
         # Determine tone based on industry - check multiple keywords
-        industry = job_analysis.get("industry", "").lower()
-        company_name = job_analysis.get("company_name", "").lower()
-        job_title = job_analysis.get("job_title", "").lower()
+        # Values may be None (key present, null value) — coerce before .lower().
+        industry = str(job_analysis.get("industry") or "").lower()
+        company_name = str(job_analysis.get("company_name") or "").lower()
+        job_title = str(job_analysis.get("job_title") or "").lower()
         
         # Combine all context for better tone matching
         context = f"{industry} {company_name} {job_title}"
@@ -304,7 +311,8 @@ class CoverLetterWriterAgent:
                         "fintech", "healthcare", "research", "finance", "consulting", "startup", "tech"]
 
         for key in priority_keys:
-            if key in context:
+            # Word boundaries: plain substring makes "ai" match "retail".
+            if re.search(rf"\b{re.escape(key)}\b", context):
                 tone = TONE_GUIDANCE.get(key, tone)
                 logger.info("Selected tone guidance for %r", sanitize_log_value(key))
                 break
@@ -339,7 +347,7 @@ class CoverLetterWriterAgent:
                     max_tokens=LLM_MAX_TOKENS,
                     user_api_key=self._current_user_api_key,
                     model=user_model,
-                    provider=getattr(self, "_current_llm_provider", None),
+                    provider=self._current_llm_provider,
                 ),
                 timeout=LLM_TIMEOUT,
             )
@@ -355,8 +363,8 @@ class CoverLetterWriterAgent:
             return content
 
         except asyncio.TimeoutError:
-            logger.error("LLM request timed out")
-            raise Exception("Cover letter generation timed out")
+            logger.error("LLM request timed out", exc_info=True)
+            raise
         except Exception as e:
             logger.error("LLM request failed: %s", sanitize_log_value(str(e)), exc_info=True)
             raise
@@ -380,7 +388,7 @@ class CoverLetterWriterAgent:
             sections.append(f"Email: {email}")
 
         location_parts = [profile.get("city", ""), profile.get("state", "")]
-        location = ", ".join([p for p in location_parts if p])
+        location = ", ".join(str(p) for p in location_parts if p)
         if location:
             sections.append(f"Location: {location}")
 
@@ -391,27 +399,31 @@ class CoverLetterWriterAgent:
         # Key skills
         skills = profile.get("skills", [])
         if skills:
-            sections.append(f"\nKey Skills: {', '.join(skills[:15])}")
+            sections.append(f"\nKey Skills: {join_strs(skills, limit=15)}")
 
         # Recent experience (most important for cover letter)
         work_exp = profile.get("work_experience", [])
-        if work_exp:
+        if isinstance(work_exp, list) and work_exp:
             sections.append("\nRecent Experience:")
             for exp in work_exp[:3]:  # Focus on last 3 roles
+                if not isinstance(exp, dict):
+                    continue
                 title = exp.get("job_title", "N/A")
                 company = exp.get("company", exp.get("company_name", "N/A"))
                 sections.append(f"\n• {title} at {company}")
                 if exp.get("description"):
                     # Include full description for context
-                    desc = exp["description"]
+                    desc = str(exp["description"])
                     if len(desc) > 500:
                         desc = desc[:500] + "..."
                     sections.append(f"  {desc}")
 
         edu_rows = profile.get("education", []) or []
-        if edu_rows:
+        if isinstance(edu_rows, list) and edu_rows:
             sections.append("\nEducation:")
             for edu in edu_rows[:3]:
+                if not isinstance(edu, dict):
+                    continue
                 inst = edu.get("institution", "N/A")
                 deg = edu.get("degree", "N/A")
                 fos = edu.get("field_of_study")
@@ -429,7 +441,7 @@ class CoverLetterWriterAgent:
         sections.append(f"Industry: {job.get('industry', 'N/A')}")
 
         location_parts = [job.get("job_city", ""), job.get("job_state", "")]
-        location = ", ".join([p for p in location_parts if p])
+        location = ", ".join(str(p) for p in location_parts if p)
         if location:
             sections.append(f"Location: {location}")
 
@@ -439,34 +451,32 @@ class CoverLetterWriterAgent:
         required_skills = job.get("required_skills", [])
         if required_skills:
             sections.append("\n*** KEY TECHNICAL SKILLS REQUIRED (address these!): ***")
-            sections.append(f"{', '.join(required_skills[:12])}")
+            sections.append(f"{join_strs(required_skills, limit=12)}")
 
         soft_skills = job.get("soft_skills", [])
         if soft_skills:
-            sections.append(f"\nSoft Skills They Want: {', '.join(soft_skills[:6])}")
+            sections.append(f"\nSoft Skills They Want: {join_strs(soft_skills, limit=6)}")
 
         # Qualifications - most important for cover letter targeting
         required_quals = job.get("required_qualifications", [])
-        if required_quals:
+        if isinstance(required_quals, list) and required_quals:
             sections.append("\n*** TOP REQUIREMENTS FROM JOB POSTING (address top 3!): ***")
             for i, q in enumerate(required_quals[:7], 1):
-                qual_text = q if isinstance(q, str) else q.get('qualification', str(q))
-                sections.append(f"  {i}. {qual_text}")
+                sections.append(f"  {i}. {item_text(q)}")
 
         # Responsibilities - what the job actually does
         responsibilities = job.get("responsibilities", [])
-        if responsibilities:
+        if isinstance(responsibilities, list) and responsibilities:
             sections.append("\nWhat This Role Does (for context):")
             for r in responsibilities[:5]:
-                sections.append(f"  • {r}")
+                sections.append(f"  • {item_text(r)}")
 
         # Preferred qualifications - bonus points if candidate has these
         preferred = job.get("preferred_qualifications", [])
-        if preferred:
+        if isinstance(preferred, list) and preferred:
             sections.append("\nNice-to-Have (mention if candidate has):")
             for p in preferred[:4]:
-                pref_text = p if isinstance(p, str) else p.get('qualification', str(p))
-                sections.append(f"  • {pref_text}")
+                sections.append(f"  • {item_text(p)}")
 
         # Years of experience required
         years = job.get("years_experience_required")
@@ -488,7 +498,7 @@ class CoverLetterWriterAgent:
         sections = []
 
         # Executive summary
-        exec_summary = matching.get("executive_summary", {})
+        exec_summary = as_dict(matching.get("executive_summary"))
         if exec_summary:
             recommendation = exec_summary.get("recommendation", "N/A")
             verdict = exec_summary.get("one_line_verdict", "")
@@ -500,15 +510,18 @@ class CoverLetterWriterAgent:
                 sections.append(f"Detailed Fit: {fit_assessment}")
 
         # Overall scores
-        qual_score = matching.get('qualification_score', matching.get('final_scores', {}).get('qualification_score', 0))
+        final_scores = as_dict(matching.get("final_scores"))
+        qual_score = safe_float(
+            matching.get("qualification_score", final_scores.get("qualification_score", 0))
+        )
         sections.append(f"\nQualification Score: {qual_score:.2f}/1.0")
 
         # Key strengths to emphasize (from new format)
-        qual_analysis = matching.get("qualification_analysis", {})
-        skills_assessment = qual_analysis.get("skills_assessment", {})
+        qual_analysis = as_dict(matching.get("qualification_analysis"))
+        skills_assessment = as_dict(qual_analysis.get("skills_assessment"))
         if skills_assessment:
             matched = skills_assessment.get("matched_skills", [])
-            if matched:
+            if isinstance(matched, list) and matched:
                 sections.append("\n*** STRENGTHS TO HIGHLIGHT (use these!): ***")
                 for skill in matched[:6]:
                     if isinstance(skill, dict):
@@ -517,13 +530,13 @@ class CoverLetterWriterAgent:
                         strength = skill.get("strength", "")
                         sections.append(f"  • {skill_name} ({strength})")
                         if evidence:
-                            sections.append(f"    Evidence: {evidence[:100]}")
+                            sections.append(f"    Evidence: {str(evidence)[:100]}")
                     else:
                         sections.append(f"  • {skill}")
 
             # Missing critical skills - address these proactively
             missing = skills_assessment.get("missing_critical_skills", [])
-            if missing:
+            if isinstance(missing, list) and missing:
                 sections.append("\n*** GAPS TO ADDRESS PROACTIVELY: ***")
                 for gap in missing[:3]:
                     if isinstance(gap, dict):
@@ -538,16 +551,16 @@ class CoverLetterWriterAgent:
 
             # Hidden skills they may not realize they have
             hidden = skills_assessment.get("hidden_skills", [])
-            if hidden:
+            if isinstance(hidden, list) and hidden:
                 sections.append("\nHidden Skills to Mention:")
                 for h in hidden[:3]:
                     if isinstance(h, dict):
-                        sections.append(f"  • {h.get('skill', '')} - {h.get('reasoning', '')[:80]}")
+                        sections.append(f"  • {h.get('skill', '')} - {str(h.get('reasoning') or '')[:80]}")
                     else:
                         sections.append(f"  • {h}")
 
         # Application strategy insights
-        app_strategy = matching.get("application_strategy", {})
+        app_strategy = as_dict(matching.get("application_strategy"))
         if app_strategy:
             talking_points = app_strategy.get("key_talking_points", [])
             if talking_points:
@@ -573,7 +586,7 @@ class CoverLetterWriterAgent:
                 sections.append(f"\n*** RECOMMENDED NARRATIVE ANGLE: ***\n{cover_angle}")
 
         # Competitive positioning
-        competitive = matching.get("competitive_positioning", {})
+        competitive = as_dict(matching.get("competitive_positioning"))
         if competitive:
             unique_value = competitive.get("unique_value_proposition", "")
             if unique_value:
@@ -586,10 +599,16 @@ class CoverLetterWriterAgent:
                     sections.append(f"  • {s}")
 
         # Risk assessment - what to be careful about
-        risk = matching.get("risk_assessment", {})
+        risk = as_dict(matching.get("risk_assessment"))
         if risk:
-            red_flags = risk.get("red_flags_for_candidate", [])
-            if red_flags:
+            # Profile matching emits yellow_flags_for_candidate; older
+            # fixtures used red_flags_for_candidate. Accept both.
+            red_flags = (
+                risk.get("red_flags_for_candidate")
+                or risk.get("yellow_flags_for_candidate")
+                or []
+            )
+            if isinstance(red_flags, list) and red_flags:
                 sections.append("\nPotential Red Flags (don't dwell on these):")
                 for r in red_flags[:2]:
                     sections.append(f"  • {r}")
@@ -603,6 +622,11 @@ class CoverLetterWriterAgent:
 
         sections = []
 
+        def _items(value: Any) -> list:
+            if isinstance(value, str):
+                return [value] if value else []
+            return value if isinstance(value, list) else []
+
         if company.get("company_size"):
             sections.append(f"Company Size: {company['company_size']}")
 
@@ -610,31 +634,34 @@ class CoverLetterWriterAgent:
             sections.append(f"Industry: {company['industry']}")
 
         # Mission/vision for alignment - CRITICAL for cover letter
-        if company.get("mission_vision"):
-            mission = company["mission_vision"]
+        mission = text_or(company.get("mission_vision"))
+        if mission:
             if len(mission) > 500:
                 mission = mission[:500] + "..."
             sections.append(f"\n*** COMPANY MISSION (reference this!): ***\n{mission}")
 
         # Core values for cultural fit messaging
         if company.get("core_values"):
-            values = company["core_values"][:6]
-            sections.append(f"\n*** COMPANY VALUES (align with these!): ***\n{', '.join(values)}")
+            sections.append(
+                f"\n*** COMPANY VALUES (align with these!): ***\n"
+                f"{join_strs(company['core_values'], limit=6)}"
+            )
 
         # What they look for in candidates
-        app_insights = company.get("application_insights", {})
-        what_to_emphasize = app_insights.get("what_to_emphasize", company.get("what_to_emphasize", []))
+        app_insights = as_dict(company.get("application_insights"))
+        what_to_emphasize = app_insights.get("what_to_emphasize") or company.get("what_to_emphasize", [])
+        what_to_emphasize = _items(what_to_emphasize)
         if what_to_emphasize:
             sections.append("\n*** WHAT THEY LOOK FOR IN CANDIDATES: ***")
             for item in what_to_emphasize[:4]:
-                sections.append(f"  • {item}")
+                sections.append(f"  • {item_text(item)}")
 
         # Culture fit signals
-        culture_signals = app_insights.get("culture_fit_signals", [])
+        culture_signals = _items(app_insights.get("culture_fit_signals", []))
         if culture_signals:
             sections.append("\nHow to Show Culture Fit:")
             for signal in culture_signals[:3]:
-                sections.append(f"  • {signal}")
+                sections.append(f"  • {item_text(signal)}")
 
         # Recent news for personalization hooks
         if company.get("recent_news"):
@@ -652,17 +679,24 @@ class CoverLetterWriterAgent:
                     elif isinstance(item, str):
                         sections.append(f"  • {item[:150]}")
 
-        # Key products or services
-        overview = company.get("company_overview", {})
-        products = overview.get("key_products_services", [])
-        if products:
-            sections.append(f"\nKey Products/Services: {', '.join(products[:4])}")
+        # Recent developments (flat stored shape; recent_news is never populated)
+        developments = text_or(company.get("recent_developments"))
+        if developments:
+            sections.append(f"\nRecent Developments: {developments[:600]}")
+
+        # Key products or services (flat key first, raw nested shape fallback)
+        overview = as_dict(company.get("company_overview"))
+        products = company.get("key_products") or overview.get("key_products_services", [])
+        products_text = join_strs(products, limit=4)
+        if products_text:
+            sections.append(f"\nKey Products/Services: {products_text}")
 
         # Competitive advantages
-        landscape = company.get("competitive_landscape", {})
-        advantages = landscape.get("competitive_advantages", company.get("competitive_advantages", []))
-        if advantages:
-            sections.append(f"\nTheir Strengths: {', '.join(advantages[:3])}")
+        landscape = as_dict(company.get("competitive_landscape"))
+        advantages = landscape.get("competitive_advantages") or company.get("competitive_advantages", [])
+        advantages_text = join_strs(advantages, limit=3)
+        if advantages_text:
+            sections.append(f"\nTheir Strengths: {advantages_text}")
 
         return "\n".join(sections) if sections else "Limited company information available"
 
@@ -671,12 +705,11 @@ class CoverLetterWriterAgent:
     ) -> str:
         """Create a basic fallback cover letter if LLM fails."""
         name = profile.get("full_name", "Candidate")
-        title = profile.get("professional_title", "professional")
+        title = text_or(profile.get("professional_title"), "professional")
         company = job.get("company_name", "your organization")
         position = job.get("job_title", "this role")
         years = profile.get("years_experience", 0)
-        skills = profile.get("skills", [])[:5]
-        skills_text = ", ".join(skills) if skills else "relevant technical skills"
+        skills_text = join_strs(profile.get("skills", []), limit=5) or "relevant technical skills"
 
         years_text = f"{years} years of" if years else "extensive"
 

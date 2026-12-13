@@ -3,8 +3,9 @@ Workflow state schema for LangGraph multi-agent system.
 Defines the global state structure shared across all agents.
 """
 
+import operator
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Any, TypedDict
+from typing import Annotated, Dict, List, Optional, Any, TypedDict
 from enum import Enum
 from dataclasses import dataclass, field, asdict
 
@@ -424,6 +425,53 @@ class CoverLetterResult:
         return asdict(self)
 
 
+def _merge_dict_channel(
+    left: Optional[Dict[str, Any]], right: Optional[Dict[str, Any]]
+) -> Dict[str, Any]:
+    """Reducer for per-agent dict channels (status/times/durations).
+
+    Parallel nodes each return only their own agent's entry; the reducer
+    merges entries instead of overwriting (or raising InvalidUpdateError).
+    """
+    merged: Dict[str, Any] = dict(left or {})
+    if right:
+        merged.update(right)
+    return merged
+
+
+def _extend_unique(
+    left: Optional[List[Any]], right: Optional[List[Any]]
+) -> List[Any]:
+    """Reducer for completed/failed agent lists: append without duplicates."""
+    out: List[Any] = list(left or [])
+    for item in right or []:
+        if item not in out:
+            out.append(item)
+    return out
+
+
+def _last_wins(left: Any, right: Any) -> Any:
+    """Reducer for scalar channels written by parallel branches.
+
+    ``current_phase``/``current_agent`` are set by whichever branch runs;
+    an overwrite channel rejects two updates in one super-step, so these
+    accept multiple writes and keep the last one.
+    """
+    return right if right is not None else left
+
+
+@dataclass
+class WorkflowContext:
+    """Per-run runtime context (LangGraph ``context_schema``).
+
+    Carries secrets that must **never** be checkpointed: the decrypted BYOK
+    key lives here, not in ``WorkflowState`` (state is serialized by the
+    checkpointer on every super-step).
+    """
+
+    user_api_key: Optional[str] = None
+
+
 class WorkflowState(TypedDict):
     """
     Global state schema for the multi-agent workflow.
@@ -431,6 +479,11 @@ class WorkflowState(TypedDict):
     This state is shared and updated by all agents in the LangGraph workflow.
     It contains all information needed to track workflow execution, agent results,
     and user data throughout the job application processing pipeline.
+
+    Nodes return partial updates; channels with reducers
+    (``Annotated[..., operator.add]`` / merge helpers above) combine updates
+    from parallel branches. The BYOK key is deliberately absent — see
+    :class:`WorkflowContext`.
     """
 
     # Core Identifiers
@@ -440,11 +493,8 @@ class WorkflowState(TypedDict):
     # User data
     user_profile: Dict[str, Any]
 
-    # User API Key (BYOK - Bring Your Own Key)
-    # This is the decrypted API key for LLM calls, passed through the workflow
-    user_api_key: Optional[str]
-
-    # Resolved per-user LLM provider (gemini|openai|anthropic|ollama)
+    # Resolved per-user LLM provider (gemini|openai|anthropic|ollama).
+    # Not a secret, so it may live in (checkpointed) state.
     llm_provider: Optional[str]
 
     # Per-user workflow preferences (derived from UserProfile.application_preferences)
@@ -462,24 +512,27 @@ class WorkflowState(TypedDict):
     cover_letter: Optional[Dict[str, Any]]
 
     # Workflow Control and Status
-    current_phase: WorkflowPhase
+    current_phase: Annotated[WorkflowPhase, _last_wins]
     workflow_status: WorkflowStatus
     processing_start_time: str
     processing_end_time: Optional[str]
 
     # Agent Status Tracking
-    current_agent: Optional[Agent]
-    agent_status: Dict[str, AgentStatus]
-    completed_agents: List[Agent]
-    failed_agents: List[Agent]
+    current_agent: Annotated[Optional[Agent], _last_wins]
+    agent_status: Annotated[Dict[str, AgentStatus], _merge_dict_channel]
+    completed_agents: Annotated[List[Agent], _extend_unique]
+    failed_agents: Annotated[List[Agent], _extend_unique]
+
+    # Set once the post-analyzer duplicate check has run for this session
+    analyzer_dedupe_checked: bool
 
     # Error Handling
-    error_messages: List[str]
-    warning_messages: List[str]
+    error_messages: Annotated[List[str], operator.add]
+    warning_messages: Annotated[List[str], operator.add]
 
     # Performance Metrics
-    agent_start_times: Dict[str, str]
-    agent_durations: Dict[str, float]  # Agent name -> duration in milliseconds
+    agent_start_times: Annotated[Dict[str, str], _merge_dict_channel]
+    agent_durations: Annotated[Dict[str, float], _merge_dict_channel]  # Agent name -> duration in milliseconds
 
 
 def create_initial_state(
@@ -487,7 +540,6 @@ def create_initial_state(
     session_id: str,
     user_profile: UserProfile,
     job_input_data: JobInputData,
-    user_api_key: Optional[str] = None,
     workflow_preferences: Optional[Dict[str, Any]] = None,
     llm_provider: Optional[str] = None,
 ) -> WorkflowState:
@@ -503,9 +555,12 @@ def create_initial_state(
         session_id: Unique identifier for this workflow session
         user_profile: User profile data containing all relevant information
         job_input_data: Job input data containing method, content, and metadata
-        user_api_key: Optional decrypted user API key for LLM calls (BYOK mode)
         workflow_preferences: Optional per-user preference dict
         llm_provider: Resolved provider name for generate() routing
+
+    Note:
+        The BYOK key is **not** part of state (it would be persisted by the
+        checkpointer). Pass it via ``WorkflowContext`` at invoke time.
 
     Returns:
         Fully initialized WorkflowState ready for agent processing
@@ -528,8 +583,6 @@ def create_initial_state(
         session_id=session_id,
         # User data
         user_profile=user_profile_dict,
-        # User API key (BYOK)
-        user_api_key=user_api_key,
         # Per-user LLM provider
         llm_provider=llm_provider,
         # Per-user workflow preferences
@@ -555,6 +608,7 @@ def create_initial_state(
         completed_agents=[],
         failed_agents=[],
         current_agent=None,
+        analyzer_dedupe_checked=False,
         # Error handling
         error_messages=[],
         warning_messages=[],

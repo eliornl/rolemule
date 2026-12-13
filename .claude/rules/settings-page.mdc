@@ -1,245 +1,30 @@
 ---
-description: Settings page layout, tabs, Preferences section, AI Setup section, auto-save pattern, custom UI components
+description: Settings page — 5 tabs/deep-links, AI Setup flows (pointers to models.py/api-keys.ts), auto-save timers, account/privacy/danger flows
 globs: ui/dashboard/settings.html,ui/src/pages/dashboard-settings.ts,ui/src/dashboard-settings/**/*.ts
 alwaysApply: false
 ---
 
 # Settings Page
 
-## Tab Layout
-File: `ui/dashboard/settings.html`
+Files: `ui/dashboard/settings.html` (incl. ~850-line inline `<style>` — canonical for settings CSS; older rule CSS inventories restated it and drifted, don't) + thin bootstrap `ui/src/pages/dashboard-settings.ts` + feature dir `ui/src/dashboard-settings/`. Bootstrap precondition: `profile-completion-sync` runs **first** (`syncProfileCompletionFromApi`, `pages/dashboard-settings.ts`) — settings requires it. Legacy `window.*` globals (`clearAllData`, `deleteAccount`, `showSection`, …) still assigned by the bootstrap; hidden compat elements `#apiKeyBadge`/`#apiKeyValidationResult` exist — don't delete blindly.
 
-| Tab label | `data-section` | Section div ID | Notes |
-|-----------|---------------|----------------|-------|
-| Profile | `profile` | `profileSection` | Edit profile link + resume upload |
-| AI Setup | `apiKeys` | `apiKeysSection` | API key cards + model selector |
-| Preferences | `preferences` | `preferencesSection` | Workflow preferences, auto-saves |
-| Privacy | `privacy` | `privacySection` | Export + data deletion |
-| Account | `account` | `accountSection` | Password section (email users only) + Danger Zone |
+## Tabs & deep-links
+5 tabs via `data-section` (`preferences`, `ai-setup`, `account`, `privacy`, `danger` — ids in `settings.html`); `showSection` clears `#alertContainer` (`navigation.ts`). Deep-links: `?tab=ai-setup`, `?tab=privacy` (`listeners.ts`).
 
-Tab switching is handled by `showSection(sectionName)` via delegated click on `.settings-nav a[data-section]`. No `onclick` attributes.
+## AI Setup (flows canonical in `dashboard-settings/api-keys.ts` — point, don't restate)
+- **9 providers.** Model lists/defaults: **single source `utils/llm/models.py`** (first entry per provider = default; UI labels mirrored in `MODEL_LABELS`, `preferences.ts`). Old tables listing `gemini-3.5-flash`/`gpt-5.6-*`/`claude-sonnet-5`/`qwen3.6` as allowed are obsolete — those IDs are **gone**, do not re-add or warn against them. Key-field URLs: `PROVIDER_KEY_LINKS` (`api-keys.ts`) — read, don't copy URLs into rules.
+- Visibility matrix (`updateApiKeyStatusUI`): Vertex → `serverKeyNotice` + hide model picker; no provider → provider picker only; Ollama → notice + model; BYOK key → `userKeyNotice` + model. Status source: `models_payload()` string-id lists (`api/profile.py`) + legacy fallbacks `has_user_key/has_api_key` (`types.ts`); readiness = `has_credentials || use_vertex_ai` (`settings-and-env.mdc`).
+- Provider switch PATCHes **only** `preferred_provider`; model staleness is client-side (`loadModelPreference` falls back to first option + quiet save). Keep `geminiApiKey` input id stable.
+- Auto-save timers (three, don't conflate): prefs debounce **600ms** (`schedulePreferencesSave`), provider **400ms** (`scheduleProviderSave`), model **600ms** (`scheduleModelSave`). No Save button anywhere in prefs/AI-setup. Save indicators: 2s, inline-by-title (`.save-indicator` CSS in `settings.html`).
 
-**Tab switching clears the alert container** — `showSection()` empties `#alertContainer` on every tab change so notifications from one tab never carry over to another.
+## Preferences custom controls
+Sliders/toggles/selects are custom markup+CSS in `settings.html` (`.pref-*` classes) with JS in `preferences.ts`: real names (no underscores) `updateSliderFill`, `schedulePreferencesSave`, `persistPreferences`; timer state via `getPrefsSaveTimer/setPrefsSaveTimer` (`state-access.ts`). Icon color variants (`--amber/--green/--cyan/--purple/--pink/--google`…) live in the `settings.html` style block — `--google` is defined but unused (section removed; don't invite reuse), `--amber` also styles Resume Advice Style. Read the style block before adding variants.
 
----
+## Account / Privacy / Danger
+- Account rule: **email OR Google** account; password section shows for email accounts only (`userHasPassword` in `state.ts`, set from `GET /profile/` `auth_method==='local' || has_password` in `account.ts`). **No link/unlink re-add** (OAuth link lives on profile — `auth-patterns.mdc`/`google-oauth.mdc`).
+- Privacy: Export (in **Privacy**, not Danger Zone; `exportData` uses `showSaveFilePicker` with blob fallback, `privacy.ts`), clear-all (0-applications short-circuit + 429 message; proceeds to modal even if stats check fails), onboarding restart (removes `onboarding_completed` + redirect — not a full `localStorage` clear).
+- Danger Zone: Clear Applications + Delete Account only (both `btn-danger`, default size). Deletion flow + consent-preserving storage clear: `dashboard-settings/privacy.ts` + `auth-patterns.mdc`.
+- `btn-primary`/`btn-outline-primary` are global in `app.css` — never redefine per page (`frontend-js-strict.mdc`).
 
-## AI Setup Tab (`apiKeysSection`)
-
-**Required flow:** select provider (`preferredProviderSelect`) → PATCH `preferred_provider` → add BYOK for Gemini/OpenAI/Anthropic (Ollama needs no key) → optional model for the active provider.
-
-| Card / control ID | Shown when |
-|-------------------|-----------|
-| `providerSelectorCard` | Always (required pick) |
-| `serverKeyNotice` | `use_vertex_ai` — Vertex admin mode; no personal key |
-| `ollamaNotice` | `preferred_provider === 'ollama'` |
-| `byokNotice` | Cloud provider selected **and** no stored key for that provider — **hidden when no provider is selected** |
-| `userKeyNotice` | Active cloud provider has a stored key |
-| `modelSelectorCard` | Credentials ready (key saved / Ollama) and not Vertex |
-
-**Layout:** provider / BYOK / model cards use `.account-card.ai-setup-card` — compact header + `.ai-setup-card-controls` (border-top, ends right after the dropdown or key row). Icons use `.account-icon--amber` for provider / BYOK / model.
-
-**Saved indicator:** `#providerSavedIndicator` / `#modelSavedIndicator` sit **inline next to the card title** (not under or inside the dropdown). Fade via `.save-indicator` opacity like Preferences.
-
-**API status** (`GET /api/v1/profile/api-key/status`): `preferred_provider`, `has_credentials`, `providers.{gemini|openai|anthropic|ollama}`, `models` per provider (from `utils/llm/models.py`), `use_vertex_ai` / `server_has_key` (Vertex-only for user gates).
-
-**Key CRUD:** `POST /api-key` `{ provider, api_key }` (also activates that provider); `DELETE /api-key?provider=`; `POST /api-key/validate`. Ollama rejects key ops.
-
-**BYOK form** (`byokNotice`): provider-specific subtitle + Get API Key link (`PROVIDER_KEY_LINKS` in `ui/src/dashboard-settings/api-keys.ts`). Input id remains `geminiApiKey` for DOM stability.
-
-**Model selector:** options from status `models[preferred_provider]` via `populateModelSelect()` with friendly labels (`MODEL_LABELS` in preferences.ts / `utils/llm/models.py`). Switching `preferred_provider` clears `preferred_model`.
-
-### Model allowlists (`utils/llm/models.py`)
-
-| Provider | Default | Allowed ids |
-|----------|---------|-------------|
-| Gemini | `gemini-3.5-flash` | `gemini-3.5-flash`, `gemini-3.1-flash-lite`, `gemini-3.1-pro-preview`, `gemini-2.5-flash`, `gemini-2.5-pro` |
-| OpenAI | `gpt-5.6-luna` | `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol`, `gpt-5.5`, `gpt-5.4-mini` |
-| Anthropic | `claude-sonnet-5` | `claude-sonnet-5`, `claude-opus-4-8`, `claude-haiku-4-5`, `claude-fable-5`, `claude-sonnet-4-6` |
-| Ollama | `qwen3.6` | `qwen3.6`, `gemma4`, `glm-4.7-flash`, `granite4.1`, `nemotron3`, `phi4` |
-
-Do not re-add dead Gemini ids (`gemini-3-flash-preview`, `gemini-3.1-flash-lite-preview`, `gemini-3-pro-preview`, `gemini-2.0-*`, `gemini-1.5-*`) or retired OpenAI/Anthropic names (`gpt-4o*`, `claude-sonnet-4-5` as primary, etc.).
-
-**API key links:** Gemini → `https://aistudio.google.com/app/apikey`; OpenAI → `https://platform.openai.com/api-keys`; Anthropic → `https://console.anthropic.com/settings/keys`.
-
----
-
-## Preferences Tab (`preferencesSection`)
-
-### Auto-Save Architecture
-All preferences auto-save — **no Save button**. A "Saved ✓" indicator (`prefsSavedIndicator`) fades in for 2 s on success.
-
-- Slider (`gateThresholdSlider`) fires `input` → updates display + `_schedulePreferencesSave()`
-- Toggle (`autoGenerateDocsToggle`) fires `change` → `_schedulePreferencesSave()`
-- Dropdowns (`coverLetterToneSelect`, `resumeLengthSelect`) fire `change` → `_schedulePreferencesSave()`
-- All share a single 600 ms debounce timer (`_prefsSaveTimer`)
-
-`_schedulePreferencesSave()` → debounce → `_persistPreferences()` → `PATCH /api/v1/profile/preferences`
-
-### Current Preferences
-
-| UI element | Field | Type | Default | Effect |
-|-----------|-------|------|---------|--------|
-| Range slider | `workflow_gate_threshold` | float 0–1 | 0.5 | Workflow stops early below this match score |
-| Toggle | `auto_generate_documents` | bool | false | When off, user triggers document generation manually |
-| Dropdown (inline) | `cover_letter_tone` | str | `professional` | Appends tone instruction to cover letter prompt |
-| Dropdown (inline) | `resume_length` | str | `concise` | Appends verbosity instruction to resume advisor prompt |
-
-### Preferences API
-```
-GET  /api/v1/profile/preferences   → ApplicationPreferencesResponse
-PATCH /api/v1/profile/preferences  → ApplicationPreferencesResponse (partial update, upserts row)
-```
-
-Response shape:
-```json
-{
-  "workflow_gate_threshold": 0.5,
-  "auto_generate_documents": false,
-  "cover_letter_tone": "professional",
-  "resume_length": "concise",
-  "preferred_model": null,
-  "preferred_provider": null
-}
-```
-
-Switching `preferred_provider` clears `preferred_model`. Model must pass `is_valid_model_for_provider()` in `utils/llm/models.py`.
-
----
-
-## Custom UI Components
-
-### Range Slider (`.pref-range`)
-Custom-styled range input. The filled portion is driven by a CSS `--val` custom property updated in JS:
-```javascript
-function _updateSliderFill(slider) {
-    const pct = ((parseInt(slider.value) - parseInt(slider.min))
-               / (parseInt(slider.max)  - parseInt(slider.min))) * 100;
-    slider.style.setProperty('--val', `${pct}%`);
-}
-```
-Always call `_updateSliderFill(slider)` after setting `slider.value` programmatically.
-
-### Custom Toggle (`.pref-toggle`)
-Replaces Bootstrap `form-switch`. Structure:
-```html
-<label class="pref-toggle" aria-label="…">
-  <input type="checkbox" id="myToggle" role="switch">
-  <span class="pref-toggle-track"><span class="pref-toggle-thumb"></span></span>
-</label>
-```
-- Unchecked: dark track (`rgba(255,255,255,0.12)`)
-- Checked: gradient track (`var(--accent-gradient)`)
-- Thumb: always white, translates 20 px on check
-
-### Inline Dropdown (`.pref-select.pref-select-inline`)
-Used for dropdowns that sit inline on the right of a card row:
-```html
-<div class="d-flex align-items-center gap-3">
-  <div class="account-icon account-icon--cyan">…</div>
-  <div class="flex-1"><div class="account-title">…</div>…</div>
-  <select class="pref-select pref-select-inline" id="mySelect">…</select>
-</div>
-```
-- `.pref-select` — full-width dark select with cyan arrow SVG; `color-scheme: dark` forces OS dropdown list to dark mode
-- `.pref-select-inline` — `width: auto; min-width: 150px; flex-shrink: 0`
-- `option { background-color: #0a0a0f }` — matches `--bg-primary`
-
-### Full-Width Dropdown (`.pref-select` only)
-Used in model selector and anywhere a dropdown needs full card width.
-
----
-
-## Account Card Structure — CSS Classes (No inline `style=`)
-
-All `.account-card` rows use CSS classes, never inline `style=` attributes. The CSP blocks inline styles.
-
-### Account icon color variants (`.account-icon--{color}`)
-Apply to the `.account-icon` div. The variant sets both the background and the icon color via a child `i` selector:
-
-| Class | Use case |
-|-------|---------|
-| `.account-icon--cyan` | Default actions (profile edit, download, preferences, password) |
-| `.account-icon--green` | Success/ready states (resume upload, server key active, help) |
-| `.account-icon--purple` | Preferences tone/length style cards |
-| `.account-icon--amber` | AI Setup (provider, BYOK, model) + warning/setup-required states |
-| `.account-icon--red` | Destructive / danger zone |
-| `.account-icon--google` | Google OAuth section |
-
-```html
-<!-- ✅ Correct -->
-<div class="account-icon account-icon--cyan">
-    <i class="fas fa-lock"></i>
-</div>
-
-<!-- ❌ Wrong — violates CSP style-src policy -->
-<div class="account-icon" style="background: rgba(0, 212, 255, 0.12);">
-    <i class="fas fa-lock" style="color: var(--accent-primary);"></i>
-</div>
-```
-
-### Other account card classes
-
-| Class | Purpose |
-|-------|---------|
-| `.flex-1` | Flex-grow text content div (replaces `style="flex: 1"`) |
-| `.account-title--green` | Green title text (e.g. "Ready to Use") |
-| `.account-title--red` | Red title text (e.g. "Danger Zone") |
-| `.account-card--danger` | Red border on the danger zone card |
-| `.account-card--warning` | Amber border — used when user key is stored but not in use (Vertex AI mode) |
-| `.save-indicator` | Fade-in "Saved ✓" badge (`opacity: 0`, transitions to 1 via JS); AI Setup places it **inline next to the card title** |
-| `.save-indicator--mt` | Same + `margin-top: 0.5rem` (Preferences / legacy below-control placement) |
-| `.ai-setup-card` / `.ai-setup-card-header` / `.ai-setup-card-controls` | Compact AI Setup cards — control section ends right after dropdown/key row |
-| `.section-divider-row` | Header row with bottom border separator; child `.section-title` auto-loses its own border |
-| `.threshold-display` | Large bold accent-colored percentage display |
-| `.text-muted-xs` | Small muted helper text (`0.78rem`, `var(--text-muted)`) |
-
----
-
----
-
-## Account Tab (`accountSection`)
-
-### Account Type Rules — Strict "Either Email OR Google"
-RoleMule does not support linking/unlinking OAuth accounts after registration. The UI enforces this:
-
-- **Email-registered users** (`auth_method='local'`): see Password section + Danger Zone
-- **Google-registered users** (`auth_method='google'`): see **only** the Danger Zone (no password section, no link/unlink button)
-
-The old "Link Google Account" / "Unlink Google" section has been **permanently removed**. Do not re-add it.
-
-### `userHasPassword` Module-Level Flag
-`ui/src/pages/dashboard-settings.ts` exposes `let userHasPassword = true;` at module scope. It is set by `loadGoogleAccountStatus()` which fetches `/api/v1/profile/` and checks `auth_method === 'local' || has_password`. The `passwordSection` div is shown/hidden based on this flag.
-
-`deleteAccount()` reads `userHasPassword` to decide whether to show the password-confirmation step:
-- `true` → second `showConfirm()` with `inputType: 'password'`
-- `false` → skip directly to `performAccountDeletion('')`
-
-### Danger Zone Buttons
-| Button | Class | Action |
-|--------|-------|--------|
-| Clear Applications | `btn-danger` | Deletes all applications + AI results, keeps account/profile |
-| Delete Account | `btn-danger` | Deletes the entire account |
-| Export | `btn-primary` | Downloads data as JSON |
-
-All three are default size (no `btn-sm`). All destructive actions use solid `btn-danger` (filled red), not `btn-outline-danger`.
-
-### "Clear Applications" Flow
-1. Check `GET /applications/stats/overview` first.
-2. If `total_applications === 0` → `showAlert('You have no applications to clear.', 'info')` and return. No confirmation modal shown.
-3. Otherwise → `showConfirm()` with a warning message (no "Type DELETE" input required).
-4. On 429 response → display `"You have no applications to clear."` (rate-limited, no data to clear).
-
----
-
-## Static Assets — Font Awesome (Self-Hosted)
-Font Awesome is served locally from `ui/static/vendor/fontawesome/` — **not** from a CDN.
-
-```
-ui/static/vendor/fontawesome/
-  css/all.min.css      ← referenced as /static/vendor/fontawesome/css/all.min.css
-  webfonts/            ← fa-solid-900.woff2, fa-brands-400.woff2, etc.
-```
-
-`base.html` loads it with a plain `<link>` (not `asset_url()` — it doesn't go through the esbuild manifest). All child templates that previously loaded FA from cdnjs now use the same local path.
-
-**Never re-add the cdnjs CDN link** — it is blocked in the local dev environment.
+## Assets
+Font Awesome self-hosted via `asset_url('vendor/fontawesome/css/all.min.css')` (manifest-miss fallback — `frontend-build-pipeline.mdc`), never cdnjs. `dashboard/application.html` duplicates the FA link — known, harmless.

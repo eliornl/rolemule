@@ -21,6 +21,7 @@ from agents.hiring_manager import HiringManagerAgent, HiringManagerEvaluation
 from utils.llm_client import get_gemini_client, is_llm_quota_or_rate_limit_exception  # noqa: F401  # test-patch alias
 from utils.logging_config import get_structured_logger
 from utils.logging_config import sanitize_log_value
+from utils.llm.constants import DEFAULT_MAX_TOKENS
 
 logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
@@ -30,10 +31,10 @@ structured_logger = get_structured_logger(__name__)
 # =============================================================================
 
 CV_OPTIMIZER_TEMPERATURE: float = 0.4
-CV_OPTIMIZER_MAX_TOKENS: int = 16000
+CV_OPTIMIZER_MAX_TOKENS: int = DEFAULT_MAX_TOKENS
 
 COVER_LETTER_TEMPERATURE: float = 0.5
-COVER_LETTER_MAX_TOKENS: int = 16000
+COVER_LETTER_MAX_TOKENS: int = DEFAULT_MAX_TOKENS
 
 # Convergence constants (fixed — not user-configurable)
 SCORE_DECREASE_TOLERANCE: float = 0.5   # stop if current < best - this value
@@ -245,7 +246,10 @@ def _compose_cv_from_profile(user_profile: Dict[str, Any]) -> str:
     if work_experience:
         lines.append("## Work Experience")
         for role in work_experience:
-            title = role.get("title", "")
+            if not isinstance(role, dict):
+                continue
+            # Canonical profile schema uses job_title; older shapes used title.
+            title = role.get("job_title") or role.get("title", "")
             company = role.get("company", "")
             start_date = role.get("start_date", "")
             end_date = role.get("end_date", "") or ("Present" if role.get("is_current") else "")
@@ -268,6 +272,8 @@ def _compose_cv_from_profile(user_profile: Dict[str, Any]) -> str:
     if education:
         lines.append("## Education")
         for edu in education:
+            if not isinstance(edu, dict):
+                continue
             institution = edu.get("institution", "")
             degree = edu.get("degree", "")
             field_of_study = edu.get("field_of_study", "")
@@ -284,7 +290,10 @@ def _compose_cv_from_profile(user_profile: Dict[str, Any]) -> str:
     skills = user_profile.get("skills") or []
     if skills:
         lines.append("## Skills")
-        lines.append(", ".join(skills))
+        if isinstance(skills, str):
+            lines.append(skills)
+        else:
+            lines.append(", ".join(str(s) for s in skills if s))
         lines.append("")
 
     return "\n".join(lines)
@@ -528,9 +537,24 @@ class CoverLetterFinalizer:
         )
 
         company_context_section = ""
-        if company_research:
-            overview = company_research.get("company_overview", "")
-            culture = company_research.get("culture_and_values", "")
+        if isinstance(company_research, dict) and company_research:
+            # Stored research is the flat CompanyResearchResult shape
+            # (mission_vision/work_environment); raw LLM shape nests these
+            # under company_overview/culture_and_values. Accept both, and
+            # never raise on non-str values.
+            def _as_text(value: Any) -> str:
+                if isinstance(value, str):
+                    return value
+                if isinstance(value, dict):
+                    return str(value.get("mission_vision") or "")
+                return ""
+
+            overview = _as_text(company_research.get("mission_vision")) or _as_text(
+                company_research.get("company_overview")
+            )
+            culture = _as_text(company_research.get("work_environment")) or _as_text(
+                company_research.get("culture_and_values")
+            )
             if overview:
                 company_context_section = f"## COMPANY CONTEXT\n{overview[:1000]}"
             if culture:
@@ -727,6 +751,7 @@ class CVOptimizationOrchestrator:
                 break
 
             # --- Revise ---
+            cv_before_revise = current_cv
             try:
                 current_cv = await self._cv_optimizer.revise(
                     cv_text=current_cv,
@@ -745,6 +770,17 @@ class CVOptimizationOrchestrator:
                     logger.warning('CVOptimizationOrchestrator: API rate limit at revise iteration %d session=%s — returning partial result (%d iterations)', iteration + 1, sanitize_log_value(session_id), len(iteration_history))
                     break
                 raise
+
+            # Revise returns the previous CV unchanged on filtered/empty/
+            # date-rejected output. Re-evaluating identical text only burns
+            # paid calls until plateau — stop now with the existing reason.
+            if current_cv == cv_before_revise:
+                stop_reason = "score_plateau"
+                logger.info(
+                    "CVOptimizationOrchestrator: revision at iteration %d produced no change, stopping",
+                    iteration + 1,
+                )
+                break
 
         # --- Generate cover letter from best CV (skip when quota already hit) ---
         best_cv = _strip_editor_annotations(best_cv)
@@ -803,4 +839,4 @@ class CVOptimizationOrchestrator:
         """
         if not history:
             return []
-        return history[best_iteration_idx].gaps
+        return history[min(best_iteration_idx, len(history) - 1)].gaps

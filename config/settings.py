@@ -3,11 +3,23 @@ Configuration settings for the RoleMule.
 Manages environment variables, database connections, and application settings.
 """
 
-from typing import List, Optional, Union, Dict, Any
+from typing import List, Optional, Union, Dict, Any, Literal
 from pydantic_settings import BaseSettings
-from pydantic import field_validator, Field, SecretStr
+from pydantic import AliasChoices, field_validator, Field, SecretStr
+from sqlalchemy.pool import NullPool
 
 from utils import gemini_api_key_format
+from utils.runtime_secrets import (
+    generate_encryption_key,
+    generate_jwt_secret,
+    get_data_dir,
+    get_or_create_secret,
+)
+
+
+def _data_path(*parts: str) -> str:
+    """Path under the runtime data directory, as a string."""
+    return str(get_data_dir().joinpath(*parts))
 
 
 class Settings(BaseSettings):
@@ -17,18 +29,21 @@ class Settings(BaseSettings):
     app_name: str = "RoleMule"
     app_version: str = "1.0.0"
     app_description: str = "One mule for every role."
+    rolemule_mode: Literal["local", "server"] = "local"
     debug: bool = False
     testing: bool = False
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 8000
 
     # Authentication & Security
     jwt_secret: str = Field(
-        ..., description="JWT secret key (set via JWT_SECRET env var, min 32 chars)"
+        default_factory=lambda: get_or_create_secret("JWT_SECRET", generate_jwt_secret),
+        description="JWT signing secret (auto-generated when unset)",
     )
     jwt_algorithm: str = "HS256"
     jwt_expiration_hours: int = 24
     bcrypt_rounds: int = 12
+
     
     # Google OAuth Configuration
     google_client_id: Optional[str] = Field(
@@ -44,30 +59,27 @@ class Settings(BaseSettings):
         description="Enable Google OAuth (auto-enabled when client ID/secret are set)"
     )
 
-    # Database Configuration - PostgreSQL
+    # Database — SQLite only. PostgreSQL is not supported in this build.
     database_url: str = Field(
-        ...,
-        description="PostgreSQL connection URL (set via DATABASE_URL env var, e.g., postgresql+asyncpg://user:pass@host:5432/dbname)",
+        default_factory=lambda: f"sqlite+aiosqlite:///{_data_path('rolemule.db')}",
+        description="SQLite database URL",
     )
 
-    # Redis Configuration
-    redis_url: str = "redis://localhost:6379/0"
-    redis_session_db: int = 1
-
-    # Encryption key for API key storage (separate from JWT secret)
-    # If not set, falls back to deriving from jwt_secret for backward compatibility.
-    # Set a dedicated ENCRYPTION_KEY in production to allow safe JWT secret rotation.
+    # Encryption key for API key storage (separate from JWT secret).
+    # Auto-generated and persisted on first start.
     encryption_key: Optional[str] = Field(
-        default=None,
-        description="Fernet encryption key for stored API keys (base64url, 32 bytes). "
-                    "Generate with: python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\"",
+        default_factory=lambda: get_or_create_secret(
+            "ENCRYPTION_KEY", generate_encryption_key
+        ),
+        description="Fernet encryption key for stored API keys (auto-generated when unset)",
     )
+
 
     # LLM provider selection (gemini | openai | anthropic | ollama)
     # Default remains Gemini for existing deployments. Other providers use server env keys.
     llm_provider: str = Field(
         default="gemini",
-        description="Active LLM provider: gemini, openai, anthropic, or ollama",
+        description="Active LLM provider: gemini, openai, anthropic, ollama, deepseek, glm, meta, kimi, or huggingface",
     )
 
     # Gemini Configuration
@@ -76,7 +88,7 @@ class Settings(BaseSettings):
         default=None,
         description="Google Gemini API key (optional - users can provide their own in Settings)"
     )
-    gemini_model: str = "gemini-3.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
     
     # Vertex AI Configuration (optional Gemini backend — higher rate limits)
     # Requires: gcloud auth application-default login (or GOOGLE_APPLICATION_CREDENTIALS)
@@ -89,8 +101,8 @@ class Settings(BaseSettings):
         description="Google Cloud Project ID for Vertex AI"
     )
     vertex_ai_location: str = Field(
-        default="us-central1",
-        description="Vertex AI region (e.g., us-central1, europe-west1)"
+        default="global",
+        description="Vertex AI region (gemini-3/4 models need global; e.g. us-central1)"
     )
 
     # OpenAI (server key; optional — used when llm_provider=openai)
@@ -99,7 +111,7 @@ class Settings(BaseSettings):
         description="OpenAI API key for server-side OpenAI provider",
     )
     openai_model: str = Field(
-        default="gpt-5.6-luna",
+        default="gpt-6-luna",
         description="Default OpenAI chat model",
     )
 
@@ -109,8 +121,60 @@ class Settings(BaseSettings):
         description="Anthropic API key for server-side Anthropic provider",
     )
     anthropic_model: str = Field(
-        default="claude-sonnet-5",
+        default="claude-sonnet-5-5",
         description="Default Anthropic Messages model",
+    )
+
+    # DeepSeek (server key; optional — used when llm_provider=deepseek)
+    deepseek_api_key: Optional[str] = Field(
+        default=None,
+        description="DeepSeek API key for server-side DeepSeek provider",
+    )
+    deepseek_model: str = Field(
+        default="deepseek-flash",
+        description="Default DeepSeek chat model",
+    )
+
+    # GLM / Z.ai (server key; optional — used when llm_provider=glm)
+    glm_api_key: Optional[str] = Field(
+        default=None,
+        description="Z.ai (GLM) API key for server-side GLM provider",
+    )
+    glm_model: str = Field(
+        default="glm-5.3-flash",
+        description="Default GLM chat model",
+    )
+
+    # Meta Model API (server key; optional — used when llm_provider=meta)
+    meta_api_key: Optional[str] = Field(
+        default=None,
+        description="Meta Model API key for server-side Meta provider",
+    )
+    meta_model: str = Field(
+        default="muse-spark-1.3",
+        description="Default Meta (Muse Spark) model",
+    )
+
+    # Kimi / Moonshot (server key; optional — used when llm_provider=kimi)
+    kimi_api_key: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("KIMI_API_KEY", "MOONSHOT_API_KEY"),
+        description="Moonshot (Kimi) API key for server-side Kimi provider",
+    )
+    kimi_model: str = Field(
+        default="kimi-k3.1-pro",
+        description="Default Kimi chat model",
+    )
+
+    # Hugging Face Inference Providers (server key; optional — llm_provider=huggingface)
+    huggingface_api_key: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("HUGGINGFACE_API_KEY", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"),
+        description="Hugging Face token (hf_…) for server-side Hugging Face provider",
+    )
+    huggingface_model: str = Field(
+        default="deepseek-ai/DeepSeek-V4.1-Flash",
+        description="Default Hugging Face Inference Providers model",
     )
 
     # Ollama (local / self-hosted — used when llm_provider=ollama)
@@ -119,8 +183,37 @@ class Settings(BaseSettings):
         description="Ollama base URL (no trailing path)",
     )
     ollama_model: str = Field(
-        default="qwen3.6",
+        default="gemma4",
         description="Default Ollama model tag",
+    )
+
+    # Self-hosted decision model (Jev-compatible /v1/systemone, e.g. Kev).
+    # Advisory only and off by default: callers fall back to the LLM path
+    # on any failure or low confidence. Users never configure this.
+    decision_model_mode: str = Field(
+        default="off",
+        description="Decision model mode: off | shadow (log only) | active",
+    )
+    decision_model_base_url: Optional[str] = Field(
+        default=None,
+        description="Decision endpoint base URL, e.g. http://127.0.0.1:8009 (no path)",
+    )
+    decision_model_name: str = Field(
+        default="kev-latest",
+        description="Model name sent to the decision endpoint",
+    )
+    decision_model_api_key: Optional[str] = Field(
+        default=None,
+        description="Optional bearer key if the decision endpoint requires one",
+    )
+    decision_model_timeout_seconds: float = Field(
+        default=5.0, gt=0, le=30, description="Decision call timeout in seconds"
+    )
+    decision_model_min_confidence: float = Field(
+        default=0.75,
+        ge=0,
+        le=1,
+        description="Min choice confidence before an active-mode answer is used",
     )
 
     # Company research — Google Search grounding (off by default)
@@ -172,68 +265,21 @@ class Settings(BaseSettings):
         description="PostHog API host (us.i.posthog.com for US, eu.i.posthog.com for EU)"
     )
     posthog_enabled: bool = Field(
-        default=True,
+        default=False,
         description="Enable PostHog analytics (requires API key)"
-    )
-
-    # Cloud Tasks Configuration (async LLM workflow offloading)
-    # When cloud_tasks_service_url is set, long AI workflows are dispatched to a
-    # Cloud Tasks queue instead of running inline as FastAPI BackgroundTasks.
-    # This gives automatic retries, longer timeouts, and decoupled execution.
-    cloud_tasks_queue_name: str = Field(
-        default="workflow-tasks",
-        description="Cloud Tasks queue name for async workflow execution"
-    )
-    cloud_tasks_location: str = Field(
-        default="us-central1",
-        description="GCP region where the Cloud Tasks queue lives"
-    )
-    cloud_tasks_service_url: Optional[str] = Field(
-        default=None,
-        description="Cloud Run service URL (e.g. https://job-assistant-prod-xxx.run.app). "
-                    "When set, workflows are dispatched via Cloud Tasks instead of BackgroundTasks."
-    )
-    cloud_tasks_service_account: Optional[str] = Field(
-        default=None,
-        description="Service account email that Cloud Tasks uses to sign OIDC tokens "
-                    "(e.g. job-assistant-tasks-sa@project.iam.gserviceaccount.com)"
-    )
-    cloud_tasks_secret: Optional[str] = Field(
-        default=None,
-        description="Shared secret sent as X-CloudTasks-Secret header to authenticate "
-                    "Cloud Tasks callbacks on the internal execute endpoint."
-    )
-
-    # Cloud Scheduler secret for authenticated internal cron endpoints
-    cloud_scheduler_secret: Optional[str] = Field(
-        default=None,
-        description="Shared secret sent as X-Scheduler-Secret header by Cloud Scheduler "
-                    "to authenticate periodic maintenance calls (e.g. orphaned session cleanup)."
     )
 
     # Self-hosted / local deployment flags
     disable_email_verification: bool = Field(
-        default=False,
-        description="When True, newly registered users are automatically marked as email-verified "
-                    "and the email-verified gate on login is skipped. "
-                    "Set to True for self-hosted deployments where SMTP is not configured. "
-                    "Never set this to True on a public, multi-user deployment."
+        default=True,
+        description="Skip email verification on register/login. Default True for personal installs."
     )
-
-    @property
-    def use_cloud_tasks(self) -> bool:
-        """True when all Cloud Tasks settings are configured."""
-        return bool(
-            self.cloud_tasks_service_url
-            and self.cloud_tasks_service_account
-            and self.cloud_tasks_secret
-        )
 
     # Logging Configuration
     log_level: str = "INFO"
     log_format: str = "text"  # "json" for production, "text" for development
-    log_dir: str = "logs"
-    log_file_enabled: bool = True
+    log_dir: str = Field(default_factory=lambda: _data_path("logs"))
+    log_file_enabled: bool = False
     log_max_bytes: int = 10 * 1024 * 1024  # 10 MB
     log_backup_count: int = 5
     log_redact_sensitive: bool = True
@@ -241,15 +287,13 @@ class Settings(BaseSettings):
 
     # User resume files (on-disk; relative paths stored in user_resume_assets)
     user_resume_storage_dir: str = Field(
-        default="data/user_resumes",
+        default_factory=lambda: _data_path("user_resumes"),
         description="Directory for persisted resume uploads (created automatically).",
     )
 
+
     # Session Configuration
     session_timeout: int = 3600
-    session_cookie_name: str = "job_assistant_session"
-    session_cookie_secure: bool = True
-    session_cookie_httponly: bool = True
 
     # Cache
     cache_version: str = "v1"
@@ -272,17 +316,29 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def validate_database_url(cls, v):
-        """Validate PostgreSQL database URL format."""
+        """Accept SQLite URLs only."""
         if not v:
             raise ValueError("Database URL is required")
-        # Accept both postgresql:// and postgresql+asyncpg:// formats
-        if not (v.startswith("postgresql://") or v.startswith("postgresql+asyncpg://")):
-            raise ValueError(
-                "Invalid database URL format. Must start with postgresql:// or postgresql+asyncpg://"
-            )
-        # Auto-convert to asyncpg if needed
-        if v.startswith("postgresql://"):
-            v = v.replace("postgresql://", "postgresql+asyncpg://", 1)
+        if v.startswith("sqlite://"):
+            return v.replace("sqlite://", "sqlite+aiosqlite://", 1)
+        if v.startswith("sqlite+aiosqlite://"):
+            return v
+        raise ValueError(
+            "This build is SQLite-only. Remove DATABASE_URL or set it to "
+            "'sqlite+aiosqlite:///./data/rolemule.db'. "
+            "Existing PostgreSQL installs are not supported by this build; "
+            "export your data and start fresh."
+        )
+
+    @field_validator("jwt_secret", mode="before")
+    @classmethod
+    def resolve_jwt_secret(cls, v):
+        """Treat empty or placeholder secrets as unset and generate a real one."""
+        if v is None:
+            return get_or_create_secret("JWT_SECRET", generate_jwt_secret)
+        text = str(v).strip()
+        if not text or text.upper().startswith("REPLACE_WITH_"):
+            return get_or_create_secret("JWT_SECRET", generate_jwt_secret)
         return v
 
     @field_validator("jwt_secret")
@@ -320,6 +376,16 @@ class Settings(BaseSettings):
                 "JWT secret should contain at least 3 different character types (lowercase, uppercase, digits, special chars)"
             )
 
+        return v
+
+    @field_validator("encryption_key", mode="before")
+    @classmethod
+    def resolve_encryption_key(cls, v):
+        """Treat empty or placeholder keys as unset and generate a real one."""
+        if isinstance(v, str) and (
+            not v.strip() or v.strip().upper().startswith("REPLACE_WITH_")
+        ):
+            return get_or_create_secret("ENCRYPTION_KEY", generate_encryption_key)
         return v
 
     @field_validator("encryption_key")
@@ -366,6 +432,17 @@ class Settings(BaseSettings):
             )
         return normalized
 
+    @field_validator("decision_model_mode")
+    @classmethod
+    def validate_decision_model_mode(cls, v: str) -> str:
+        """Restrict decision_model_mode to off | shadow | active (default off)."""
+        if v is None or not str(v).strip():
+            return "off"
+        normalized = str(v).strip().lower()
+        if normalized not in ("off", "shadow", "active"):
+            raise ValueError("DECISION_MODEL_MODE must be one of: active, off, shadow")
+        return normalized
+
     @field_validator("cors_origins")
     @classmethod
     def validate_cors_origins(cls, v):
@@ -402,23 +479,23 @@ class Settings(BaseSettings):
 
     @field_validator("base_url")
     @classmethod
-    def validate_base_url(cls, v):
-        """Ensure BASE_URL uses HTTPS in production-like environments."""
+    def validate_base_url(cls, v, info):
+        """Require HTTPS for public server-mode URLs; loopback may stay HTTP."""
         if v and v.startswith("http://") and "localhost" not in v and "127.0.0.1" not in v:
-            raise ValueError(
-                f"BASE_URL must use HTTPS in production environments. Got: {v}"
-            )
+            if info.data.get("rolemule_mode", "local") == "server":
+                raise ValueError(
+                    f"BASE_URL must use HTTPS in server mode. Got: {v}"
+                )
         return v.rstrip("/") if v else v
 
     @property
     def is_production(self) -> bool:
-        """Check if running in production mode."""
-        return not self.debug and not self.testing
+        """True only for the opt-in server deployment mode.
 
-    @property
-    def session_cookie_secure_production(self) -> bool:
-        """Get secure cookie setting based on environment."""
-        return self.session_cookie_secure or self.is_production
+        Local mode is HTTP on loopback even with DEBUG=false, so it must not
+        receive HSTS or ``upgrade-insecure-requests`` headers.
+        """
+        return self.rolemule_mode == "server"
 
     @property
     def is_google_oauth_configured(self) -> bool:
@@ -433,64 +510,24 @@ class DatabaseSettings:
         self.settings = settings
 
     @property
-    def async_database_url(self) -> str:
-        """Get async database URL for SQLAlchemy."""
-        url = self.settings.database_url
-        # Ensure we're using asyncpg driver
-        if url.startswith("postgresql://"):
-            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
-        return url
+    def is_sqlite(self) -> bool:
+        """True when DATABASE_URL points at SQLite."""
+        return self.settings.database_url.startswith("sqlite")
 
     @property
-    def sync_database_url(self) -> str:
-        """Get sync database URL for Alembic migrations."""
+    def async_database_url(self) -> str:
+        """Get the async SQLite database URL for SQLAlchemy."""
         url = self.settings.database_url
-        # Convert to sync driver for migrations
-        if "+asyncpg" in url:
-            url = url.replace("+asyncpg", "", 1)
+        if url.startswith("sqlite://") and "+aiosqlite" not in url:
+            url = url.replace("sqlite://", "sqlite+aiosqlite://", 1)
         return url
 
     @property
     def connection_pool_params(self) -> Dict[str, Any]:
-        """Get connection pool parameters for SQLAlchemy.
-
-        When PgBouncer is deployed as a sidecar (DATABASE_URL points to 127.0.0.1:5432),
-        the app talks to PgBouncer, not Cloud SQL directly. PgBouncer manages the real
-        Cloud SQL connections with its own smaller pool (PGBOUNCER_DEFAULT_POOL_SIZE=5).
-        Keeping pool_size small here avoids opening too many PgBouncer→Cloud SQL connections.
-
-        Math: 10 Cloud Run instances × (5+5) = 100 connections to PgBouncer,
-        but PgBouncer only opens 5 real connections to Cloud SQL per instance → 50 total.
-        db-g1-small (100 conn limit) handles this safely with 50% headroom.
-        """
+        """Engine kwargs for SQLite."""
         return {
-            "pool_size": 5,
-            "max_overflow": 5,
-            "pool_pre_ping": True,
-            "pool_recycle": 1800,
-            # Per-connection server-side timeouts (via asyncpg server_settings).
-            # statement_timeout aborts any single query running longer than 30s.
-            # lock_timeout prevents indefinite waits on row-level locks.
-            # idle_in_transaction_session_timeout closes sessions left open in a
-            # transaction for more than 2 minutes (guards against leaked sessions).
-            "connect_args": {
-                "server_settings": {
-                    "statement_timeout": "30000",
-                    "lock_timeout": "10000",
-                    "idle_in_transaction_session_timeout": "120000",
-                }
-            },
-        }
-
-    @property
-    def redis_connection_params(self) -> Dict[str, Any]:
-        """Get Redis connection parameters."""
-        return {
-            "decode_responses": True,
-            "health_check_interval": 30,
-            "socket_keepalive": True,
-            "retry_on_timeout": True,
-            "max_connections": 10,
+            "poolclass": NullPool,
+            "connect_args": {"check_same_thread": False},
         }
 
 
@@ -545,5 +582,7 @@ def clear_settings_cache() -> None:
     get_security_settings.cache_clear()
 
 
-# Export commonly used settings
-settings = get_settings()
+# NOTE: there is deliberately no module-level `settings` singleton here.
+# Callers use get_settings() (cached) or bind their own instance at startup
+# (main.py does). An eager singleton would write secrets.json on any import
+# of config.settings and go stale after clear_settings_cache().

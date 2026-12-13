@@ -64,3 +64,27 @@ def test_is_llm_quota_from_wrapped_anthropic_overloaded() -> None:
     inner = Exception("anthropic overloaded_error 429")
     exc = LLMError("wrapped", provider="anthropic", original_error=inner)
     assert is_llm_quota_or_rate_limit_exception(exc) is True
+
+
+def test_llm_error_retryable_by_status() -> None:
+    assert LLMError("x").retryable is True  # transport / SDK failures
+    assert LLMError("x", status_code=429).retryable is True
+    assert LLMError("x", status_code=503).retryable is True
+    assert LLMError("x", status_code=401).retryable is False  # bad/missing key
+    assert LLMError("x", status_code=404).retryable is False  # unknown model
+    assert LLMError("x", status_code=400).retryable is False  # bad request
+
+
+def test_user_facing_auth_and_model_messages() -> None:
+    auth = LLMError("401", status_code=401, provider="openai")
+    assert "API key was rejected" in user_facing_message_from_llm_exception(auth)
+    missing = LLMError("404", status_code=404, provider="gemini")
+    assert "not available" in user_facing_message_from_llm_exception(missing)
+    assert is_llm_quota_or_rate_limit_exception(
+        LLMError("429", status_code=429, provider="ollama")
+    )
+
+
+def test_is_llm_quota_detects_insufficient_balance() -> None:
+    exc = LLMError("Insufficient balance", status_code=402, provider="deepseek")
+    assert is_llm_quota_or_rate_limit_exception(exc) is True

@@ -36,6 +36,7 @@ from utils.llm.errors import (
     _exception_chain_text,
     _text_indicates_gemini_quota_exhausted,
     is_llm_quota_or_rate_limit_exception,
+    should_retry_without_grounding,
     user_facing_message_from_llm_exception,
 )
 
@@ -64,6 +65,7 @@ __all__ = [
     "get_gemini_client",
     "get_llm_client",
     "is_llm_quota_or_rate_limit_exception",
+    "should_retry_without_grounding",
     "reset_gemini_client",
     "reset_llm_client",
     "user_facing_message_from_llm_exception",

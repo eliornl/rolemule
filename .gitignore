@@ -33,9 +33,12 @@ env/
 .env.local
 # .env.local.example should be committed — it contains only placeholders
 
-# User-uploaded resume files (local dev)
-data/user_resumes/
+# Runtime data (SQLite, secrets, resumes, backups)
+data/
 
+# Runtime directories — user uploads and server-generated files (never commit user data)
+uploads/
+generated/
 # Certificate and private key files
 *.pem
 *.key

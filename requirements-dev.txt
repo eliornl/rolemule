@@ -1,9 +1,10 @@
 # Development, testing, and CI-only dependencies (not required at runtime).
 # Install after production deps: pip install -r requirements.txt && pip install -r requirements-dev.txt
 ruff>=0.15.22,<0.16
-pytest>=9.0
-pytest-asyncio>=1.4.0
+pytest>=9.2.0
+pytest-asyncio>=1.5.0
 pytest-cov>=7.1.0
 pip-audit>=2.10.1
+build>=1.6.1  # wheel/sdist builds (make package)
 # Optional load testing: locust -f tests/load/locustfile.py --host=http://localhost:8000
-locust>=2.32.0
+locust>=2.48.0

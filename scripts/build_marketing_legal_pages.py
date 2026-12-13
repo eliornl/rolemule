@@ -11,6 +11,8 @@ SITE = ROOT / "site"
 
 REPO = "https://github.com/eliornl/rolemule"
 QUICK = f"{REPO}#quick-start"
+SITE_BASE = "https://eliornl.github.io/rolemule"
+OG_IMAGE = f"{SITE_BASE}/assets/img/og-image.png"
 
 
 def strip_first_script_element(html: str) -> str:
@@ -70,6 +72,7 @@ def page_shell(
     *,
     title: str,
     description: str,
+    canonical: str,
     styles: str,
     body: str,
     extra_scripts: str = "",
@@ -81,12 +84,25 @@ def page_shell(
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{title}</title>
     <meta name="description" content="{description}">
-    <link rel="canonical" href="https://eliornl.github.io/rolemule/">
+    <link rel="canonical" href="{canonical}">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+    <meta name="theme-color" content="#0a0a0f">
+    <meta property="og:site_name" content="RoleMule">
+    <meta property="og:title" content="{title}">
+    <meta property="og:description" content="{description}">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="{canonical}">
+    <meta property="og:image" content="{OG_IMAGE}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="RoleMule — One mule for every role. Self-hosted AI job companion, BYOK, open source.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{title}">
+    <meta name="twitter:description" content="{description}">
+    <meta name="twitter:image" content="{OG_IMAGE}">
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="assets/vendor/fonts/fonts.css">
+    <link rel="stylesheet" href="assets/vendor/bootstrap/bootstrap.min.css">
     <link rel="stylesheet" href="assets/vendor/fontawesome/css/all.min.css">
     <link rel="stylesheet" href="assets/css/base/variables.css">
     <link rel="stylesheet" href="assets/css/landing.css">
@@ -143,7 +159,7 @@ def page_shell(
         </div>
     </footer>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
 {extra_scripts}
 </body>
 </html>
@@ -183,6 +199,7 @@ def build_from_template(
     html = page_shell(
         title=title,
         description=description,
+        canonical=f"{SITE_BASE}/{dest_name}",
         styles=styles,
         body=content,
         extra_scripts=extra_scripts,
@@ -269,6 +286,7 @@ def main() -> None:
     html = page_shell(
         title="Help & FAQ | RoleMule",
         description="Get help with RoleMule — FAQ, guides, and support.",
+        canonical=f"{SITE_BASE}/help.html",
         styles=styles,
         body=help_body,
         extra_scripts='    <script src="assets/js/help.js"></script>\n',

@@ -302,19 +302,30 @@ async def get_mock_interview(
     db: AsyncSession = Depends(get_database),
 ) -> MockInterviewResponse:
     """Return active mock interview run and recent history."""
-    user_id = _get_user_uuid(current_user)
-    ws = await _load_owned_session(db, session_id, user_id)
-    store = _get_store(ws)
-    active = store.get("active")
-    ends_at = active.get("ends_at") if isinstance(active, dict) else None
-    thinking = await is_mock_interview_thinking(session_id)
-    return MockInterviewResponse(
-        session_id=session_id,
-        active=active if isinstance(active, dict) else None,
-        history=list(store.get("history") or []),
-        seconds_remaining=_seconds_remaining(ends_at) if ends_at else None,
-        is_thinking=thinking,
-    )
+    try:
+        user_id = _get_user_uuid(current_user)
+        ws = await _load_owned_session(db, session_id, user_id)
+        store = _get_store(ws)
+        active = store.get("active")
+        ends_at = active.get("ends_at") if isinstance(active, dict) else None
+        thinking = await is_mock_interview_thinking(session_id)
+        return MockInterviewResponse(
+            session_id=session_id,
+            active=active if isinstance(active, dict) else None,
+            history=list(store.get("history") or []),
+            seconds_remaining=_seconds_remaining(ends_at) if ends_at else None,
+            is_thinking=thinking,
+        )
+    except APIError:
+        raise
+    except Exception as e:
+        logger.error(
+            "Failed to get mock interview for %s: %s",
+            sanitize_log_value(session_id),
+            sanitize_log_value(str(e)),
+            exc_info=True,
+        )
+        raise internal_error("Failed to get practice interview")
 
 
 @router.get("/{session_id}/status", response_model=MockInterviewStatusResponse)
@@ -324,19 +335,30 @@ async def get_mock_interview_status(
     db: AsyncSession = Depends(get_database),
 ) -> MockInterviewStatusResponse:
     """Polling status for an active mock interview."""
-    user_id = _get_user_uuid(current_user)
-    ws = await _load_owned_session(db, session_id, user_id)
-    store = _get_store(ws)
-    active = store.get("active") if isinstance(store.get("active"), dict) else None
-    ends_at = active.get("ends_at") if active else None
-    return MockInterviewStatusResponse(
-        session_id=session_id,
-        status=active.get("status") if active else None,
-        is_thinking=await is_mock_interview_thinking(session_id),
-        seconds_remaining=_seconds_remaining(ends_at) if ends_at else None,
-        ends_at=ends_at,
-        run_id=active.get("run_id") if active else None,
-    )
+    try:
+        user_id = _get_user_uuid(current_user)
+        ws = await _load_owned_session(db, session_id, user_id)
+        store = _get_store(ws)
+        active = store.get("active") if isinstance(store.get("active"), dict) else None
+        ends_at = active.get("ends_at") if active else None
+        return MockInterviewStatusResponse(
+            session_id=session_id,
+            status=active.get("status") if active else None,
+            is_thinking=await is_mock_interview_thinking(session_id),
+            seconds_remaining=_seconds_remaining(ends_at) if ends_at else None,
+            ends_at=ends_at,
+            run_id=active.get("run_id") if active else None,
+        )
+    except APIError:
+        raise
+    except Exception as e:
+        logger.error(
+            "Failed to get mock interview status for %s: %s",
+            sanitize_log_value(session_id),
+            sanitize_log_value(str(e)),
+            exc_info=True,
+        )
+        raise internal_error("Failed to get practice interview status")
 
 
 @router.post("/{session_id}/start", response_model=MockInterviewActionResponse)
@@ -627,14 +649,26 @@ async def submit_mock_interview_turn(
                 }
             )
             working["turns"] = turns
-            debrief = await _run_debrief(
-                agent,
-                working,
-                ws.job_analysis or {},
-                user_api_key=user_api_key,
-                model=preferred_model,
-                llm_provider=llm_provider,
-            )
+            try:
+                debrief = await _run_debrief(
+                    agent,
+                    working,
+                    ws.job_analysis or {},
+                    user_api_key=user_api_key,
+                    model=preferred_model,
+                    llm_provider=llm_provider,
+                )
+            except Exception as debrief_err:
+                # The scored candidate turn was already broadcast — completing
+                # without a debrief beats discarding the turn (time is up, so
+                # the user cannot re-answer). Log, then save as complete.
+                logger.error(
+                    "Mock interview debrief failed for %s: %s",
+                    sanitize_log_value(session_id),
+                    sanitize_log_value(str(debrief_err)),
+                    exc_info=True,
+                )
+                debrief = None
             working["debrief"] = debrief
             working["status"] = "complete"
             working["updated_at"] = datetime.now(timezone.utc).isoformat()

@@ -207,6 +207,11 @@ test.describe('Profile Management', () => {
       // Wait for export button to be visible
       await expect(settingsPage.exportDataButton).toBeVisible({ timeout: 10000 });
       
+      // Chromium's native save picker (when available) blocks automation;
+      // force the anchor-download fallback so Playwright sees the download.
+      await page.evaluate(() => {
+        (window as any).showSaveFilePicker = undefined;
+      });
       // Click export and verify download starts
       const downloadPromise = page.waitForEvent('download', { timeout: 30000 }).catch(() => null);
       await settingsPage.exportDataButton.click();

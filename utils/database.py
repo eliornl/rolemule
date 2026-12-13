@@ -1,6 +1,9 @@
 """
-Database utilities for the RoleMule.
-Provides PostgreSQL connection management with SQLAlchemy async, health monitoring, and session management.
+Database utilities for RoleMule.
+
+SQLite is the only supported backend. The engine uses ``NullPool`` and WAL
+mode so a background workflow and the UI can read/write concurrently without
+"database is locked" errors on a single-user install.
 """
 
 import logging
@@ -13,7 +16,9 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
     async_sessionmaker,
 )
-from sqlalchemy import text
+from pathlib import Path
+
+from sqlalchemy import event, text
 
 from config.settings import get_settings, get_database_settings
 from utils.logging_config import sanitize_log_value
@@ -63,7 +68,7 @@ async def get_database() -> AsyncSession:
     session factory pattern.
 
     Returns:
-        AsyncSession: Active PostgreSQL database session
+        AsyncSession: Active SQLite database session
 
     Raises:
         Exception: If database connection fails
@@ -132,31 +137,47 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
+def _ensure_sqlite_dir(url: str) -> None:
+    """Create the parent folder for a file-backed SQLite URL."""
+    prefix = "sqlite+aiosqlite:///"
+    if not url.startswith(prefix):
+        return
+    # sqlite+aiosqlite:///./data/rolemule.db → ./data/rolemule.db
+    path = url[len(prefix) :]
+    if path in (":memory:",) or path.startswith("file:"):
+        return
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+
+
+def _set_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
+    """Apply SQLite settings that matter for concurrent HTTP + workflow access."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.execute("PRAGMA temp_store=MEMORY")
+    finally:
+        cursor.close()
+
+
 async def connect_to_database() -> None:
-    """
-    Establish PostgreSQL connection with proper configuration and validation.
-
-    This function creates a new PostgreSQL connection using SQLAlchemy async
-    with optimized connection parameters. It validates the connection and
-    sets up global connection variables.
-
-    Raises:
-        Exception: If connection fails due to authentication, network, or configuration issues
-    """
+    """Connect to SQLite and create tables if they do not exist."""
     global _engine, _async_session_factory
 
     get_settings()
     db_settings = get_database_settings()
 
     try:
-        # Create async engine with connection pool
+        _ensure_sqlite_dir(db_settings.async_database_url)
         _engine = create_async_engine(
             db_settings.async_database_url,
             echo=False,
             **db_settings.connection_pool_params,
         )
+        event.listen(_engine.sync_engine, "connect", _set_sqlite_pragmas)
 
-        # Create async session factory
         _async_session_factory = async_sessionmaker(
             bind=_engine,
             class_=AsyncSession,
@@ -165,16 +186,16 @@ async def connect_to_database() -> None:
             autoflush=False,
         )
 
-        # Validate connection with a simple query
         async with _engine.begin() as conn:
             await conn.execute(text("SELECT 1"))
 
-        logger.info("Successfully connected to PostgreSQL database")
+        logger.info("Successfully connected to SQLite database")
 
-        # Import and create tables
-        from models.database import Base
-        async with _engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+        # Create/stamp/upgrade schema (models.schema_version). Runs on
+        # every boot so app, Docker entrypoint and CLI scripts agree.
+        from models.schema_version import ensure_schema
+
+        await ensure_schema(_engine)
 
         logger.info("Database tables created/verified successfully")
 
@@ -213,7 +234,7 @@ async def close_database_connection() -> None:
     """
     Close database connection and clean up resources.
 
-    This function properly closes the PostgreSQL connection and resets global
+    This function properly closes the SQLite connection and resets global
     connection variables. It should be called during application shutdown
     to ensure graceful cleanup of database resources.
     """

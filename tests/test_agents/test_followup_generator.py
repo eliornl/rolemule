@@ -44,15 +44,11 @@ def mock_gemini_client():
 class TestFollowUpGeneratorInit:
     """Tests for FollowUpGeneratorAgent initialization."""
 
-    def test_init_starts_with_none_client(self):
-        """Agent starts without a Gemini client (lazy-loaded)."""
+    def test_init_has_no_per_call_state(self):
+        """BYOK credentials travel as locals, never instance state."""
         agent = FollowUpGeneratorAgent()
-        assert agent.gemini_client is None
-
-    def test_init_starts_with_none_api_key(self):
-        """Agent starts with no user API key."""
-        agent = FollowUpGeneratorAgent()
-        assert agent._current_user_api_key is None
+        assert not hasattr(agent, "gemini_client")
+        assert not hasattr(agent, "_current_user_api_key")
 
     def test_followup_stages_constant_has_seven_entries(self):
         """FOLLOWUP_STAGES should contain exactly 7 entries."""

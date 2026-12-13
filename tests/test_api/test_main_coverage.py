@@ -38,57 +38,6 @@ class TestMainLifespan:
                 assert main.templates is not None
 
     @pytest.mark.asyncio
-    async def test_lifespan_production_encryption_key_required(self) -> None:
-        app = create_app()
-        with (
-            patch.object(main.settings, "debug", False),
-            patch.object(main.settings, "testing", False),
-            patch.object(main.settings, "encryption_key", None),
-        ):
-            with pytest.raises(RuntimeError, match="ENCRYPTION_KEY"):
-                async with lifespan(app):
-                    pass
-
-    @pytest.mark.asyncio
-    async def test_lifespan_production_debug_forbidden(self) -> None:
-        app = create_app()
-        with (
-            patch.object(type(main.settings), "is_production", PropertyMock(return_value=True)),
-            patch.object(main.settings, "debug", True),
-            patch.object(main.settings, "encryption_key", "dummy"),
-            patch.object(main.settings, "redis_url", "rediss://localhost:6379/0"),
-        ):
-            with pytest.raises(RuntimeError, match="DEBUG must be false"):
-                async with lifespan(app):
-                    pass
-
-    @pytest.mark.asyncio
-    async def test_lifespan_production_redis_required(self) -> None:
-        app = create_app()
-        with (
-            patch.object(main.settings, "debug", False),
-            patch.object(main.settings, "testing", False),
-            patch.object(main.settings, "encryption_key", "dummy"),
-            patch.object(main.settings, "redis_url", ""),
-        ):
-            with pytest.raises(RuntimeError, match="REDIS_URL is not set"):
-                async with lifespan(app):
-                    pass
-
-    @pytest.mark.asyncio
-    async def test_lifespan_production_redis_tls_required(self) -> None:
-        app = create_app()
-        with (
-            patch.object(main.settings, "debug", False),
-            patch.object(main.settings, "testing", False),
-            patch.object(main.settings, "encryption_key", "dummy"),
-            patch.object(main.settings, "redis_url", "redis://localhost:6379/0"),
-        ):
-            with pytest.raises(RuntimeError, match="rediss://"):
-                async with lifespan(app):
-                    pass
-
-    @pytest.mark.asyncio
     async def test_lifespan_directory_permission_error(self) -> None:
         app = create_app()
         with (
@@ -124,21 +73,6 @@ class TestMainLifespan:
             patch("main.close_database_connection", AsyncMock(side_effect=RuntimeError("shutdown fail"))),
             patch("main.close_redis_connection", AsyncMock()),
             patch("main.close_gemini_client", AsyncMock()),
-        ):
-            async with lifespan(app):
-                pass
-
-    @pytest.mark.asyncio
-    async def test_lifespan_redis_unavailable_non_fatal(self) -> None:
-        app = create_app()
-        with (
-            patch.object(main.settings, "debug", True),
-            patch("main.connect_to_database", AsyncMock()),
-            patch("main.get_initialized_workflow", AsyncMock()),
-            patch("main._cleanup_orphaned_sessions", AsyncMock()),
-            patch("utils.redis_client.connect_to_redis", AsyncMock(side_effect=RuntimeError("no redis"))),
-            patch("utils.tracing.setup_tracing"),
-            patch.object(Path, "mkdir"),
         ):
             async with lifespan(app):
                 pass
@@ -195,14 +129,14 @@ class TestMainHealthAndPages:
         assert resp.json()["services"]["gemini"] == "degraded"
 
     @pytest.mark.asyncio
-    async def test_health_redis_degraded_on_check_failure(self, api_client) -> None:
+    async def test_health_cache_degraded_on_check_failure(self, api_client) -> None:
         with (
             patch("main.check_database_health", AsyncMock(return_value=True)),
-            patch("main.check_redis_health", AsyncMock(side_effect=RuntimeError("redis down"))),
+            patch("main.check_redis_health", AsyncMock(side_effect=RuntimeError("cache down"))),
             patch("utils.maintenance.is_maintenance_mode", AsyncMock(return_value=False)),
         ):
             resp = await api_client.get("/health")
-        assert resp.json()["services"]["redis"] == "degraded"
+        assert resp.json()["services"]["cache"] == "degraded"
 
     @pytest.mark.asyncio
     async def test_health_maintenance_check_failure(self, api_client) -> None:
@@ -324,7 +258,8 @@ class TestMainEntryPoint:
 
 
 class TestMainUtilities:
-    def test_load_asset_manifest_missing_file(self, tmp_path: Path) -> None:
+    def test_load_asset_manifest_missing_file(self, tmp_path: Path, monkeypatch) -> None:
+        monkeypatch.setattr(main, "_asset_manifest", None)
         with patch.object(main, "_MANIFEST_PATH", tmp_path / "missing.json"):
             assert _load_asset_manifest() == {}
 
@@ -343,3 +278,57 @@ class TestMainUtilities:
         with patch("utils.database.get_session", _fake):
             await _cleanup_orphaned_sessions()
         mock_db.commit.assert_called_once()
+
+
+class TestMainBranchCoverage:
+    """Branches: log-dir creation, HSTS/PostHog CSP, testing rate-limit bypass."""
+
+    @pytest.mark.asyncio
+    async def test_lifespan_creates_log_dir_when_file_logging_enabled(self):
+        app = create_app()
+        created: list[str] = []
+
+        def _record_mkdir(self, *args, **kwargs):
+            created.append(str(self))
+
+        with (
+            patch.object(main.settings, "log_file_enabled", True),
+            patch.object(main.settings, "debug", True),
+            patch("main.connect_to_database", AsyncMock()),
+            patch("main.get_initialized_workflow", AsyncMock()),
+            patch("main._cleanup_orphaned_sessions", AsyncMock()),
+            patch("utils.redis_client.connect_to_redis", AsyncMock()),
+            patch("utils.tracing.setup_tracing"),
+            patch.object(Path, "mkdir", autospec=True, side_effect=_record_mkdir),
+        ):
+            async with lifespan(app):
+                pass
+        assert any(p.endswith("logs") for p in created), created
+
+    @pytest.mark.asyncio
+    async def test_hsts_and_upgrade_insecure_in_production(self, api_client):
+        with patch.object(
+            type(main.settings), "is_production", PropertyMock(return_value=True)
+        ):
+            resp = await api_client.get("/health")
+        assert resp.headers.get("strict-transport-security", "").startswith("max-age=")
+        assert "upgrade-insecure-requests" in resp.headers.get("content-security-policy", "")
+
+    @pytest.mark.asyncio
+    async def test_posthog_hosts_in_csp_when_enabled(self, api_client):
+        with patch.object(main.settings, "posthog_enabled", True):
+            resp = await api_client.get("/health")
+        csp = resp.headers.get("content-security-policy", "")
+        assert "us-assets.i.posthog.com" in csp
+        assert "us.i.posthog.com" in csp
+
+    @pytest.mark.asyncio
+    async def test_rate_limit_middleware_bypass_when_testing(self, authed_client):
+        from types import SimpleNamespace
+
+        with patch(
+            "config.settings.get_settings",
+            return_value=SimpleNamespace(testing=True),
+        ):
+            resp = await authed_client.get("/api/v1/applications/")
+        assert resp.status_code == 200

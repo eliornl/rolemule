@@ -13,9 +13,7 @@ from fastapi import BackgroundTasks
 from sqlalchemy import select
 
 from api.interview_prep import (
-    _check_api_key_available,
     _generate_interview_prep_background,
-    _get_user_api_key,
     delete_interview_prep,
     generate_interview_prep,
     get_interview_prep,
@@ -47,7 +45,6 @@ async def _seed_session(
     async with _NullSessionLocal() as db:
         db.add(
             WorkflowSession(
-                id=uuid.uuid4(),
                 session_id=sid,
                 user_id=uid,
                 workflow_status="completed",
@@ -77,7 +74,6 @@ async def prep_user():
 
         db.add(
             UserWorkflowPreferences(
-                id=uuid.uuid4(),
                 user_id=uid,
                 preferred_provider="ollama",
             )
@@ -93,43 +89,6 @@ async def prep_user():
 
 
 class TestInterviewPrepDirectHandlers:
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_decrypts_from_db(self, prep_user) -> None:
-        from utils.llm.availability import UserLLMContext
-
-        uid, _ = prep_user
-        ctx = UserLLMContext(
-            provider="gemini",
-            user_api_key="byok-key",
-            preferred_model=None,
-            ready=True,
-        )
-        async with _NullSessionLocal() as db:
-            with patch(
-                "utils.llm_context.require_user_llm_context",
-                AsyncMock(return_value=(MagicMock(), ctx, None)),
-            ):
-                key = await _get_user_api_key(db, uid)
-        assert key == "byok-key"
-
-    @pytest.mark.asyncio
-    async def test_check_api_key_available_user_key(self, prep_user) -> None:
-        from utils.llm.availability import UserLLMContext
-
-        uid, _ = prep_user
-        ctx = UserLLMContext(
-            provider="gemini",
-            user_api_key="user-key",
-            preferred_model=None,
-            ready=True,
-        )
-        async with _NullSessionLocal() as db:
-            with patch(
-                "utils.llm_context.require_user_llm_context",
-                AsyncMock(return_value=(MagicMock(), ctx, None)),
-            ):
-                assert await _check_api_key_available(db, uid) is True
-
     @pytest.mark.asyncio
     async def test_get_interview_prep_db_hit_caches(self, prep_user) -> None:
         uid, email = prep_user
@@ -189,8 +148,6 @@ class TestInterviewPrepDirectHandlers:
         async with _NullSessionLocal() as db:
             with (
                 patch("api.interview_prep.check_rate_limit", AsyncMock(return_value=(True, 4))),
-                patch("api.interview_prep._check_api_key_available", AsyncMock(return_value=True)),
-                patch("api.interview_prep._get_user_api_key", AsyncMock(return_value="key")),
                 patch("api.interview_prep.set_interview_prep_generating", AsyncMock(return_value=True)),
                 patch("api.interview_prep._generate_interview_prep_background", AsyncMock()),
             ):

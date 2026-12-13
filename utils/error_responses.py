@@ -246,7 +246,7 @@ def validation_error(
     return APIError(
         error_code=ErrorCode.VALIDATION_ERROR,
         message=message,
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         details=details,
     )
 
@@ -322,6 +322,6 @@ def no_api_key_error(
     return APIError(
         error_code=ErrorCode.NO_API_KEY,
         message=message,
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     )
 

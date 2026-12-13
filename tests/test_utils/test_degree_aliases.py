@@ -180,3 +180,10 @@ def test_best_fallback_uses_level_generic_when_labels_do_not_match() -> None:
     # No fallback label substring match — only generic master's option fits.
     label = _best_fallback_label(ms_spec, ["Unrelated Option", "Master's Degree"])
     assert label == "Master's Degree"
+
+
+class TestDegreeAliasBranches:
+    def test_align_picks_level_generic_option(self):
+        from utils.degree_aliases import align_degree_to_form_options
+
+        assert align_degree_to_form_options("BS", ["Bachelors Degree"]) == "Bachelors Degree"

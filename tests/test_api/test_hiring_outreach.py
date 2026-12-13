@@ -22,20 +22,6 @@ BASE = "/api/v1/hiring-outreach"
 SESSION_ID = str(uuid.uuid4())
 
 
-@pytest_asyncio.fixture(autouse=True, scope="module")
-async def ensure_hiring_outreach_column():
-    """Ensure migration 027 column exists (local DB may lag behind model)."""
-    from sqlalchemy import text
-
-    async with _NullSessionLocal() as db:
-        await db.execute(
-            text(
-                "ALTER TABLE workflow_sessions "
-                "ADD COLUMN IF NOT EXISTS hiring_outreach JSONB"
-            )
-        )
-        await db.commit()
-
 SAMPLE_OUTREACH = {
     "version": "1.0",
     "contacts": [
@@ -111,7 +97,6 @@ class TestGetHiringOutreach:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=session_id,
                     user_id=uid,
                     workflow_status="completed",
@@ -214,7 +199,6 @@ class TestHiringOutreachWithSession:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="completed",
@@ -241,7 +225,6 @@ class TestHiringOutreachWithSession:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     workflow_status="completed",
@@ -512,7 +495,6 @@ class TestHiringOutreachBackgroundTask:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     job_analysis={"job_title": "Dev"},
@@ -581,7 +563,6 @@ class TestHiringOutreachBackgroundTask:
         async with _NullSessionLocal() as db:
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=sid,
                     user_id=uid,
                     job_analysis={"job_title": "Dev"},
@@ -625,3 +606,130 @@ class TestHiringOutreachHelpers:
 
         uid = uuid.uuid4()
         assert _get_user_uuid({"id": uid}) == uid
+
+
+# ---------------------------------------------------------------------------
+# Branch coverage: generic failure paths
+# ---------------------------------------------------------------------------
+
+
+class TestHiringOutreachBranchCoverage:
+    @pytest.mark.asyncio
+    async def test_get_generic_failure_500(self, authed_client_with_user):
+        with patch(
+            "api.hiring_outreach.select", side_effect=RuntimeError("db down")
+        ):
+            resp = await authed_client_with_user.get(f"{BASE}/{uuid.uuid4()}")
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_status_generic_failure_500(self, authed_client_with_user):
+        with patch(
+            "api.hiring_outreach.select", side_effect=RuntimeError("db down")
+        ):
+            resp = await authed_client_with_user.get(
+                f"{BASE}/{uuid.uuid4()}/status"
+            )
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_generate_session_not_found_404(self, authed_client_with_user):
+        resp = await authed_client_with_user.post(
+            f"{BASE}/{uuid.uuid4()}/generate"
+        )
+        assert resp.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_generate_generic_failure_500(self, authed_client_with_user):
+        token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
+        sec = get_security_settings()
+        uid = uuid.UUID(
+            jwt.decode(
+                token,
+                sec.jwt_config["secret_key"],
+                algorithms=[sec.jwt_config["algorithm"]],
+            )["sub"]
+        )
+        sid = str(uuid.uuid4())
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uid,
+                    workflow_status="completed",
+                    job_analysis={"job_title": "Engineer", "company_name": "Co"},
+                )
+            )
+            await db.commit()
+        llm_ctx = MagicMock(user_api_key="key", provider="gemini", ready=True)
+        with (
+            patch(
+                "utils.llm_context.require_user_llm_context",
+                AsyncMock(return_value=(MagicMock(), llm_ctx, None)),
+            ),
+            patch(
+                "utils.llm_preferences.load_preferred_model",
+                AsyncMock(return_value=None),
+            ),
+            patch(
+                "api.hiring_outreach.set_hiring_outreach_generating",
+                AsyncMock(side_effect=RuntimeError("kv down")),
+            ),
+        ):
+            resp = await authed_client_with_user.post(f"{BASE}/{sid}/generate")
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_delete_generic_failure_500(self, authed_client_with_user):
+        token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
+        sec = get_security_settings()
+        uid = uuid.UUID(
+            jwt.decode(
+                token,
+                sec.jwt_config["secret_key"],
+                algorithms=[sec.jwt_config["algorithm"]],
+            )["sub"]
+        )
+        sid = str(uuid.uuid4())
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uid,
+                    workflow_status="completed",
+                    job_analysis={"job_title": "Engineer", "company_name": "Co"},
+                )
+            )
+            await db.commit()
+        with patch(
+            "api.hiring_outreach.invalidate_hiring_outreach",
+            AsyncMock(side_effect=RuntimeError("kv down")),
+        ):
+            resp = await authed_client_with_user.delete(f"{BASE}/{sid}")
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_background_broadcast_error_failure_swallowed(self):
+        from api.hiring_outreach import _generate_hiring_outreach_background
+
+        clear = AsyncMock()
+        with (
+            patch(
+                "api.hiring_outreach.get_session",
+                side_effect=RuntimeError("db down"),
+            ),
+            patch("api.hiring_outreach.report_exception", AsyncMock()),
+            patch(
+                "api.hiring_outreach.broadcast_hiring_outreach_error",
+                AsyncMock(side_effect=RuntimeError("ws closed")),
+            ),
+            patch(
+                "api.hiring_outreach.clear_hiring_outreach_generating", clear
+            ),
+        ):
+            await _generate_hiring_outreach_background(
+                session_id="sess-bg-err",
+                user_id="user-1",
+                user_api_key="key",
+            )
+        clear.assert_awaited_once()

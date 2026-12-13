@@ -3,24 +3,24 @@ Job Comparison Agent.
 Compares multiple jobs side-by-side to help users decide which to pursue.
 """
 
-import logging
-from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 
+from agents._career_tool_base import (
+    CareerToolAgent,
+    dict_field,
+    list_field,
+    str_field,
+)
 from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
-from utils.llm_parsing import parse_json_from_llm_response
-from utils.logging_config import get_structured_logger, sanitize_log_value
+from utils.salary_match import parse_salary_range
 
 # =============================================================================
 # CONSTANTS AND CONFIGURATION
 # =============================================================================
 
-logger = logging.getLogger(__name__)
-structured_logger = get_structured_logger(__name__)
-
 # LLM Configuration
 LLM_TEMPERATURE = 0.5
-LLM_MAX_TOKENS = 16000  # Unified agent output cap
+LLM_MAX_TOKENS = 8192  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 
 # =============================================================================
 # PROMPT TEMPLATES
@@ -122,18 +122,17 @@ Description/Requirements:
 # =============================================================================
 
 
-class JobComparisonAgent:
+class JobComparisonAgent(CareerToolAgent):
     """
     Agent for comparing multiple job opportunities side-by-side.
-    
+
     Analyzes jobs across multiple dimensions and provides objective
     comparison with recommendations based on user priorities.
     """
 
-    def __init__(self):
-        """Initialize the JobComparisonAgent."""
-        self.gemini_client = None
-        self._current_user_api_key: Optional[str] = None
+    agent_name = "job_comparison"
+    system = SYSTEM_CONTEXT
+    temperature = LLM_TEMPERATURE
 
     async def compare(
         self,
@@ -158,107 +157,94 @@ class JobComparisonAgent:
         Returns:
             Dict containing comparison analysis and recommendation
         """
-        self._current_user_api_key = user_api_key
-        self._current_llm_provider = llm_provider
-        self._current_user_model = model
-        
+        jobs = jobs or []
         if len(jobs) < 2:
             raise ValueError("At least 2 jobs required for comparison")
         if len(jobs) > 3:
             raise ValueError("Maximum 3 jobs can be compared at once")
-        
-        try:
-            # Initialize Gemini client
-            self.gemini_client = await get_gemini_client()
-            
-            # Build jobs section
-            jobs_section = ""
-            for i, job in enumerate(jobs, 1):
-                jobs_section += JOB_TEMPLATE.format(
-                    index=i,
-                    title=job.get("title", "Not specified"),
-                    company=job.get("company", "Not specified"),
-                    location=job.get("location", "Not specified"),
-                    salary=job.get("salary", "Not specified"),
-                    job_type=job.get("job_type", "Full-time"),
-                    remote_policy=job.get("remote_policy", "Not specified"),
-                    description=job.get("description", "No description provided")[:5000],
-                )
-            
-            # Extract user context
-            ctx = user_context or {}
-            career_goals = ctx.get("career_goals", "Not specified")
-            priorities = ctx.get("priorities", "Not specified")
-            experience_years = ctx.get("experience_years", "Not specified")
-            work_style = ctx.get("work_style", "Not specified")
-            location_preference = ctx.get("location_preference", "Flexible")
-            salary_expectations = ctx.get("salary_expectations", "Not specified")
-            
-            # Build prompt
-            prompt = COMPARISON_PROMPT.format(
-                jobs_section=jobs_section,
-                career_goals=career_goals,
-                priorities=priorities,
-                experience_years=experience_years,
-                work_style=work_style,
-                location_preference=location_preference,
-                salary_expectations=salary_expectations,
+
+        # Build jobs section. API layer sends explicit None for omitted
+        # fields, so .get(key, default) is not enough - coerce None -> default.
+        def _text(value: Any, default: str) -> str:
+            return str(value) if value not in (None, "") else default
+
+        jobs_section = ""
+        for i, raw_job in enumerate(jobs, 1):
+            job = raw_job if isinstance(raw_job, dict) else {}
+            jobs_section += JOB_TEMPLATE.format(
+                index=i,
+                title=_text(job.get("title"), "Not specified"),
+                company=_text(job.get("company"), "Not specified"),
+                location=_text(job.get("location"), "Not specified"),
+                salary=_text(job.get("salary"), "Not specified"),
+                job_type=_text(job.get("job_type"), "Full-time"),
+                remote_policy=_text(job.get("remote_policy"), "Not specified"),
+                description=_text(job.get("description"), "No description provided")[:5000],
             )
-            
-            structured_logger.log_agent_start("job_comparison", None)
-            start_time = datetime.now(timezone.utc)
-            
-            # Generate response
-            response = await self.gemini_client.generate(
-                prompt=prompt,
-                system=SYSTEM_CONTEXT,
-                temperature=LLM_TEMPERATURE,
-                max_tokens=LLM_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
-                provider=getattr(self, "_current_llm_provider", None),
-            )
-            
-            duration_ms = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
-            
-            # Check for filtered content
-            if response.get("filtered"):
-                structured_logger.log_agent_complete("job_comparison", None, duration_ms)
-                return self._create_filtered_result(response.get("response", ""))
-            
-            response_text = response.get("response", "")
-            
-            # Parse JSON response
-            parsed = parse_json_from_llm_response(response_text)
-            
-            if not parsed:
-                logger.error("Failed to parse job comparison response: %s", sanitize_log_value(response_text[:200]))
-                structured_logger.log_agent_error(
-                    "job_comparison", None, 
-                    Exception("JSON parse failed"), duration_ms
+
+        # Extract user context
+        ctx = user_context if isinstance(user_context, dict) else {}
+        career_goals = _text(ctx.get("career_goals"), "Not specified")
+        priorities = _text(ctx.get("priorities"), "Not specified")
+        experience_years = _text(ctx.get("experience_years"), "Not specified")
+        work_style = _text(ctx.get("work_style"), "Not specified")
+        location_preference = _text(ctx.get("location_preference"), "Flexible")
+        salary_expectations = _text(ctx.get("salary_expectations"), "Not specified")
+
+        # Build prompt
+        prompt = COMPARISON_PROMPT.format(
+            jobs_section=jobs_section,
+            career_goals=career_goals,
+            priorities=priorities,
+            experience_years=experience_years,
+            work_style=work_style,
+            location_preference=location_preference,
+            salary_expectations=salary_expectations,
+        )
+
+        # Deterministic compensation figures (the LLM compares numbers poorly
+        # from raw strings like "$120k-$150k").
+        salary_lines = []
+        for i, raw_job in enumerate(jobs, 1):
+            job = raw_job if isinstance(raw_job, dict) else {}
+            parsed_salary = parse_salary_range(job.get("salary"))
+            if parsed_salary:
+                low, high = parsed_salary
+                label = _text(job.get("title"), "Not specified")
+                salary_lines.append(
+                    f"- Job {i} ({label}): ${low:,.0f} - ${high:,.0f}/year "
+                    f"(midpoint ${(low + high) / 2:,.0f})"
                 )
-                return self._create_parse_error_result(response_text, jobs)
-            
-            structured_logger.log_agent_complete("job_comparison", None, duration_ms)
-            
-            return {
-                "executive_summary": parsed.get("executive_summary", ""),
-                "recommended_job": parsed.get("recommended_job", "No clear winner"),
-                "recommendation_confidence": parsed.get("recommendation_confidence", "medium"),
-                "recommendation_reasoning": parsed.get("recommendation_reasoning", ""),
-                "jobs_analysis": parsed.get("jobs_analysis", []),
-                "comparison_matrix": parsed.get("comparison_matrix", {}),
-                "decision_factors": parsed.get("decision_factors", []),
-                "questions_to_ask": parsed.get("questions_to_ask", []),
-                "final_advice": parsed.get("final_advice", ""),
+        if salary_lines:
+            prompt += (
+                "\n\nParsed compensation (deterministic - use these figures):\n"
+                + "\n".join(salary_lines)
+            )
+
+        return await self._run(
+            prompt,
+            client_getter=get_gemini_client,
+            user_api_key=user_api_key,
+            model=model,
+            llm_provider=llm_provider,
+            max_tokens=LLM_MAX_TOKENS,
+            normalize=lambda parsed: {
+                "executive_summary": str_field(parsed, "executive_summary"),
+                "recommended_job": str_field(parsed, "recommended_job", "No clear winner"),
+                "recommendation_confidence": str_field(
+                    parsed, "recommendation_confidence", "medium"
+                ),
+                "recommendation_reasoning": str_field(parsed, "recommendation_reasoning"),
+                "jobs_analysis": list_field(parsed, "jobs_analysis"),
+                "comparison_matrix": dict_field(parsed, "comparison_matrix"),
+                "decision_factors": list_field(parsed, "decision_factors"),
+                "questions_to_ask": list_field(parsed, "questions_to_ask"),
+                "final_advice": str_field(parsed, "final_advice"),
                 "jobs_compared": len(jobs),
-                "generated_at": datetime.now(timezone.utc).isoformat(),
-                "version": "1.0",
-            }
-            
-        except Exception as e:
-            logger.error("Job comparison failed: %s", sanitize_log_value(str(e)), exc_info=True)
-            raise
+            },
+            filtered_result=self._create_filtered_result,
+            parse_error_result=lambda text: self._create_parse_error_result(text, jobs),
+        )
 
     def _create_filtered_result(self, filter_message: str) -> Dict[str, Any]:
         """Create a result when content was filtered."""
@@ -274,8 +260,6 @@ class JobComparisonAgent:
             "final_advice": "Please try again with different job descriptions.",
             "filtered": True,
             "filter_message": filter_message,
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "version": "1.0",
         }
 
     def _create_parse_error_result(
@@ -294,6 +278,4 @@ class JobComparisonAgent:
             "final_advice": "Review the raw analysis above for insights.",
             "jobs_compared": len(jobs),
             "parse_error": True,
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "version": "1.0",
         }

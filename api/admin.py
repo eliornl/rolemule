@@ -5,20 +5,18 @@ Protected by the require_admin dependency — only users with is_admin=True may 
 """
 
 import logging
-import secrets
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
 
-from fastapi import APIRouter, Depends, Request, status
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, case, update
+from sqlalchemy import select, func, case
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.database import User, WorkflowSession, JobApplication, WorkflowStatusEnum
 from utils.auth import require_admin
-from utils.database import get_database, get_session
-from utils.error_responses import APIError, internal_error, unauthorized_error
+from utils.database import get_database
+from utils.error_responses import APIError, internal_error
 from utils.logging_config import mask_email, sanitize_log_value
 from utils.maintenance import (
     get_maintenance_info,
@@ -118,7 +116,7 @@ async def set_maintenance_mode(
                 estimated_end=request_data.estimated_end,
             )
             if not success:
-                raise internal_error("Failed to enable maintenance mode. Check Redis connection.")
+                raise internal_error("Failed to enable maintenance mode. Check cache/database connection.")
             logger.warning(
                 "Maintenance mode ENABLED by %s. Message: %s, Estimated end: %s",
                 mask_email(user_email),
@@ -129,7 +127,7 @@ async def set_maintenance_mode(
             # Disable maintenance mode
             success = await disable_maintenance_mode()
             if not success:
-                raise internal_error("Failed to disable maintenance mode. Check Redis connection.")
+                raise internal_error("Failed to disable maintenance mode. Check cache/database connection.")
             logger.info('Maintenance mode DISABLED by %s', mask_email(user_email))
         
         # Return updated status
@@ -226,17 +224,27 @@ async def get_metrics(
         thirty_days_ago = now - timedelta(days=30)
         seven_days_ago = now - timedelta(days=7)
 
-        # ── Users ──────────────────────────────────────────────────────────
-        total_users = await db.scalar(select(func.count(User.id)))
-        new_users_30d = await db.scalar(
-            select(func.count(User.id)).where(User.created_at >= thirty_days_ago)
-        )
-        active_users_7d = await db.scalar(
-            select(func.count(User.id)).where(User.last_login >= seven_days_ago)
-        )
-        verified_users = await db.scalar(
-            select(func.count(User.id)).where(User.email_verified.is_(True))
-        )
+        # ── Users (one conditional-aggregation query) ──────────────────────
+        user_counts = (
+            await db.execute(
+                select(
+                    func.count(User.id).label("total"),
+                    func.sum(
+                        case((User.created_at >= thirty_days_ago, 1), else_=0)
+                    ).label("new_last_30d"),
+                    func.sum(
+                        case((User.last_login >= seven_days_ago, 1), else_=0)
+                    ).label("active_last_7d"),
+                    func.sum(
+                        case((User.email_verified.is_(True), 1), else_=0)
+                    ).label("email_verified"),
+                )
+            )
+        ).one()
+        total_users = int(user_counts.total or 0)
+        new_users_30d = int(user_counts.new_last_30d or 0)
+        active_users_7d = int(user_counts.active_last_7d or 0)
+        verified_users = int(user_counts.email_verified or 0)
 
         # ── Workflows ──────────────────────────────────────────────────────
         workflow_counts = (
@@ -271,18 +279,19 @@ async def get_metrics(
         wf_in_progress = int(workflow_counts.in_progress or 0)
         success_rate = round((wf_completed / wf_total * 100) if wf_total > 0 else 0.0, 1)
 
-        # ── Applications ───────────────────────────────────────────────────
-        total_applications = await db.scalar(
-            select(func.count(JobApplication.id)).where(
-                JobApplication.deleted_at.is_(None)
+        # ── Applications (one conditional-aggregation query) ───────────────
+        app_counts = (
+            await db.execute(
+                select(
+                    func.count(JobApplication.id).label("total"),
+                    func.sum(
+                        case((JobApplication.created_at >= thirty_days_ago, 1), else_=0)
+                    ).label("new_last_30d"),
+                ).where(JobApplication.deleted_at.is_(None))
             )
-        )
-        new_applications_30d = await db.scalar(
-            select(func.count(JobApplication.id)).where(
-                JobApplication.deleted_at.is_(None),
-                JobApplication.created_at >= thirty_days_ago,
-            )
-        )
+        ).one()
+        total_applications = int(app_counts.total or 0)
+        new_applications_30d = int(app_counts.new_last_30d or 0)
 
         return MetricsResponse(
             generated_at=now.isoformat(),
@@ -308,63 +317,3 @@ async def get_metrics(
     except Exception as e:
         logger.error('Failed to fetch metrics: %s', sanitize_log_value(e), exc_info=True)
         raise internal_error("Failed to fetch metrics")
-
-
-# =============================================================================
-# INTERNAL — CLOUD SCHEDULER ENDPOINTS
-# =============================================================================
-
-
-@router.post(
-    "/internal/cleanup/orphaned-sessions",
-    include_in_schema=False,
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def cleanup_orphaned_sessions(request: Request) -> Response:
-    """Internal endpoint invoked by Cloud Scheduler to reset stuck workflow sessions.
-
-    Resets any session in INITIALIZED or IN_PROGRESS state that has been idle
-    for more than 2 hours to FAILED, so users receive clear feedback rather
-    than an endlessly spinning UI.
-
-    Security: requests must carry the X-Scheduler-Secret header matching the
-    CLOUD_SCHEDULER_SECRET env var. The Cloud Scheduler job delivers it over
-    HTTPS so it is encrypted in transit.
-    """
-    from config.settings import get_settings as _get_settings
-    _settings = _get_settings()
-
-    provided_secret = request.headers.get("X-Scheduler-Secret")
-    expected_secret = getattr(_settings, "cloud_scheduler_secret", None)
-
-    if not expected_secret or not provided_secret:
-        raise unauthorized_error("Unauthorized")
-    if not secrets.compare_digest(provided_secret, expected_secret):
-        raise unauthorized_error("Unauthorized")
-
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=2)
-    orphaned_statuses = ["initialized", "in_progress"]
-
-    try:
-        async with get_session() as db:
-            result = await db.execute(
-                update(WorkflowSession)
-                .where(
-                    WorkflowSession.workflow_status.in_(orphaned_statuses),
-                    WorkflowSession.processing_start_time < cutoff,
-                )
-                .values(
-                    workflow_status="failed",
-                    error_messages=["Session interrupted by a server event. Please re-submit your job."],
-                )
-                .returning(WorkflowSession.session_id)
-            )
-            rows = result.fetchall()
-            await db.commit()
-
-        logger.info("Cloud Scheduler cleanup: reset %d orphaned workflow session(s) to 'failed'", len(rows))
-    except Exception as e:
-        logger.error('Orphaned session cleanup failed: %s', sanitize_log_value(e), exc_info=True)
-        raise internal_error("Cleanup failed")
-
-    return Response(status_code=status.HTTP_204_NO_CONTENT)

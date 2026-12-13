@@ -1,0 +1,88 @@
+name: Release image
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+# Same test env as ci.yml — keep in sync.
+env:
+  PYTHON_VERSION: "3.13"
+  DATABASE_URL: sqlite+aiosqlite:///./data/test.db
+  ROLEMULE_DATA_DIR: ./data
+  TESTING: "true"
+  DEBUG: "true"
+  DISABLE_EMAIL_VERIFICATION: "true"
+  BASE_URL: http://localhost:8000
+  CORS_ORIGINS: http://localhost:8000
+  ALLOWED_HOSTS: localhost,127.0.0.1
+
+jobs:
+  test:
+    name: Python tests (release gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-python-ci
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # Must match the python-tests job in ci.yml (same ignores).
+      - name: Run tests with coverage
+        run: |
+          pytest tests/ \
+            --ignore=tests/test_cli --ignore=tests/test_cli_integration \
+            --ignore=tests/test_api_key.py --ignore=tests/test_applications.py \
+            --ignore=tests/test_auth.py --ignore=tests/test_google_oauth.py \
+            --ignore=tests/test_interview_prep.py --ignore=tests/test_profile.py \
+            --ignore=tests/test_tools.py --ignore=tests/test_websocket.py \
+            --ignore=tests/test_workflow.py --ignore=tests/test_workflow_e2e.py \
+            -q --cov=. --cov-report=term-missing \
+            --cov-config=.coveragerc --cov-fail-under=97 --override-ini="addopts="
+
+  publish:
+    name: Build and publish GHCR image
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/rolemule
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Attach compose file to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: docker-compose.yml

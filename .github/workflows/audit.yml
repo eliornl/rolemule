@@ -1,0 +1,49 @@
+name: Dependency audit
+
+# Advisory only — not a PR gate. Dependabot (dependabot.yml) opens the
+# fix PRs weekly; this job reports what is currently vulnerable.
+# npm audit reads the lockfile directly, so no `npm ci` install is needed.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+  NODE_VERSION: "22"
+
+jobs:
+  audit:
+    name: Dependency audit (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      # pip-audit is pinned in requirements-dev.txt — single source.
+      - run: pip install -r requirements-dev.txt
+      - name: Audit Python dependencies
+        run: pip-audit -r requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Audit UI npm dependencies
+        working-directory: ui
+        run: npm audit --package-lock-only --audit-level=high
+      - name: Audit E2E npm dependencies
+        working-directory: e2e
+        run: npm audit --package-lock-only --audit-level=high

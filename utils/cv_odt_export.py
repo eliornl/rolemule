@@ -202,8 +202,6 @@ def _paragraph_with_inline_markdown(text: str, stylename: str) -> P:
     segments = _apply_pattern(segments, _ITALIC_RE, "italic")
 
     for segment_text, segment_style in segments:
-        if not segment_text:
-            continue
         if segment_style == "bold":
             paragraph.addElement(Span(stylename="InlineBold", text=segment_text))
         elif segment_style == "italic":

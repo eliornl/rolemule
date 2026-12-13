@@ -4,7 +4,7 @@ Command-line client for a running RoleMule server. Full API parity for auth, pro
 
 **Implementation plan:** [cli-implementation-plan.md](./cli-implementation-plan.md)
 
-**Status:** Merged / complete — 96 leaf commands, **364** mocked CLI tests + **6** ASGI integration tests.
+**Status:** Merged / complete — 97 leaf commands, **368** mocked CLI tests + **6** ASGI integration tests.
 
 ---
 
@@ -23,6 +23,8 @@ Without activating the venv: `venv/bin/rolemule` (Windows: `venv\Scripts\rolemul
 **Docker only (`make start`):** run `make setup` once on the host if you want the CLI locally — the container image does not install a host-side `rolemule` command.
 
 Manual reinstall (optional): `pip install -e ".[cli]"` inside the project venv.
+
+**pip package (server + CLI):** `pipx install rolemule` (or ephemeral `uvx rolemule …`) installs the web server and this CLI together — start the server with `rolemule serve` (below). Entry point unchanged: `rolemule` → `cli.main:main`.
 
 Entry point: `rolemule` → `cli.main:main`
 
@@ -91,6 +93,25 @@ rolemule --show-completion
 rolemule doctor
 rolemule doctor --format json
 ```
+
+---
+
+## `serve`
+
+Starts the bundled web server (pip package: server + CLI in one install). No already-running server needed; data defaults to `./data`.
+
+```bash
+rolemule serve                              # http://127.0.0.1:8000
+rolemule serve --port 18000 --data-dir ~/rolemule-data
+```
+
+| Option | Default | Purpose |
+|--------|---------|---------|
+| `--host` | `127.0.0.1` | Bind address |
+| `--port` | `8000` | Bind port |
+| `--data-dir` | `./data` | SQLite DB + secrets (same as `ROLEMULE_DATA_DIR`) |
+
+Single worker by design (SQLite + in-process cache). For LAN/server deployments use Docker (see [SELF_HOSTING.md](./SELF_HOSTING.md)). Client commands (`doctor`, `workflow`, …) work against this server like any remote instance: `rolemule --base-url http://127.0.0.1:8000 doctor`.
 
 ---
 
@@ -365,7 +386,7 @@ apcover SESSION_ID_FROM_OUTPUT ~/cover-letters/acme.md
 ## Testing
 
 ```bash
-make cli-test                              # pytest tests/test_cli/ (364 tests)
+make cli-test                              # pytest tests/test_cli/ (368 tests)
 pytest tests/test_cli_integration/ -v      # ASGI integration (6 tests; needs Postgres)
 ./scripts/cli_smoke.sh                     # optional live server smoke
 ```

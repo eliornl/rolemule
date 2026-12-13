@@ -1,0 +1,12 @@
+# Contributor override: build the image from this checkout instead of pulling it.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
+#
+# End users should use the published image and never need this file.
+
+services:
+  rolemule:
+    image: rolemule:local
+    build:
+      context: .
+      dockerfile: Dockerfile

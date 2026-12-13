@@ -3,24 +3,19 @@ Thank You Note Writer Agent.
 Generates personalized thank you emails after job interviews.
 """
 
-import logging
-from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 
+from agents._career_tool_base import CareerToolAgent, list_field, str_field
 from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
-from utils.llm_parsing import parse_json_from_llm_response
-from utils.logging_config import get_structured_logger, sanitize_log_value
+from utils.text_processing import join_strs
 
 # =============================================================================
 # CONSTANTS AND CONFIGURATION
 # =============================================================================
 
-logger = logging.getLogger(__name__)
-structured_logger = get_structured_logger(__name__)
-
 # LLM Configuration
 LLM_TEMPERATURE = 0.7
-LLM_MAX_TOKENS = 16000  # Unified agent output cap
+LLM_MAX_TOKENS = 2048  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 
 # =============================================================================
 # PROMPT TEMPLATES
@@ -69,18 +64,17 @@ Return your response as JSON with this exact structure:
 # =============================================================================
 
 
-class ThankYouWriterAgent:
+class ThankYouWriterAgent(CareerToolAgent):
     """
     Agent for generating personalized thank you notes after job interviews.
-    
-    Uses LLM to create professional, contextual thank you emails that 
+
+    Uses LLM to create professional, contextual thank you emails that
     reference specific discussion points and demonstrate genuine interest.
     """
 
-    def __init__(self):
-        """Initialize the ThankYouWriterAgent."""
-        self.gemini_client = None
-        self._current_user_api_key: Optional[str] = None
+    agent_name = "thank_you_writer"
+    system = SYSTEM_CONTEXT
+    temperature = LLM_TEMPERATURE
 
     async def generate(
         self,
@@ -112,85 +106,42 @@ class ThankYouWriterAgent:
         Returns:
             Dict containing subject_line, email_body, key_points_referenced, tone
         """
-        self._current_user_api_key = user_api_key
-        self._current_llm_provider = llm_provider
-        self._current_user_model = model
-        
-        try:
-            # Initialize Gemini client
-            self.gemini_client = await get_gemini_client()
-            
-            # Format inputs
-            interviewer_role_str = f" ({interviewer_role})" if interviewer_role else ""
-            discussion_points_str = (
-                ", ".join(key_discussion_points) 
-                if key_discussion_points 
-                else "General interview discussion"
-            )
-            additional_notes_str = additional_notes if additional_notes else "None"
-            
-            # Build prompt
-            prompt = THANK_YOU_PROMPT.format(
-                interviewer_name=interviewer_name,
-                interviewer_role=interviewer_role_str,
-                interview_type=interview_type,
-                company_name=company_name,
-                job_title=job_title,
-                discussion_points=discussion_points_str,
-                additional_notes=additional_notes_str,
-            )
-            
-            structured_logger.log_agent_start("thank_you_writer", None)
-            start_time = datetime.now(timezone.utc)
-            
-            # Generate response
-            response = await self.gemini_client.generate(
-                prompt=prompt,
-                system=SYSTEM_CONTEXT,
-                temperature=LLM_TEMPERATURE,
-                max_tokens=LLM_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
-                provider=getattr(self, "_current_llm_provider", None),
-            )
-            
-            duration_ms = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
-            
-            # Check for filtered content
-            if response.get("filtered"):
-                structured_logger.log_agent_complete("thank_you_writer", None, duration_ms)
-                return self._create_filtered_result(response.get("response", ""))
-            
-            response_text = response.get("response", "")
-            
-            # Parse JSON response
-            parsed = parse_json_from_llm_response(response_text)
-            
-            if not parsed:
-                logger.error("Failed to parse thank you note response: %s", sanitize_log_value(response_text[:200]))
-                structured_logger.log_agent_error(
-                    "thank_you_writer", None, 
-                    Exception("JSON parse failed"), duration_ms
-                )
-                return self._create_parse_error_result(response_text, job_title)
-            
-            structured_logger.log_agent_complete("thank_you_writer", None, duration_ms)
-            
-            return {
-                "subject_line": parsed.get(
-                    "subject_line", 
-                    f"Thank you for the interview - {job_title}"
+        # Format inputs
+        interviewer_role_str = f" ({interviewer_role})" if interviewer_role else ""
+        discussion_points_str = (
+            join_strs(key_discussion_points) or "General interview discussion"
+        )
+        additional_notes_str = additional_notes if additional_notes else "None"
+
+        # Build prompt
+        prompt = THANK_YOU_PROMPT.format(
+            interviewer_name=interviewer_name,
+            interviewer_role=interviewer_role_str,
+            interview_type=interview_type,
+            company_name=company_name,
+            job_title=job_title,
+            discussion_points=discussion_points_str,
+            additional_notes=additional_notes_str,
+        )
+
+        return await self._run(
+            prompt,
+            client_getter=get_gemini_client,
+            user_api_key=user_api_key,
+            model=model,
+            llm_provider=llm_provider,
+            max_tokens=LLM_MAX_TOKENS,
+            normalize=lambda parsed: {
+                "subject_line": str_field(
+                    parsed, "subject_line", f"Thank you for the interview - {job_title}"
                 ),
-                "email_body": parsed.get("email_body", ""),
-                "key_points_referenced": parsed.get("key_points_referenced", []),
-                "tone": parsed.get("tone", "professional"),
-                "generated_at": datetime.now(timezone.utc).isoformat(),
-                "version": "1.0",
-            }
-            
-        except Exception as e:
-            logger.error("Thank you note generation failed: %s", sanitize_log_value(str(e)), exc_info=True)
-            raise
+                "email_body": str_field(parsed, "email_body"),
+                "key_points_referenced": list_field(parsed, "key_points_referenced"),
+                "tone": str_field(parsed, "tone", "professional"),
+            },
+            filtered_result=self._create_filtered_result,
+            parse_error_result=lambda text: self._create_parse_error_result(text, job_title),
+        )
 
     def _create_filtered_result(self, filter_message: str) -> Dict[str, Any]:
         """Create a result when content was filtered."""
@@ -199,10 +150,8 @@ class ThankYouWriterAgent:
             "email_body": "Content generation was filtered. Please try again with different input.",
             "key_points_referenced": [],
             "tone": "professional",
-            "generated_at": datetime.now(timezone.utc).isoformat(),
             "filtered": True,
             "filter_message": filter_message,
-            "version": "1.0",
         }
 
     def _create_parse_error_result(
@@ -214,7 +163,5 @@ class ThankYouWriterAgent:
             "email_body": raw_response if len(raw_response) < 2000 else raw_response[:2000],
             "key_points_referenced": [],
             "tone": "professional",
-            "generated_at": datetime.now(timezone.utc).isoformat(),
             "parse_error": True,
-            "version": "1.0",
         }

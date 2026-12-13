@@ -43,7 +43,7 @@ In scope for this policy:
 - BYOK key encryption, storage, and transmission
 - File upload validation (resumes, job description files)
 - XSS, CSRF, SSRF, injection, and path traversal in the web app or extension
-- Redis/PostgreSQL data exposure or privilege escalation
+- SQLite database / local data-directory exposure or privilege escalation
 - CSP, CORS, and middleware misconfiguration with demonstrable impact
 - Rate limiting bypass with security impact
 

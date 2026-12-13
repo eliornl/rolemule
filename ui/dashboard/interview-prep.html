@@ -10,7 +10,7 @@
         />
 
         <link
-            href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+            href="{{ asset_url('vendor/bootstrap/bootstrap.min.css') }}"
             rel="stylesheet"
         />
 
@@ -510,7 +510,7 @@
             <div class="container">
                 <a class="navbar-brand" href="/dashboard">
                     <div class="brand-icon">
-                        <img src="{{ asset_url('img/rolemule-icon.png') }}?v=6" alt="" width="36" height="36">
+                        <img src="{{ asset_url('img/rolemule-icon.png') }}?v=6" srcset="{{ asset_url('img/rolemule-icon-128.png') }} 128w" sizes="36px" alt="" width="36" height="36">
                     </div>
                     <span class="brand-text">Role<span class="brand-accent">Mule</span></span>
                 </a>

@@ -3,24 +3,25 @@ Salary Negotiation Coach Agent.
 Generates personalized salary negotiation strategies and scripts.
 """
 
-import logging
-from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 
+from agents._career_tool_base import (
+    CareerToolAgent,
+    dict_field,
+    list_field,
+    str_field,
+)
 from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
-from utils.llm_parsing import parse_json_from_llm_response
-from utils.logging_config import get_structured_logger, sanitize_log_value
+from utils.salary_match import salary_fit as compute_salary_fit
+from utils.text_processing import join_strs
 
 # =============================================================================
 # CONSTANTS AND CONFIGURATION
 # =============================================================================
 
-logger = logging.getLogger(__name__)
-structured_logger = get_structured_logger(__name__)
-
 # LLM Configuration
 LLM_TEMPERATURE = 0.6
-LLM_MAX_TOKENS = 16000  # Unified agent output cap
+LLM_MAX_TOKENS = 8192  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 
 # =============================================================================
 # PROMPT TEMPLATES
@@ -135,18 +136,17 @@ Return your response as JSON with this exact structure:
 # =============================================================================
 
 
-class SalaryCoachAgent:
+class SalaryCoachAgent(CareerToolAgent):
     """
     Agent for generating salary negotiation strategies and scripts.
-    
+
     Provides personalized negotiation guidance based on job offer,
     candidate profile, and market conditions.
     """
 
-    def __init__(self):
-        """Initialize the SalaryCoachAgent."""
-        self.gemini_client = None
-        self._current_user_api_key: Optional[str] = None
+    agent_name = "salary_coach"
+    system = SYSTEM_CONTEXT
+    temperature = LLM_TEMPERATURE
 
     async def generate_strategy(
         self,
@@ -204,117 +204,89 @@ class SalaryCoachAgent:
         Returns:
             Dict containing negotiation strategy and scripts
         """
-        self._current_user_api_key = user_api_key
-        self._current_llm_provider = llm_provider
-        self._current_user_model = model
-        
-        try:
-            # Initialize Gemini client
-            self.gemini_client = await get_gemini_client()
-            
-            # Format inputs with defaults
-            location_str = location or "Not specified"
-            company_size_str = company_size or "Not specified"
-            industry_str = industry or "Not specified"
-            offered_benefits_str = offered_benefits or "Standard benefits"
-            current_salary_str = current_salary or "Not disclosed"
-            achievements_str = ", ".join(achievements) if achievements else "Not specified"
-            unique_value_str = ", ".join(unique_value) if unique_value else "Not specified"
-            other_offers_str = other_offers or "None disclosed"
-            urgency_str = urgency or "Normal timeline"
-            target_range_str = target_range or "Market rate"
-            market_info_str = market_info or "Use general market knowledge"
-            priority_areas_str = ", ".join(priority_areas) if priority_areas else "Base salary"
-            flexibility_areas_str = ", ".join(flexibility_areas) if flexibility_areas else "Open to discussion"
-            non_negotiables_str = ", ".join(non_negotiables) if non_negotiables else "None specified"
-            style_str = style_preference or "Professional and assertive"
-            years_exp_str = str(years_experience) if years_experience is not None else "Not specified"
-            
-            # Add additional context if provided
-            additional_info = ""
-            if additional_context:
-                additional_info = f"\n\nAdditional Context from Candidate:\n{additional_context}"
-            
-            # Build prompt
-            prompt = NEGOTIATION_PROMPT.format(
-                job_title=job_title,
-                company_name=company_name,
-                company_size=company_size_str,
-                industry=industry_str,
-                location=location_str,
-                offered_salary=offered_salary,
-                offered_benefits=offered_benefits_str,
-                years_experience=years_exp_str,
-                current_salary=current_salary_str,
-                achievements=achievements_str,
-                unique_value=unique_value_str,
-                other_offers=other_offers_str,
-                urgency=urgency_str,
-                target_range=target_range_str,
-                market_info=market_info_str,
-                priority_areas=priority_areas_str,
-                flexibility_areas=flexibility_areas_str,
-                non_negotiables=non_negotiables_str,
-                style_preference=style_str,
-            ) + additional_info
-            
-            structured_logger.log_agent_start("salary_coach", None)
-            start_time = datetime.now(timezone.utc)
-            
-            # Generate response
-            response = await self.gemini_client.generate(
-                prompt=prompt,
-                system=SYSTEM_CONTEXT,
-                temperature=LLM_TEMPERATURE,
-                max_tokens=LLM_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
-                provider=getattr(self, "_current_llm_provider", None),
+        # Format inputs with defaults
+        location_str = location or "Not specified"
+        company_size_str = company_size or "Not specified"
+        industry_str = industry or "Not specified"
+        offered_benefits_str = offered_benefits or "Standard benefits"
+        current_salary_str = current_salary or "Not disclosed"
+        achievements_str = join_strs(achievements) or "Not specified"
+        unique_value_str = join_strs(unique_value) or "Not specified"
+        other_offers_str = other_offers or "None disclosed"
+        urgency_str = urgency or "Normal timeline"
+        target_range_str = target_range or "Market rate"
+        market_info_str = market_info or "Use general market knowledge"
+        priority_areas_str = join_strs(priority_areas) or "Base salary"
+        flexibility_areas_str = join_strs(flexibility_areas) or "Open to discussion"
+        non_negotiables_str = join_strs(non_negotiables) or "None specified"
+        style_str = style_preference or "Professional and assertive"
+        years_exp_str = str(years_experience) if years_experience is not None else "Not specified"
+
+        # Add additional context if provided
+        additional_info = ""
+        if additional_context:
+            additional_info = f"\n\nAdditional Context from Candidate:\n{additional_context}"
+
+        # Build prompt
+        prompt = NEGOTIATION_PROMPT.format(
+            job_title=job_title,
+            company_name=company_name,
+            company_size=company_size_str,
+            industry=industry_str,
+            location=location_str,
+            offered_salary=offered_salary,
+            offered_benefits=offered_benefits_str,
+            years_experience=years_exp_str,
+            current_salary=current_salary_str,
+            achievements=achievements_str,
+            unique_value=unique_value_str,
+            other_offers=other_offers_str,
+            urgency=urgency_str,
+            target_range=target_range_str,
+            market_info=market_info_str,
+            priority_areas=priority_areas_str,
+            flexibility_areas=flexibility_areas_str,
+            non_negotiables=non_negotiables_str,
+            style_preference=style_str,
+        ) + additional_info
+
+        # Deterministic offer-vs-target arithmetic (when both sides parse).
+        offer_fit = compute_salary_fit(target_range, offered_salary)
+        if offer_fit:
+            o_min, o_max = offer_fit["offer_range"]
+            t_min, t_max = offer_fit["desired_range"]
+            prompt += (
+                "\n\nDeterministic offer-vs-target check (computed, authoritative): "
+                f"offer ${o_min:,.0f}-${o_max:,.0f}/year vs target "
+                f"${t_min:,.0f}-${t_max:,.0f}/year -> {offer_fit['assessment']}. "
+                f"{offer_fit['reason']} Base market_analysis on this arithmetic."
             )
-            
-            duration_ms = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
-            
-            # Check for filtered content
-            if response.get("filtered"):
-                structured_logger.log_agent_complete("salary_coach", None, duration_ms)
-                return self._create_filtered_result(response.get("response", ""))
-            
-            response_text = response.get("response", "")
-            
-            # Parse JSON response
-            parsed = parse_json_from_llm_response(response_text)
-            
-            if not parsed:
-                logger.error("Failed to parse salary coach response: %s", sanitize_log_value(response_text[:200]))
-                structured_logger.log_agent_error(
-                    "salary_coach", None, 
-                    Exception("JSON parse failed"), duration_ms
-                )
-                return self._create_parse_error_result(response_text, job_title)
-            
-            structured_logger.log_agent_complete("salary_coach", None, duration_ms)
-            
-            return {
-                "market_analysis": parsed.get("market_analysis", {}),
-                "strategy_overview": parsed.get("strategy_overview", {}),
-                "main_script": parsed.get("main_script", {}),
-                "pushback_responses": parsed.get("pushback_responses", []),
-                "alternative_asks": parsed.get("alternative_asks", []),
-                "email_template": parsed.get("email_template", {}),
-                "dos_and_donts": parsed.get("dos_and_donts", {"dos": [], "donts": []}),
-                "red_flags": parsed.get("red_flags", []),
-                "walk_away_point": parsed.get("walk_away_point", ""),
-                "final_tips": parsed.get("final_tips", []),
+
+        return await self._run(
+            prompt,
+            client_getter=get_gemini_client,
+            user_api_key=user_api_key,
+            model=model,
+            llm_provider=llm_provider,
+            max_tokens=LLM_MAX_TOKENS,
+            normalize=lambda parsed: {
+                "market_analysis": dict_field(parsed, "market_analysis"),
+                "strategy_overview": dict_field(parsed, "strategy_overview"),
+                "main_script": dict_field(parsed, "main_script"),
+                "pushback_responses": list_field(parsed, "pushback_responses"),
+                "alternative_asks": list_field(parsed, "alternative_asks"),
+                "email_template": dict_field(parsed, "email_template"),
+                "dos_and_donts": dict_field(parsed, "dos_and_donts") or {"dos": [], "donts": []},
+                "red_flags": list_field(parsed, "red_flags"),
+                "walk_away_point": str_field(parsed, "walk_away_point"),
+                "final_tips": list_field(parsed, "final_tips"),
                 "job_title": job_title,
                 "company_name": company_name,
                 "offered_salary": offered_salary,
-                "generated_at": datetime.now(timezone.utc).isoformat(),
-                "version": "1.0",
-            }
-            
-        except Exception as e:
-            logger.error("Salary negotiation strategy generation failed: %s", sanitize_log_value(str(e)), exc_info=True)
-            raise
+            },
+            filtered_result=self._create_filtered_result,
+            parse_error_result=lambda text: self._create_parse_error_result(text, job_title),
+        )
 
     def _create_filtered_result(self, filter_message: str) -> Dict[str, Any]:
         """Create a result when content was filtered."""
@@ -336,8 +308,6 @@ class SalaryCoachAgent:
             "final_tips": ["Please try again with different input"],
             "filtered": True,
             "filter_message": filter_message,
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "version": "1.0",
         }
 
     def _create_parse_error_result(
@@ -364,6 +334,4 @@ class SalaryCoachAgent:
             "final_tips": ["Review the raw analysis for guidance"],
             "job_title": job_title,
             "parse_error": True,
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "version": "1.0",
         }

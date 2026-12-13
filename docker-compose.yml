@@ -1,87 +1,23 @@
-# =============================================================================
-# LOCAL SELF-HOSTED DEPLOYMENT
-# =============================================================================
-# Runs RoleMule on your own computer — no GCP account needed.
+# RoleMule — one container, one volume, one port.
 #
-# Quick start:
-#   1. make start                       (auto-generates .env with secrets, then runs compose)
-#   2. The app container applies DB migrations, then starts uvicorn (docker-entrypoint.sh).
-#   3. Open http://localhost:8000
-#   4. Add your Gemini API key in Settings → AI Setup
+#   docker compose up -d
+#   open http://localhost:8000
 #
-# The DATABASE_URL and REDIS_URL in your .env are automatically overridden
-# to point at the postgres and redis containers below.
-# =============================================================================
+# No .env file, Redis, PostgreSQL, or external service is required.
+# Data (SQLite + secrets + resumes + backups) lives in the rolemule-data volume.
 
 services:
-
-  # ---------------------------------------------------------------------------
-  # PostgreSQL — application database
-  # ---------------------------------------------------------------------------
-  postgres:
-    image: postgres:17-alpine
+  rolemule:
+    image: ghcr.io/eliornl/rolemule:latest
+    container_name: rolemule
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
     environment:
-      POSTGRES_USER: applypilot
-      POSTGRES_PASSWORD: applypilot
-      POSTGRES_DB: applypilot
+      ROLEMULE_DATA_DIR: /app/data
+      ROLEMULE_MODE: local
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U applypilot"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  # ---------------------------------------------------------------------------
-  # Redis — caching, rate limiting, JWT revocation, auth tokens
-  # ---------------------------------------------------------------------------
-  redis:
-    image: redis:7.4-alpine
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  # ---------------------------------------------------------------------------
-  # RoleMule app
-  # ---------------------------------------------------------------------------
-  app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    ports:
-      - "8000:8000"
-    # Load everything from your .env file, then override the service URLs so
-    # they resolve inside the Docker network (not localhost).
-    env_file:
-      - .env
-    environment:
-      DATABASE_URL: postgresql+asyncpg://applypilot:applypilot@postgres:5432/applypilot
-      REDIS_URL: redis://redis:6379/0
-      BASE_URL: http://localhost:8000
-      ALLOWED_HOSTS: "localhost,127.0.0.1,0.0.0.0"
-      CORS_ORIGINS: "http://localhost:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      # Persist logs, uploads, and generated files outside the container
-      - ./logs:/app/logs
-      - ./uploads:/app/uploads
-      - ./generated:/app/generated
+      - rolemule-data:/app/data
 
 volumes:
-  postgres_data:
-  redis_data:
+  rolemule-data:

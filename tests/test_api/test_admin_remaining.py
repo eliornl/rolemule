@@ -35,7 +35,6 @@ class TestAdminDirectHandlers:
             )
             db.add(
                 WorkflowSession(
-                    id=uuid.uuid4(),
                     session_id=str(uuid.uuid4()),
                     user_id=uid,
                     workflow_status="completed",
@@ -70,7 +69,38 @@ class TestAdminDirectHandlers:
     @pytest.mark.asyncio
     async def test_get_metrics_internal_error(self) -> None:
         mock_db = AsyncMock()
-        mock_db.scalar = AsyncMock(side_effect=RuntimeError("db fail"))
+        mock_db.execute = AsyncMock(side_effect=RuntimeError("db fail"))
         with pytest.raises(APIError) as exc:
             await get_metrics(current_user={"id": "admin", "is_admin": True}, db=mock_db)
         assert exc.value.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_get_metrics_aggregates_rows(self) -> None:
+        # DB-free wiring check: users/workflows/applications conditional-sum
+        # rows map onto the response (3 queries total).
+        from types import SimpleNamespace
+
+        def _result(**row):
+            result = AsyncMock()
+            result.one = lambda: SimpleNamespace(**row)
+            return result
+
+        mock_db = AsyncMock()
+        mock_db.execute = AsyncMock(
+            side_effect=[
+                _result(total=10, new_last_30d=3, active_last_7d=4, email_verified=9),
+                _result(total=20, completed=15, failed=5, in_progress=0),
+                _result(total=7, new_last_30d=2),
+            ]
+        )
+        metrics = await get_metrics(current_user={"id": "admin", "is_admin": True}, db=mock_db)
+        assert metrics.users == {
+            "total": 10,
+            "new_last_30d": 3,
+            "active_last_7d": 4,
+            "email_verified": 9,
+        }
+        assert metrics.workflows.total == 20
+        assert metrics.workflows.success_rate_pct == 75.0
+        assert metrics.applications == {"total": 7, "new_last_30d": 2}
+        assert mock_db.execute.await_count == 3

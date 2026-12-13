@@ -100,7 +100,7 @@ See [SECURITY.md](SECURITY.md) for supported versions, scope, private reporting 
 | **[Homebrew](https://brew.sh)** | Not needed | Required (macOS only) | Not needed |
 | **Python 3.13+** | Pre-installed on macOS/Linux | Required | Required |
 | **Node.js 22+** | For running tests locally | Required (auto-installed) | Required |
-| **PostgreSQL 17 + Redis 7.4** | Docker provides them | Auto-installed by Homebrew | You provide them |
+| **SQLite + in-process cache** | Built in (single `data/rolemule.db` file) | Built in | Built in |
 
 ---
 
@@ -136,9 +136,9 @@ make docker-reset / just docker-reset  # stop + wipe all data
 
 ---
 
-### Option B — macOS no-Docker (Homebrew)
+### Option B — macOS no-Docker
 
-One command installs PostgreSQL and Redis via Homebrew, creates the database, and starts the app:
+No database/cache services to install — SQLite and the in-process cache are built in. One command initializes the schema and starts the app:
 
 ```bash
 git clone https://github.com/eliornl/rolemule.git
@@ -148,15 +148,15 @@ make start-local
 
 ```bash
 make start-local    # start everything
-make stop-local     # stop PostgreSQL and Redis when done
+make stop-local     # stop the app when done
 make dev            # restart just the app (services already running)
 ```
 
 ---
 
-### Option C — Manual (you provide PostgreSQL and Redis)
+### Option C — Manual (native, no external services)
 
-Use this if you already have PostgreSQL and Redis running. **Windows users:** use `just` instead of `make` (`winget install Casey.Just`).
+No PostgreSQL or Redis needed — SQLite and the in-process cache are built in. **Windows users:** use `just` instead of `make` (`winget install Casey.Just`).
 
 ```bash
 git clone https://github.com/eliornl/rolemule.git
@@ -164,7 +164,7 @@ cd rolemule
 make setup       # or: just setup   (Windows) — includes rolemule CLI in venv
 ```
 
-Edit `.env` — update `DATABASE_URL` and `REDIS_URL` to point at your local instances. `JWT_SECRET` and `ENCRYPTION_KEY` are already filled in by `make setup`.
+No `.env` editing required: `JWT_SECRET` and `ENCRYPTION_KEY` are auto-generated into `data/secrets.json` on first start. Copy `.env.local.example` to `.env` only to override defaults (e.g. `ROLEMULE_DATA_DIR`, `ALLOWED_HOSTS`).
 
 ```bash
 make migrate     # or: just migrate   — run database migrations
@@ -396,8 +396,8 @@ Globals (`window.escapeHtml`, `window.showConfirm`, etc.) are still set by entri
 ### New database column
 
 1. Add the field to the model in `models/database.py`
-2. Create a migration: `alembic revision --autogenerate -m "add <field> to <table>"`
-3. Test locally: `alembic upgrade head`
+2. Bump `CURRENT_VERSION` in `models/schema_version.py` and add the `MIGRATIONS[new]` SQL (rebuild affected tables to the new shape)
+3. Test locally: `make migrate` (applies pending versions with a pre-upgrade backup)
 4. Never edit an existing migration that has already been applied
 
 ---
@@ -459,7 +459,7 @@ Workflows under [`.github/workflows/`](.github/workflows/):
 
 | Workflow | What it checks |
 |----------|----------------|
-| `ci.yml` | **Ruff lint** (`ruff check .`), agent unit tests, API integration tests (Postgres + Redis), frontend build, security grep, E2E smoke tests |
+| `ci.yml` | **Ruff lint** (`ruff check .`), agent unit tests, API integration tests (SQLite + in-process LocalKV), frontend build, security grep, E2E smoke tests |
 | `codeql.yml` | **CodeQL** static analysis for Python and JavaScript (`security-and-quality` pack; config [`.github/codeql/codeql-config.yml`](.github/codeql/codeql-config.yml)) |
 
 **Repository security features** (Settings → Code security): Dependabot alerts + security updates, secret scanning + push protection, private vulnerability reporting, Code scanning.

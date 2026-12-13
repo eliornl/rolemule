@@ -505,9 +505,8 @@ def _salary_expectations_answer(prof: Dict[str, Any], field: AutofillFieldIn) ->
         return f"{lo_i}-{hi_i}"
     if hi_i is not None:
         return str(hi_i)
-    if lo_i is not None:
-        return str(lo_i)
-    return None
+    # lo_i is not None here: the both-None case returned above.
+    return str(lo_i)
 
 
 def _education_field_value(
@@ -772,8 +771,7 @@ def _years_experience_answer(
             if not m:
                 continue
             lo, hi = int(m.group(1)), int(m.group(2))
-            if lo <= years <= hi:
-                return opt
+            # In-range options already returned in the range scan above.
             dist = min(abs(years - lo), abs(years - hi))
             if best_dist is None or dist < best_dist:
                 best = opt

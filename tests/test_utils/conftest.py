@@ -12,10 +12,6 @@ import pytest
 
 # Stub GCP packages before utils modules import them.
 _GCP_STUBS = [
-    "google.cloud.tasks_v2",
-    "google.cloud.tasks_v2.services",
-    "google.cloud.tasks_v2.services.cloud_tasks",
-    "google.cloud.tasks_v2.types",
     "google.cloud.pubsub_v1",
     "google.cloud.error_reporting",
 ]

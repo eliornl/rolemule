@@ -15,11 +15,14 @@ from utils.llm.speak_stream import SpeakFieldStreamer
 from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.logging_config import sanitize_log_value
+from utils.text_processing import join_strs
+from utils.llm.constants import DEFAULT_MAX_TOKENS
 
 logger = logging.getLogger(__name__)
 
 LLM_TEMPERATURE: float = 0.55
-LLM_MAX_TOKENS: int = 16000
+LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS  # debrief (long per-answer reviews)
+TURN_MAX_TOKENS: int = 4096  # open/next_turn: short spoken line + scores/plan
 
 SpeakDeltaCallback = Callable[[str], Awaitable[None]]
 
@@ -227,6 +230,14 @@ Return ONLY JSON:
 """
 
 
+def _normalize_notes(raw: Any, fallback: Any = None) -> List[str]:
+    """Bound stored running notes (count + per-item length) to stop growth."""
+    source = raw if isinstance(raw, list) else fallback
+    if not isinstance(source, list):
+        return []
+    return [str(n)[:200] for n in source if str(n).strip()][:8]
+
+
 def _compact_dict(data: Optional[Dict[str, Any]], keys: List[str], limit: int = 1200) -> str:
     if not data:
         return "(none)"
@@ -235,6 +246,8 @@ def _compact_dict(data: Optional[Dict[str, Any]], keys: List[str], limit: int = 
         val = data.get(key)
         if val is None or val == "" or val == {} or val == []:
             continue
+        if isinstance(val, list):
+            val = join_strs(val)
         parts.append(f"{key}: {val}")
     text = "\n".join(parts)
     return text[:limit] if len(text) > limit else text
@@ -280,6 +293,8 @@ def _format_turns(turns: List[Dict[str, Any]], limit: int = MAX_PROMPT_TURNS) ->
 
 def _safe_score(value: Any, default: int = 5) -> int:
     """Clamp LLM score fields to 1–10; tolerate non-numeric junk."""
+    if isinstance(value, bool):
+        return default
     try:
         n = int(float(value))
     except (TypeError, ValueError):
@@ -330,11 +345,16 @@ def _answer_reviews_from_turns(
                 "question": last_q[:500],
                 "your_answer": text[:500],
                 "answer_score": 5,
-                "stronger_answer": (weakest_rewrite[:2000] if not out and weakest_rewrite else ""),
+                "stronger_answer": "",
             }
         )
         if len(out) >= 6:
             break
+    # weakest_rewrite is intentionally not attached to a shell: the debrief
+    # returns it top-level, and pairing it with an arbitrary answer would
+    # falsely claim that answer was the weakest. The parameter is retained
+    # for call-site compatibility.
+    _ = weakest_rewrite
     return out
 
 
@@ -406,13 +426,14 @@ class MockInterviewAgent:
         user_api_key: Optional[str],
         model: Optional[str],
         llm_provider: Optional[str],
+        max_tokens: int = LLM_MAX_TOKENS,
     ) -> Dict[str, Any]:
         self.gemini_client = await get_gemini_client()
         response = await self.gemini_client.generate(
             prompt=prompt,
             system=SYSTEM_CONTEXT,
             temperature=LLM_TEMPERATURE,
-            max_tokens=LLM_MAX_TOKENS,
+            max_tokens=max_tokens,
             user_api_key=user_api_key,
             provider=llm_provider,
             model=model,
@@ -448,6 +469,7 @@ class MockInterviewAgent:
         model: Optional[str],
         llm_provider: Optional[str],
         on_speak_delta: Optional[SpeakDeltaCallback] = None,
+        max_tokens: int = LLM_MAX_TOKENS,
     ) -> Dict[str, Any]:
         """
         Stream model tokens, emit speak deltas, then parse full JSON.
@@ -461,6 +483,7 @@ class MockInterviewAgent:
                 user_api_key=user_api_key,
                 model=model,
                 llm_provider=llm_provider,
+                max_tokens=max_tokens,
             )
 
         streamer = SpeakFieldStreamer()
@@ -470,7 +493,7 @@ class MockInterviewAgent:
                 prompt=prompt,
                 system=SYSTEM_CONTEXT,
                 temperature=LLM_TEMPERATURE,
-                max_tokens=LLM_MAX_TOKENS,
+                max_tokens=max_tokens,
                 user_api_key=user_api_key,
                 provider=llm_provider,
                 model=model,
@@ -501,6 +524,7 @@ class MockInterviewAgent:
                 user_api_key=user_api_key,
                 model=model,
                 llm_provider=llm_provider,
+                max_tokens=max_tokens,
             )
 
     async def open_session(
@@ -528,6 +552,10 @@ class MockInterviewAgent:
         style = (style or "").lower().strip()
         if style not in VALID_STYLES:
             style = "hr"
+        try:
+            duration_minutes = max(1, min(180, int(duration_minutes)))
+        except (TypeError, ValueError):
+            duration_minutes = 15
         style_pack = STYLE_PACKS[style]
         job_info = _compact_dict(
             job_analysis,
@@ -535,7 +563,15 @@ class MockInterviewAgent:
         )
         company_info = _compact_dict(
             company_research,
-            ["company_name", "overview", "culture_and_values", "interview_intelligence"],
+            [
+                "company_name",
+                "mission_vision",
+                "core_values",
+                "work_environment",
+                "typical_interview_process",
+                "industry",
+                "headquarters",
+            ],
         )
         profile_info = _compact_dict(
             user_profile,
@@ -565,6 +601,7 @@ class MockInterviewAgent:
                 model=model,
                 llm_provider=llm_provider,
                 on_speak_delta=on_speak_delta,
+                max_tokens=TURN_MAX_TOKENS,
             )
         else:
             result = await self._generate_json(
@@ -572,12 +609,13 @@ class MockInterviewAgent:
                 user_api_key=user_api_key,
                 model=model,
                 llm_provider=llm_provider,
+                max_tokens=TURN_MAX_TOKENS,
             )
         speak = str(result.get("speak") or "").strip()
         if not speak:
             speak = "Thanks for joining. Tell me a bit about yourself and why you're interested in this role."
         plan = _normalize_plan(result.get("plan"))
-        notes = result.get("running_notes") if isinstance(result.get("running_notes"), list) else []
+        notes = _normalize_notes(result.get("running_notes"))
         out = {
             "speak": speak,
             "act": result.get("act") or "next_question",
@@ -615,6 +653,10 @@ class MockInterviewAgent:
         style = (style or "").lower().strip()
         if style not in VALID_STYLES:
             style = "hr"
+        try:
+            seconds_remaining = int(seconds_remaining)
+        except (TypeError, ValueError):
+            seconds_remaining = 0
         plan_norm = _normalize_plan(plan)
         covered = list(covered_plan_ids or [])
         if seconds_remaining <= 0:
@@ -624,7 +666,7 @@ class MockInterviewAgent:
                 "scores": {"content": 5, "structure": 5, "clarity": 5},
                 "tip": "",
                 "covered_plan_ids": covered,
-                "running_notes": list(running_notes or []),
+                "running_notes": _normalize_notes(running_notes),
             }
         style_pack = STYLE_PACKS[style]
         job_info = _compact_dict(
@@ -652,6 +694,7 @@ class MockInterviewAgent:
                 model=model,
                 llm_provider=llm_provider,
                 on_speak_delta=on_speak_delta,
+                max_tokens=TURN_MAX_TOKENS,
             )
         else:
             result = await self._generate_json(
@@ -659,6 +702,7 @@ class MockInterviewAgent:
                 user_api_key=user_api_key,
                 model=model,
                 llm_provider=llm_provider,
+                max_tokens=TURN_MAX_TOKENS,
             )
         if result.get("error"):
             return {
@@ -669,7 +713,7 @@ class MockInterviewAgent:
                 "scores": {"content": 5, "structure": 5, "clarity": 5},
                 "tip": "",
                 "covered_plan_ids": covered,
-                "running_notes": list(running_notes or []),
+                "running_notes": _normalize_notes(running_notes),
             }
         act = str(result.get("act") or "next_question").lower().strip()
         if act not in ("follow_up", "next_question", "wrap_up"):
@@ -697,7 +741,7 @@ class MockInterviewAgent:
             if pid not in merged_covered:
                 merged_covered.append(pid)
         tip = _tip_from_scores(result.get("tip"), scores)
-        notes = result.get("running_notes") if isinstance(result.get("running_notes"), list) else list(running_notes or [])
+        notes = _normalize_notes(result.get("running_notes"), fallback=running_notes)
         return {
             "speak": speak,
             "act": act,
@@ -737,7 +781,7 @@ class MockInterviewAgent:
             style=style,
             style_pack=style_pack,
             job_info=job_info,
-            transcript_full=transcript_full[:8000],
+            transcript_full=transcript_full[-8000:],
         )
         result = await self._generate_json(
             prompt,
@@ -758,7 +802,7 @@ class MockInterviewAgent:
             weakest = str(weakest or "")
         if not answer_reviews:
             answer_reviews = _answer_reviews_from_turns(turns, weakest)
-        return {
+        debrief_result = {
             "overall_score": _safe_score(result.get("overall_score")),
             "scores": {
                 "content": _safe_score(scores.get("content")),
@@ -774,3 +818,7 @@ class MockInterviewAgent:
             "summary": str(result.get("summary") or ""),
             "generated_at": datetime.now(timezone.utc).isoformat(),
         }
+        # Filtered/parse failures must not look like a mediocre-but-real debrief.
+        if result.get("error"):
+            debrief_result["error"] = result["error"]
+        return debrief_result

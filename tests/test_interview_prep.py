@@ -235,7 +235,7 @@ We are looking for a Senior Python Developer to join our growing engineering tea
 Requirements:
 - 5+ years of Python development experience
 - Strong knowledge of FastAPI or Django
-- Experience with PostgreSQL and Redis
+- Experience with SQLite (no external DB/cache services)
 - AWS or GCP cloud experience preferred
 - Strong problem solving skills
 

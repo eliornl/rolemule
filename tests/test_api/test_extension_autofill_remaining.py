@@ -54,14 +54,12 @@ async def _seed_user_with_profile() -> tuple[uuid.UUID, str]:
 
         db.add(
             UserWorkflowPreferences(
-                id=uuid.uuid4(),
                 user_id=uid,
                 preferred_provider="ollama",
             )
         )
         db.add(
             UserProfile(
-                id=uuid.uuid4(),
                 user_id=uid,
                 professional_title="Engineer",
                 years_experience=4,

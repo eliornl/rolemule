@@ -11,7 +11,9 @@ import logging
 
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Response
 from pydantic import BaseModel, Field, field_validator
-from utils.logging_config import get_structured_logger, mask_email, sanitize_log_value
+from types import SimpleNamespace
+
+from utils.logging_config import mask_email, sanitize_log_value
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, case, or_, exists
 
@@ -70,7 +72,6 @@ DEFAULT_SORT_ORDER: str = SORT_DESCENDING
 # =============================================================================
 
 logger: logging.Logger = logging.getLogger(__name__)
-structured_logger = get_structured_logger(__name__)
 settings = get_settings()
 router: APIRouter = APIRouter()
 
@@ -294,20 +295,33 @@ async def list_applications(
         result = await db.execute(query)
         applications = result.scalars().all()
 
-        # Batch-load all workflow sessions for this page in a single query
+        # Batch-load only the session fields the list needs (fallbacks) in a single
+        # query — loading full sessions would drag every agent JSONB blob (and the
+        # profile snapshot / job text) into the dashboard's hottest endpoint.
         session_ids = [app.session_id for app in applications if app.session_id]
         workflow_sessions_map: Dict[str, Any] = {}
         if session_ids:
             ws_result = await db.execute(
-                select(WorkflowSession).where(WorkflowSession.session_id.in_(session_ids))
+                select(
+                    WorkflowSession.session_id,
+                    WorkflowSession.job_analysis,
+                    WorkflowSession.profile_matching,
+                    WorkflowSession.workflow_status,
+                ).where(WorkflowSession.session_id.in_(session_ids))
             )
-            for ws in ws_result.scalars().all():
-                workflow_sessions_map[ws.session_id] = ws
+            for sid, job_analysis, profile_matching, workflow_status in ws_result.all():
+                workflow_sessions_map[sid] = SimpleNamespace(
+                    job_analysis=job_analysis,
+                    profile_matching=profile_matching,
+                    workflow_status=workflow_status,
+                )
 
-        # Format applications for response
+        # Format applications for response (list rows don't ship workflow_data)
         formatted_applications = []
         for app in applications:
-            formatted_app = await _format_application_response(app, db, workflow_sessions_map)
+            formatted_app = await _format_application_response(
+                app, db, workflow_sessions_map, include_workflow_data=False
+            )
             formatted_applications.append(formatted_app)
 
         has_next: bool = (page - 1) * per_page + per_page < total
@@ -322,6 +336,8 @@ async def list_applications(
             has_prev=has_prev,
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error('Failed to list applications: %s', sanitize_log_value(e), exc_info=True)
         raise internal_error("Failed to list applications")
@@ -587,6 +603,8 @@ async def get_application_stats(
             response_rate=round(response_rate, 1),
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error('Failed to get application stats: %s', sanitize_log_value(e), exc_info=True)
         raise internal_error("Failed to get application statistics")
@@ -695,17 +713,21 @@ async def _format_application_response(
     application: JobApplication,
     db: AsyncSession,
     workflow_sessions_map: Optional[Dict[str, Any]] = None,
+    include_workflow_data: bool = True,
 ) -> ApplicationResponse:
     """Format application for API response.
 
     Args:
         application: The JobApplication ORM object.
         db: Database session (used only when workflow_sessions_map is not provided).
-        workflow_sessions_map: Optional pre-loaded {session_id: WorkflowSession} map.
+        workflow_sessions_map: Optional pre-loaded {session_id: session} map.
             Pass this when formatting a list of applications to avoid N+1 queries.
+            Values only need job_analysis / profile_matching / workflow_status.
+        include_workflow_data: When False (list endpoint), fallbacks still apply
+            but the full session dict is not serialized into the response.
     """
     session_id = application.session_id
-    workflow_data = {}
+    workflow_session = None
 
     if session_id:
         try:
@@ -716,27 +738,29 @@ async def _format_application_response(
                     select(WorkflowSession).where(WorkflowSession.session_id == session_id)
                 )
                 workflow_session = result.scalar_one_or_none()
-
-            if workflow_session:
-                workflow_data = workflow_session.to_dict()
         except Exception as e:
             logger.error('Error fetching workflow session data: %s', sanitize_log_value(e), exc_info=True)
 
-    # Fallback to workflow session data when application fields are missing
+    workflow_data = {}
+    if include_workflow_data and workflow_session is not None and hasattr(workflow_session, "to_dict"):
+        workflow_data = workflow_session.to_dict()
+
+    # Fallback to workflow session data when application fields are missing.
+    # match_score is derived from profile_matching (no denormalized column).
     job_title = application.job_title
     company_name = application.company_name
-    match_score = application.match_score
+    match_score = None
     app_status = application.status
 
-    if workflow_data:
-        job_analysis = workflow_data.get("job_analysis", {})
+    if workflow_session is not None:
+        job_analysis = getattr(workflow_session, "job_analysis", None) or {}
         if not job_title and job_analysis:
             job_title = job_analysis.get("job_title")
         if not company_name and job_analysis:
             company_name = job_analysis.get("company_name")
 
         # Fix status: sync application status with workflow status when out of date
-        ws_status = workflow_data.get("workflow_status", "")
+        ws_status = getattr(workflow_session, "workflow_status", "") or ""
         if app_status == ApplicationStatus.PROCESSING.value:
             if ws_status == "completed":
                 app_status = ApplicationStatus.COMPLETED.value
@@ -745,7 +769,7 @@ async def _format_application_response(
 
         # Fallback match score from profile matching
         if match_score is None:
-            profile_matching = workflow_data.get("profile_matching", {})
+            profile_matching = getattr(workflow_session, "profile_matching", None) or {}
             if profile_matching:
                 final_scores = profile_matching.get("final_scores", {})
                 if final_scores:

@@ -220,3 +220,16 @@ async def test_trace_span_records_exceptions(monkeypatch: pytest.MonkeyPatch) ->
 def test_get_current_span_when_otel_available(monkeypatch: pytest.MonkeyPatch) -> None:
     fakes = _install_fake_otel(monkeypatch)
     assert tracing.get_current_span() is fakes["span"]
+
+
+def test_tracing_import_with_opentelemetry_available(monkeypatch) -> None:
+    """Reloading with (fake) otel packages installed takes the success branch."""
+    import importlib
+
+    _install_fake_otel(monkeypatch)
+    try:
+        reloaded = importlib.reload(tracing)
+        assert reloaded._OTEL_AVAILABLE is True
+    finally:
+        # Restore the real (unavailable) state for subsequent tests.
+        importlib.reload(tracing)

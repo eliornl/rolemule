@@ -353,7 +353,7 @@ class TestProfileMatchingAdditional:
 
     @pytest.mark.asyncio
     async def test_process_timeout_sets_error_and_raises(self, workflow_state):
-        """TimeoutError during matching should store error result and re-raise."""
+        """TimeoutError during matching propagates; no partial result is written."""
         mock_client = AsyncMock()
         mock_client.generate.side_effect = asyncio.TimeoutError()
 
@@ -363,4 +363,6 @@ class TestProfileMatchingAdditional:
             with pytest.raises(asyncio.TimeoutError):
                 await agent.process(workflow_state)
 
-        assert workflow_state["profile_matching"]["error"] is True
+        # Agents return partial updates and never mutate state on failure —
+        # the workflow node wrapper owns failure bookkeeping.
+        assert workflow_state.get("profile_matching") is None
