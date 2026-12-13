@@ -194,8 +194,8 @@ class TestListApplicationsExtended:
             assert resp.status_code == 200, resp.text
             body = resp.json()
             assert body["total"] >= 1
-            for app in body["applications"]:
-                assert app["status"].lower() == "applied"
+            for application in body["applications"]:
+                assert application["status"].lower() == "applied"
         finally:
             await client.aclose()
             _clear_overrides()

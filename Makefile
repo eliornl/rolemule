@@ -9,7 +9,7 @@
 # Native development:
 #   make setup && make start-local
 
-.PHONY: start start-image start-local stop-local setup dev test cli-test lint clean clean-frontend \
+.PHONY: start start-image start-local stop-local setup dev test cli-test lint check-rules clean clean-frontend \
         build-frontend package migrate migrate-status backup db-reset \
         docker-build docker-up docker-up-d docker-down docker-logs docker-reset \
         _ensure_docker
@@ -119,6 +119,9 @@ cli-test:
 
 lint:
 	$(PYTHON) -m ruff check .
+
+check-rules:
+	$(PYTHON) scripts/check_rules.py
 
 # Copy the data directory (SQLite, secrets, resumes) to a tarball.
 backup:

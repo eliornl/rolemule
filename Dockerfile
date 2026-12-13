@@ -11,7 +11,7 @@
 # -----------------------------------------------------------------------------
 # STAGE 0: Frontend asset build (legacy esbuild + Vite/TS page entries)
 # -----------------------------------------------------------------------------
-FROM node:22-slim AS frontend-builder
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS frontend-builder
 
 WORKDIR /app/ui
 COPY ui/package.json ui/package-lock.json ./
@@ -29,7 +29,7 @@ RUN npm run build
 # -----------------------------------------------------------------------------
 # STAGE 1: Python dependency builder
 # -----------------------------------------------------------------------------
-FROM python:3.13-alpine AS builder
+FROM python:3.13-alpine@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d AS builder
 
 WORKDIR /app
 RUN apk add --no-cache build-base linux-headers
@@ -45,7 +45,7 @@ RUN grep -v -e '^langgraph-checkpoint-sqlite==' -e '^sqlite-vec==' requirements.
 # -----------------------------------------------------------------------------
 # STAGE 2: Runtime
 # -----------------------------------------------------------------------------
-FROM python:3.13-alpine AS runtime
+FROM python:3.13-alpine@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d AS runtime
 
 WORKDIR /app
 
