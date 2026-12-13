@@ -20,7 +20,7 @@ An arrow sits between **every** pair of sections (9×). Markup: `<div class="sec
 - Refresh procedure: replace PNGs in `ui/static/img/screenshots/` **and** run `scripts/sync_marketing_site_assets.sh` for `site/` (app needs no build for screenshots; Pages does need the sync).
 
 ## Animation / TS behavior (`landing.ts`)
-`animate-fade-up` + `delay-1..8` revealed by `IntersectionObserver{threshold:.1}`; `navbar-scrolled` class at `scrollY>50`. Landing is the **only** page loading `js/app.js` (`window.app`) — dashboard pages must not assume it (`frontend-js-strict.mdc`).
+`animate-fade-up` + `delay-1..8` revealed by `IntersectionObserver{threshold:.1}`; `navbar-scrolled` class at `scrollY>50`. Landing is the **only** page loading the `app` bundle (entry `ui/src/pages/app.ts`, provides `window.app`) — dashboard pages must not assume it (`frontend-js-strict.mdc`).
 
 ## Navbar
 8 links + 2 CTAs (`partials/navbar_landing.html`), `navbar-expand-xl` only (`mobile-responsive.mdc`).

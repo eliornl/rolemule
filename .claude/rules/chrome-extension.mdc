@@ -6,13 +6,13 @@ alwaysApply: false
 
 # Chrome Extension
 
-Structure: `extension/popup/` (html/css/js + `vendor/` local FontAwesome+Outfit fonts), `extension/background/service-worker.js`, `extension/content/content.js` (job-page **detection/feedback**, not extraction), `extension/lib/` (`extract-page-content.js` ~3.1k lines, `form-autofill.js` ~4.5k, `linkedin-*.js`), `extension/icons/` (`generate_icons.py` — face-only small sizes; inline Pillow one-liners are obsolete), `PUBLISHING.md`. Exact internals live in those files; this file keeps contracts + traps. Logo: `../icons/brand-icon.png`. Version must sync: `manifest.json` ↔ `popup.html`.
+Structure: `extension/popup/` (html/css/js + `vendor/` local FontAwesome+Outfit fonts), `extension/background/service-worker.js`, `extension/content/content.js` (registered **only on app hosts** — extracts title/company + answers `GET_JOB_INFO` + relays web-app auth; real job-board extraction is the injected `lib/extract-page-content.js`), `extension/lib/` (`extract-page-content.js` ~3.1k lines, `form-autofill.js` ~4.5k, `linkedin-*.js`), `extension/icons/` (`generate_icons.py` — face-only favicon scaled to **all** sizes incl. 128; inline Pillow one-liners obsolete), `PUBLISHING.md`, `README.md`. Exact internals live in those files; this file keeps contracts + traps. Logo: `../icons/brand-icon.png`. Version must sync: `manifest.json` ↔ `popup.html`.
 
 ## Configuration (both files, keep in sync)
-Dev/prod API base toggle + `jaa_api_url` localStorage override exist in **both** `popup.js` and `service-worker.js` — changing one without the other breaks the context-menu path. Service worker refreshes/caches the extension token on a 55-min cycle; `401` handling per file comments.
+Dev/prod API base toggle + `jaa_api_url` override (stored in `chrome.storage.local`, **not** `localStorage`) exist in **both** `popup.js` and `service-worker.js` — changing one without the other breaks the context-menu path. Write asymmetry: only the service worker writes `jaa_api_url` (popup reads it but its `saveCredentials` stores only token/user). Service worker refreshes/caches the extension token on a 55-min cycle; `401` handling per file comments.
 
 ## Manifest
-`host_permissions`: `<all_urls>`-scoped job-board hosts plus `*.a.run.app`, `api.ashbyhq.com`, `linkedin.com`, and optional `https://*/*` (`manifest.json` canonical — read before editing). A LinkedIn **MAIN-world** content script is registered separately.
+`host_permissions` is exactly four entries (`manifest.json` canonical — read before editing): `https://*.a.run.app/*`, `http://localhost:8000/*`, `https://api.ashbyhq.com/*`, `https://www.linkedin.com/*` (www-only — no `<all_urls>`, no job-board hosts). `https://*/*` is a separate `optional_host_permissions` key. A LinkedIn **MAIN-world** content script is registered separately.
 
 ## Submit paths — CORRECTED (the old "popup sends only job_text" non-negotiable is false)
 - **Popup** (`buildExtensionWorkflowFormData`, `popup.js`): multipart FormData with `job_text`, `source=extension`, `source_url=tab.url`, and **gated** `detected_title` (only if plausible per `isPlausibleJobTitle` + not an unreliable browser-tab title) / `detected_company` (≤200 chars).
@@ -21,12 +21,12 @@ Dev/prod API base toggle + `jaa_api_url` localStorage override exist in **both**
 - Canonical dedupe/failure text: `rolemule-core.mdc`.
 
 ## Extraction principles (`lib/extract-page-content.js`)
-Priorities: explicit text selection (≥100 chars) ≥ named connectors (Ashby etc.) > page heuristics; async double-run for late-rendered pages; confidence scoring gates acceptance. `MAX_EXTRACT_CHARS = 50000`. LinkedIn subsystem: MAIN-world voyager hook, guest-prefetch injection with 750ms wait (`service-worker.js`), guest-API extraction + job-id needle matching (`extract-page-content.js`) — treat as one unit when debugging LinkedIn failures; selector minutiae live in the lib file, not here.
+Priority (per lib header): explicit text selection (≥100 chars) → schema.org JobPosting JSON-LD → LinkedIn voyager/structured → DOM pool (connectors like Ashby merely **add candidates** to the same scored pool — not a separate tier). Async double-run for late-rendered pages; winner chosen by length. Confidence scores are popup-UX heuristics only (tips) — they do **not** gate acceptance server-side; the submit gate is extracted length (<100 rejected). `MAX_EXTRACT_CHARS = 50000`. LinkedIn subsystem: MAIN-world voyager hook, guest-prefetch injection + 750ms wait in **both** `popup.js` and `service-worker.js`, guest-API extraction + job-id needle matching (`extract-page-content.js`) — treat as one unit when debugging LinkedIn failures; selector minutiae live in the lib file, not here.
 
 ## Autofill (`lib/form-autofill.js` + popup wiring)
 - Apply entry point (global): `__jaaApplyAutofillWithRematch` (`form-autofill.js`, wired in `popup.js`) — the `…AssignmentsWithRematchAsync` name in old rules does not exist.
 - Blocked input types are a choke point enforced server-side too (`api/extension_autofill.py`); map endpoint rate limit 15/hr (200/hr DEBUG).
-- Entity decoding in extension JS: **numeric references only**, never `innerHTML` decoding of user strings (`codeql-security-scanning.mdc`).
+- Entity decoding: **autofill** (`form-autofill.js`) is numeric-references-only; extraction's `htmlToPlainText` decodes via a scratch `innerHTML` element — scoped there, don't copy the pattern into autofill/popup (`codeql-security-scanning.mdc`).
 
 ## Popup UI invariants
-Popup sections: extract/submit, autofill, success, error, extraction-status (`popup.html`). Notifications use the **inline** `#popupNotification` bar (never fixed toast), sized 14px/120px (`popup.css`); message set via `textContent` (old `innerHTML` snippet was unsafe — `showToast` takes a `durationMs` param). Design tokens/CSS: `popup.css` canonical.
+Popup sections (`popup.html`): login/auth, job-detection, extract/submit, autofill, success, error, extraction-status, quick-links, footer. Notifications use the **inline** `#popupNotification` bar (never fixed toast), sized 14px/120px (`popup.css`); the message is set via `textContent` (the bar's static skeleton still uses `innerHTML` — `showToast` takes a `durationMs` param). Design tokens/CSS: `popup.css` canonical.

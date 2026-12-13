@@ -13,9 +13,9 @@ alwaysApply: false
 - Email identity is case-insensitive: `String(255, collation="NOCASE"), unique` (`models/database.py` User) — login uniqueness depends on it.
 - Engine pragmas (`utils/database.py`): `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`. Test engines may lack FK enforcement — don't rely on cascades in tests.
 
-## Soft delete
-All main entities carry `deleted_at`; queries filter `deleted_at IS NULL`. Partial indexes use the same predicate (e.g. `uq_user_job_company_active` on `(user_id, job_title, company_name)` — SQLite partial-index matching is on raw values, so normalize before write: `rolemule-core.mdc`).
-Index/CHECK inventory (canonical: `models/database.py` — read it, don't trust memory): workflow indexes incl. `ix_workflow_user_updated`; non-partial `ix_job_applications_session_id` (`index=True`, no predicate); CHECKs `ck_workflow_status`, `ck_job_applications_status`, password-hash CHECK (below), prefs CHECKs.
+## Soft delete — JobApplication ONLY
+**Only `JobApplication` carries `deleted_at`** — `User`, `UserProfile`, `UserWorkflowPreferences`, `WorkflowSession`, `UserResumeAsset`, `PersonalAccessToken` have none (hard-delete flows cover them). JobApplication queries filter `deleted_at IS NULL` (list/visibility paths; note export and deletion-count queries deliberately include soft-deleted rows). Partial indexes are all on `job_applications` with the same predicate (e.g. `uq_user_job_company_active` on `(user_id, job_title, company_name)` — SQLite partial-index matching is on raw values, so normalize before write: `rolemule-core.mdc`).
+Index/CHECK inventory (canonical: `models/database.py` — read it, don't trust memory): workflow indexes incl. `ix_workflow_user_updated`; non-partial `ix_job_applications_session_id` (`index=True`, no predicate); CHECKs `ck_workflow_status`, `ck_job_applications_status`, `ck_users_local_auth_has_password` (below), prefs CHECKs (`ck_prefs_*`).
 Note tables the old rule inventory missed: `personal_access_tokens` (`token_hash` unique String(64), `expires_at`, `revoked_at`) and `UserResumeAsset` (one row per user, PK/FK to user).
 
 ## JSON mutability
@@ -30,15 +30,15 @@ Traps worth keeping (full field table lives in `models/database.py` — don't re
 `WorkflowSession` identity fields vs derived fields (title/company fallbacks from `job_analysis`): canonical comments in `models/database.py` — dashboard visibility uses an `EXISTS` subquery excluding `failed` sessions (`api/applications.py`, `rolemule-core.mdc`), not a JOIN.
 
 ## Schema versioning (replaces Alembic — delete any alembic instruction you meet)
-- Entry: `ensure_schema()` (`models/schema_version.py`, called from `utils/database.py`), `CURRENT_VERSION` stamp via `PRAGMA user_version`; migrations are atomic functions in the contiguous `MIGRATIONS` list; pre-versioning DBs baseline at v1; **newer DB (stamp > current) is rejected before `create_all`**; backup keeps 3.
-- New column: model change with `server_default` mirroring the Python `default=` **+** bump `CURRENT_VERSION` + add `MIGRATIONS[new]` + update `EXPECTED_COLUMNS` pin (`tests/test_db_migrations.py` — also the drift guard; run it). `make migrate` / `scripts/init_db.py` are the entry points.
-- Password CHECK: `password_hash` must be NULL or match the bcrypt pattern (`models/database.py`) — Google-only users have NULL.
+- Entry: `ensure_schema()` (`models/schema_version.py`, called from `utils/database.py`), `CURRENT_VERSION` stamp via `PRAGMA user_version`. `MIGRATIONS` is a `dict[int, list[str]]` of **raw SQL statement lists** keyed by version (contiguous, enforced); `_apply_migration` runs each version inside `BEGIN IMMEDIATE…COMMIT` with the stamp in-transaction — per-version atomic, but the chain commits version-by-version (not all-or-nothing). Pre-versioning DBs baseline at v1; **newer DB (stamp > current) is rejected before `create_all`**; backup keeps 3 (`BACKUP_KEEP`).
+- New column: model edit + bump `CURRENT_VERSION` + add `MIGRATIONS[new]` SQL matching the fresh shape + update `EXPECTED_COLUMNS` pin (`tests/test_db_migrations.py` — also the drift guard; run it). For non-nullable columns give `server_default` mirroring the Python `default=`; nullable columns (e.g. v3 BYOK) need neither. `make migrate` / `scripts/init_db.py` are the entry points.
+- Password CHECK (`ck_users_local_auth_has_password`): `auth_method IN ('local','google') AND (auth_method != 'local' OR password_hash IS NOT NULL)` — local users must have **some** hash; google may have NULL or any value. There is **no** bcrypt-pattern CHECK anywhere (format is enforced at hash time in `api/auth.py`); Google-new-user `password_hash=None` is creation convention, not DB-enforced.
 
 ## Relationships & loading
-Follow the model comments in `models/database.py` (e.g. `noload(User.profile)` where counts must not trigger lazy loads — patterns in `utils/auth.py`, `utils/personal_access_tokens.py`). For admin checks use the `require_admin` dependency (`utils/auth.py`), never inline `is_admin` tests.
+Follow the model comments in `models/database.py` (e.g. `noload(User.profile)` in auth lookups — the returned dict never reads `.profile`, so skip the `selectin` extra SELECT per call; patterns in `utils/auth.py`, `utils/personal_access_tokens.py`). For admin checks use the `require_admin` dependency (`utils/auth.py`), never inline `is_admin` tests.
 
 ## Upserts — prefs canonical pattern (single statement)
-Create-on-first-PATCH only; **GET never writes** a prefs row (`api/profile.py`). Use a savepoint (`begin_nested()`) around insert-and-handle-conflict — never bare `db.add()` blindly (that was a rule bug). Nullable PATCH fields (`preferred_provider`, `preferred_model`) use `model_fields_set` so explicit `null` clears them; valid values/defaults: `api/profile.py` + `models/database.py` (read, don't restate).
+**GET never writes** a prefs row; the PATCH endpoint creates-on-first-write via savepoint (`begin_nested()`, `api/profile.py`). But prefs-first-creation is **not PATCH-exclusive**: `POST /api-key` also creates a row (bare `db.add()`, no savepoint) — don't claim exclusivity as an invariant, and prefer the savepoint pattern in new code. Nullable PATCH fields (`preferred_provider`, `preferred_model`) use `model_fields_set` so explicit `null` clears them; valid values/defaults: `api/profile.py` + `models/database.py` (read, don't restate).
 
 ## Deletion & cleanup
 - Account deletion: bulk-delete explicit child tables in FK-safe order (`api/profile.py` — canonical implementation; ordering principle only here). `clear-data` deletes **only** applications + sessions (account/profile/prefs/resume/PATs survive) — never conflate the two.
