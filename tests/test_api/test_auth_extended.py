@@ -157,7 +157,7 @@ def fake_redis() -> FakeRedis:
 
 @pytest.fixture
 def patch_redis(fake_redis: FakeRedis):
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=fake_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=fake_redis)):
         yield fake_redis
 
 

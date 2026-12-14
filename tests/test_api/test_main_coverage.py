@@ -30,7 +30,7 @@ class TestMainLifespan:
             patch("main.connect_to_database", AsyncMock()),
             patch("main.get_initialized_workflow", AsyncMock()),
             patch("main._cleanup_orphaned_sessions", AsyncMock()),
-            patch("utils.redis_client.connect_to_redis", AsyncMock()),
+            patch("utils.local_kv.connect_to_redis", AsyncMock()),
             patch.object(Path, "mkdir"),
         ):
             async with lifespan(app):
@@ -66,7 +66,7 @@ class TestMainLifespan:
             patch("main.connect_to_database", AsyncMock()),
             patch("main.get_initialized_workflow", AsyncMock()),
             patch("main._cleanup_orphaned_sessions", AsyncMock()),
-            patch("utils.redis_client.connect_to_redis", AsyncMock()),
+            patch("utils.local_kv.connect_to_redis", AsyncMock()),
             patch.object(Path, "mkdir"),
             patch("main.close_database_connection", AsyncMock(side_effect=RuntimeError("shutdown fail"))),
             patch("main.close_redis_connection", AsyncMock()),
@@ -83,7 +83,7 @@ class TestMainLifespan:
             patch("main.connect_to_database", AsyncMock()),
             patch("main.get_initialized_workflow", AsyncMock()),
             patch("main._cleanup_orphaned_sessions", AsyncMock(side_effect=RuntimeError("cleanup fail"))),
-            patch("utils.redis_client.connect_to_redis", AsyncMock()),
+            patch("utils.local_kv.connect_to_redis", AsyncMock()),
             patch.object(Path, "mkdir"),
         ):
             async with lifespan(app):
@@ -296,7 +296,7 @@ class TestMainBranchCoverage:
             patch("main.connect_to_database", AsyncMock()),
             patch("main.get_initialized_workflow", AsyncMock()),
             patch("main._cleanup_orphaned_sessions", AsyncMock()),
-            patch("utils.redis_client.connect_to_redis", AsyncMock()),
+            patch("utils.local_kv.connect_to_redis", AsyncMock()),
             patch.object(Path, "mkdir", autospec=True, side_effect=_record_mkdir),
         ):
             async with lifespan(app):

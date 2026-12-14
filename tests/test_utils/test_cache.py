@@ -8,11 +8,6 @@ import pytest
 import utils.cache as cache_mod
 
 
-@pytest.fixture(autouse=True)
-def reset_fallback_limiter():
-    cache_mod._fallback_limiter._store.clear()
-    yield
-    cache_mod._fallback_limiter._store.clear()
 
 
 def test_generate_hash() -> None:
@@ -140,16 +135,16 @@ async def test_check_rate_limit_redis_exceeded(mock_redis) -> None:
         assert remaining == 0
 
 
+
+
 @pytest.mark.asyncio
-async def test_check_rate_limit_fallback_when_redis_down() -> None:
+async def test_check_rate_limit_fails_open_when_redis_down() -> None:
+    """No cache -> not enforced (fail open); LocalKV cannot be down in prod."""
     with patch.object(cache_mod, "get_redis_or_none", AsyncMock(return_value=None)):
-        allowed, remaining = await cache_mod.check_rate_limit("fb:1", limit=2, window_seconds=60)
-        assert allowed is True
-        allowed2, _ = await cache_mod.check_rate_limit("fb:1", limit=2, window_seconds=60)
-        assert allowed2 is True
-        allowed3, rem3 = await cache_mod.check_rate_limit("fb:1", limit=2, window_seconds=60)
-        assert allowed3 is False
-        assert rem3 == 0
+        for _ in range(3):
+            allowed, remaining = await cache_mod.check_rate_limit("fb:1", limit=2, window_seconds=60)
+            assert allowed is True
+            assert remaining == 2
 
 
 @pytest.mark.asyncio
@@ -164,24 +159,8 @@ async def test_check_rate_limit_with_headers(mock_redis) -> None:
         assert result.get_headers()["X-RateLimit-Limit"] == "10"
 
 
-@pytest.mark.asyncio
-async def test_in_memory_rate_limiter_window_reset() -> None:
-    limiter = cache_mod._InMemoryRateLimiter()
-    allowed, _, _ = await limiter.check("id", 1, 1)
-    assert allowed is True
-    import time
-    limiter._store["id"] = (1, time.time() - 1)
-    allowed2, _, _ = await limiter.check("id", 1, 1)
-    assert allowed2 is True
 
 
-def test_in_memory_rate_limiter_cleanup() -> None:
-    import time
-    limiter = cache_mod._InMemoryRateLimiter()
-    limiter._store = {"old": (1, time.time() - 10), "new": (1, time.time() + 60)}
-    limiter._cleanup()
-    assert "old" not in limiter._store
-    assert "new" in limiter._store
 
 
 @pytest.mark.asyncio

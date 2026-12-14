@@ -307,7 +307,7 @@ async def verify_websocket_token(token: str) -> Optional[Dict[str, Any]]:
     iat: Optional[float] = payload.get("iat")
     if user_id_str and iat is not None:
         try:
-            from utils.redis_client import get_redis_client
+            from utils.local_kv import get_redis_client
             redis_client = await get_redis_client()
             if redis_client:
                 inv_ts = await redis_client.get(f"{_INVALIDATED_PREFIX}{user_id_str}")

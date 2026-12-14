@@ -289,3 +289,43 @@ def reset_local_kv() -> None:
     """Clear the singleton (tests)."""
     global _local_kv
     _local_kv = None
+
+
+# -- Cache-client facade -----------------------------------------------------
+# Historically these lived in utils/redis_client.py (kept name while 30
+# modules imported them). The store is in-process LocalKV; the facade
+# names are retained so callers read the same as with a Redis client.
+
+
+async def get_redis_client() -> Any:
+    """Return the process-wide in-memory KV store."""
+    return get_local_kv()
+
+
+async def connect_to_redis() -> Any:
+    """Initialise the cache backend (no network connection)."""
+    return get_local_kv()
+
+
+async def check_redis_health() -> bool:
+    """Ping the in-process store."""
+    try:
+        return bool(await get_local_kv().ping())
+    except Exception as e:
+        import logging
+
+        from utils.logging_config import sanitize_log_value
+
+        logging.getLogger(__name__).error(
+            "Cache health check failed: %s", sanitize_log_value(e), exc_info=True
+        )
+        return False
+
+
+async def close_redis_connection() -> None:
+    """Release the in-process store.
+
+    State is intentionally not cleared here: shutdown helpers may still read
+    cached workflow state, and the process is exiting anyway.
+    """
+    return None

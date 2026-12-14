@@ -73,7 +73,7 @@ def fake_redis() -> FakeRedis:
 
 @pytest.fixture
 def patch_redis(fake_redis: FakeRedis):
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=fake_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=fake_redis)):
         yield fake_redis
 
 
@@ -184,13 +184,13 @@ class TestRedisHelpers:
 
     @pytest.mark.asyncio
     async def test_store_reset_token_no_redis(self):
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
             assert await _store_reset_token("u@example.com", "tok123") is False
 
     @pytest.mark.asyncio
     async def test_store_reset_token_exception(self):
         with patch(
-            "utils.redis_client.get_redis_client",
+            "utils.local_kv.get_redis_client",
             AsyncMock(side_effect=RuntimeError("redis down")),
         ):
             assert await _store_reset_token("u@example.com", "tok123") is False
@@ -199,10 +199,10 @@ class TestRedisHelpers:
     async def test_consume_reset_token_paths(self, patch_redis):
         patch_redis._store["password_reset:tok"] = "u@example.com"
         assert await _consume_reset_token("tok") == "u@example.com"
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
             assert await _consume_reset_token("missing") is None
         with patch(
-            "utils.redis_client.get_redis_client",
+            "utils.local_kv.get_redis_client",
             AsyncMock(side_effect=RuntimeError("boom")),
         ):
             assert await _consume_reset_token("tok") is None
@@ -217,13 +217,13 @@ class TestRedisHelpers:
 
     @pytest.mark.asyncio
     async def test_store_verification_token_no_redis(self):
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
             assert await _store_verification_token("a@b.com", "123456") is False
 
     @pytest.mark.asyncio
     async def test_store_verification_token_exception(self):
         with patch(
-            "utils.redis_client.get_redis_client",
+            "utils.local_kv.get_redis_client",
             AsyncMock(side_effect=RuntimeError("redis")),
         ):
             assert await _store_verification_token("a@b.com", "123456") is False
@@ -242,10 +242,10 @@ class TestRedisHelpers:
         patch_redis.delete = _delete_fail  # type: ignore[method-assign]
         assert await _consume_verification_token("111111") == "x@y.com"
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
             assert await _consume_verification_token("nope") is None
         with patch(
-            "utils.redis_client.get_redis_client",
+            "utils.local_kv.get_redis_client",
             AsyncMock(side_effect=RuntimeError("err")),
         ):
             assert await _consume_verification_token("nope") is None
@@ -559,7 +559,7 @@ class TestOAuthCoverage:
     @pytest.mark.asyncio
     async def test_google_login_redis_store_failure(self):
         with patch("api.auth.settings", _oauth_mock_settings(True)), patch(
-            "utils.redis_client.get_redis_client",
+            "utils.local_kv.get_redis_client",
             AsyncMock(side_effect=RuntimeError("redis")),
         ):
             with pytest.raises(Exception) as exc:
@@ -569,7 +569,7 @@ class TestOAuthCoverage:
     @pytest.mark.asyncio
     async def test_google_login_redis_unavailable(self):
         with patch("api.auth.settings", _oauth_mock_settings(True)), patch(
-            "utils.redis_client.get_redis_client", AsyncMock(return_value=None)
+            "utils.local_kv.get_redis_client", AsyncMock(return_value=None)
         ):
             with pytest.raises(Exception) as exc:
                 await google_login(_mock_request(), None)
@@ -593,7 +593,7 @@ class TestOAuthCoverage:
     @pytest.mark.asyncio
     async def test_google_callback_redis_unavailable(self, patch_redis):
         with patch("api.auth.settings", _oauth_mock_settings(True)), patch(
-            "utils.redis_client.get_redis_client", AsyncMock(return_value=None)
+            "utils.local_kv.get_redis_client", AsyncMock(return_value=None)
         ):
             resp = await google_callback(
                 _mock_request(), code="c", state="s", error=None, db=_NullSessionLocal()
@@ -829,7 +829,7 @@ class TestOAuthCoverage:
         with patch("api.auth.settings", _oauth_mock_settings(True)), patch(
             "api.auth.httpx.AsyncClient", return_value=_oauth_http_mocks()
         ), patch("utils.email_service.get_email_service") as mock_email, patch(
-            "utils.redis_client.get_redis_client", AsyncMock(return_value=None)
+            "utils.local_kv.get_redis_client", AsyncMock(return_value=None)
         ):
             mock_email.return_value.is_configured.return_value = False
             resp = await google_callback(
@@ -851,7 +851,7 @@ class TestOAuthCoverage:
 
     @pytest.mark.asyncio
     async def test_exchange_code_redis_unavailable(self):
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
             with pytest.raises(Exception) as exc:
                 await exchange_oauth_code(ExchangeCodeRequest(code="abc"))
         assert exc.value.status_code == 503
@@ -914,7 +914,7 @@ class TestOAuthCoverage:
         uid, email = await _create_user()
         try:
             with patch("api.auth.settings", _oauth_mock_settings(True)), patch(
-                "utils.redis_client.get_redis_client", AsyncMock(return_value=None)
+                "utils.local_kv.get_redis_client", AsyncMock(return_value=None)
             ):
                 with pytest.raises(Exception) as exc:
                     await link_google_account(
@@ -1569,7 +1569,7 @@ class TestAuthCoverageRemaining:
                 return_value=_oauth_http_mocks(
                     userinfo_body={"id": gid, "email": email, "name": "Linker"}
                 ),
-            ), patch("utils.redis_client.get_redis_client", side_effect=_get_redis):
+            ), patch("utils.local_kv.get_redis_client", side_effect=_get_redis):
                 async with _NullSessionLocal() as db:
                     resp = await google_callback(
                         _mock_request(), code="c", state=state, error=None, db=db
@@ -1628,7 +1628,7 @@ class TestAuthCoverageRemaining:
         try:
             async with _NullSessionLocal() as db:
                 with patch("api.auth.settings", _oauth_mock_settings(True)), patch(
-                    "utils.redis_client.get_redis_client",
+                    "utils.local_kv.get_redis_client",
                     AsyncMock(side_effect=RuntimeError("redis")),
                 ):
                     with pytest.raises(Exception) as exc:
@@ -1945,7 +1945,7 @@ class TestAuthCoverageRemaining:
         with patch("api.auth.settings", _oauth_mock_settings(True)), patch(
             "api.auth.httpx.AsyncClient", return_value=_oauth_http_mocks()
         ), patch("utils.email_service.get_email_service") as mock_email, patch(
-            "utils.redis_client.get_redis_client", side_effect=_get_redis
+            "utils.local_kv.get_redis_client", side_effect=_get_redis
         ):
             mock_email.return_value.is_configured.return_value = False
             async with _NullSessionLocal() as db:

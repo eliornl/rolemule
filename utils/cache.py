@@ -8,13 +8,12 @@ import json
 import hashlib
 import logging
 import asyncio
-import time
 from time import perf_counter
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List, TypeVar
 
 from config.settings import get_settings
-from utils.redis_client import get_redis_client
+from utils.local_kv import get_redis_client
 from utils.logging_config import get_structured_logger, mask_email, sanitize_log_value
 
 # =============================================================================
@@ -48,7 +47,7 @@ CACHE_PREFIX_COMPUTE_LOCK = "computing"
 TTL_JOB_ANALYSIS = 60 * 60 * 24  # 24 hours
 TTL_COMPANY_RESEARCH = 60 * 60 * 24 * 7  # 7 days
 TTL_USER_PROFILE = 60 * 5  # 5 minutes
-TTL_WORKFLOW_STATE = 2  # 2 seconds — shorter than 3s poll interval so every poll sees fresh current_agent
+TTL_WORKFLOW_STATE = 10  # 10 seconds — writer now populates cache, poll is 5s
 TTL_LLM_RESPONSE = 60 * 60  # 1 hour
 TTL_RATE_LIMIT = 60  # 1 minute
 TTL_INTERVIEW_PREP = 60 * 60 * 24 * 7  # 7 days
@@ -76,56 +75,6 @@ _CACHE_REQUIRED_FIELDS: Dict[str, List[str]] = {
     CACHE_PREFIX_HIRING_OUTREACH: ["version", "contacts", "fallback"],
     CACHE_PREFIX_TOOL_RESULT: [],
 }
-
-
-# =============================================================================
-# IN-MEMORY FALLBACK RATE LIMITER
-# =============================================================================
-
-
-class _InMemoryRateLimiter:
-    """
-    Fallback rate limiter that runs entirely in-process when Redis is unavailable.
-
-    This prevents Redis outages from becoming a free pass for unlimited requests.
-    Accuracy is limited to a single process/replica — use only as a last resort.
-    """
-
-    def __init__(self) -> None:
-        self._store: Dict[str, tuple] = {}  # identifier -> (count, window_end)
-        self._lock = asyncio.Lock()
-
-    async def check(
-        self, identifier: str, limit: int, window_seconds: int
-    ) -> tuple:
-        """
-        Check and increment rate limit counter.
-
-        Returns:
-            Tuple of (allowed, remaining, reset_seconds)
-        """
-        async with self._lock:
-            now = time.time()
-            count, window_end = self._store.get(identifier, (0, now + window_seconds))
-
-            if now > window_end:
-                count = 0
-                window_end = now + window_seconds
-
-            if count >= limit:
-                return False, 0, max(1, int(window_end - now))
-
-            count += 1
-            self._store[identifier] = (count, window_end)
-            return True, limit - count, max(1, int(window_end - now))
-
-    def _cleanup(self) -> None:
-        """Evict expired windows to prevent unbounded memory growth."""
-        now = time.time()
-        self._store = {k: v for k, v in self._store.items() if v[1] > now}
-
-
-_fallback_limiter = _InMemoryRateLimiter()
 
 
 # =============================================================================
@@ -702,7 +651,7 @@ async def invalidate_user_llm_cache(user_id: str) -> int:
     Returns:
         Number of cache keys deleted (0 if the cache is unavailable or no keys exist).
     """
-    from utils.redis_client import get_redis_client
+    from utils.local_kv import get_redis_client
 
     redis_client = await get_redis_client()
     if not redis_client:
@@ -791,6 +740,9 @@ def _get_llm_cache_key(
     system: Optional[str] = None,
     user_id: Optional[str] = None,
     provider: Optional[str] = None,
+    model: Optional[str] = None,
+    temperature: Optional[float] = None,
+    use_grounding: bool = False,
 ) -> str:
     """
     Generate versioned cache key for LLM response.
@@ -800,7 +752,9 @@ def _get_llm_cache_key(
     Omit user_id only for purely public/shared prompts (e.g. job descriptions).
 
     Provider is included so switching LLM_PROVIDER cannot return another
-    backend's cached text for the same prompt.
+    backend's cached text for the same prompt. Model, temperature, and
+    grounding are included so the same prompt under different generation
+    settings does not collide.
     """
     try:
         from utils.llm.availability import active_llm_provider
@@ -808,7 +762,7 @@ def _get_llm_cache_key(
         provider_part = provider or active_llm_provider()
     except Exception:
         provider_part = provider or "gemini"
-    content = f"{provider_part}:{system or ''}:{prompt}"
+    content = f"{provider_part}:{model}:{temperature}:{use_grounding}:{system or ''}:{prompt}"
     content_hash = generate_hash(content)
     if user_id:
         return f"{CACHE_VERSION}:{CACHE_PREFIX_LLM_RESPONSE}:{user_id}:{content_hash}"
@@ -820,6 +774,9 @@ async def get_cached_llm_response(
     system: Optional[str] = None,
     user_id: Optional[str] = None,
     provider: Optional[str] = None,
+    model: Optional[str] = None,
+    temperature: Optional[float] = None,
+    use_grounding: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """
     Get cached LLM response.
@@ -830,11 +787,22 @@ async def get_cached_llm_response(
         user_id: User UUID — provide whenever the prompt contains personal content
                  (resumes, cover letters) to prevent cross-user cache hits.
         provider: Explicit provider name for cache scoping
+        model: Model name used for the generation (part of the cache key)
+        temperature: Sampling temperature used (part of the cache key)
+        use_grounding: Whether search grounding was enabled (part of the cache key)
 
     Returns:
         Cached LLM response or None
     """
-    key = _get_llm_cache_key(prompt, system, user_id, provider=provider)
+    key = _get_llm_cache_key(
+        prompt,
+        system,
+        user_id,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+        use_grounding=use_grounding,
+    )
     t0 = perf_counter()
     cached = await cache_get(key)
     latency_ms = (perf_counter() - t0) * 1000
@@ -860,6 +828,9 @@ async def cache_llm_response(
     system: Optional[str] = None,
     user_id: Optional[str] = None,
     provider: Optional[str] = None,
+    model: Optional[str] = None,
+    temperature: Optional[float] = None,
+    use_grounding: bool = False,
 ) -> bool:
     """
     Cache LLM response.
@@ -870,11 +841,22 @@ async def cache_llm_response(
         system: System message (optional)
         user_id: User UUID — must match the value passed to get_cached_llm_response.
         provider: Explicit provider name for cache scoping
+        model: Model name used for the generation (part of the cache key)
+        temperature: Sampling temperature used (part of the cache key)
+        use_grounding: Whether search grounding was enabled (part of the cache key)
 
     Returns:
         True if cached successfully
     """
-    key = _get_llm_cache_key(prompt, system, user_id, provider=provider)
+    key = _get_llm_cache_key(
+        prompt,
+        system,
+        user_id,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+        use_grounding=use_grounding,
+    )
     return await cache_set(key, response, TTL_LLM_RESPONSE)
 
 
@@ -1489,8 +1471,9 @@ async def check_rate_limit(
     """
     Check if rate limit is exceeded.
 
-    Falls back to in-memory limiting when Redis is unavailable so that a
-    Redis outage does not silently disable all rate limits.
+    Fails open (not enforced) when the cache is unavailable — the
+    in-process LocalKV cannot be unavailable in production, so this is
+    a defensive path only.
 
     Args:
         identifier: Unique identifier (e.g., "user_id:endpoint")
@@ -1503,9 +1486,8 @@ async def check_rate_limit(
     try:
         redis = await get_redis_or_none()
         if not redis:
-            logger.warning("Cache unavailable — using in-memory rate limiter fallback")
-            allowed, remaining, _ = await _fallback_limiter.check(identifier, limit, window_seconds)
-            return allowed, remaining
+            logger.warning("Cache unavailable — rate limit not enforced")
+            return True, limit
 
         key = f"{CACHE_PREFIX_RATE_LIMIT}:{identifier}"
 
@@ -1523,9 +1505,8 @@ async def check_rate_limit(
         return True, remaining
         
     except Exception as e:
-        logger.warning("Rate limit check error: %s — using in-memory fallback", sanitize_log_value(str(e)))
-        allowed, remaining, _ = await _fallback_limiter.check(identifier, limit, window_seconds)
-        return allowed, remaining
+        logger.warning("Rate limit check error: %s — rate limit not enforced", sanitize_log_value(str(e)))
+        return True, limit
 
 
 async def check_rate_limit_with_headers(
@@ -1536,8 +1517,9 @@ async def check_rate_limit_with_headers(
     """
     Check rate limit and return full result with header info.
 
-    Falls back to in-memory limiting when Redis is unavailable so that a
-    Redis outage does not silently disable all rate limits.
+    Fails open (not enforced) when the cache is unavailable — the
+    in-process LocalKV cannot be unavailable in production, so this is
+    a defensive path only.
 
     Args:
         identifier: Unique identifier (e.g., "user_id:endpoint")
@@ -1550,15 +1532,12 @@ async def check_rate_limit_with_headers(
     try:
         redis = await get_redis_or_none()
         if not redis:
-            logger.warning("Cache unavailable — using in-memory rate limiter fallback")
-            allowed, remaining, reset_secs = await _fallback_limiter.check(
-                identifier, limit, window_seconds
-            )
+            logger.warning("Cache unavailable — rate limit not enforced")
             return RateLimitResult(
-                allowed=allowed,
+                allowed=True,
                 limit=limit,
-                remaining=remaining,
-                reset_seconds=reset_secs,
+                remaining=limit,
+                reset_seconds=window_seconds,
             )
 
         key = f"{CACHE_PREFIX_RATE_LIMIT}:{identifier}"
@@ -1588,15 +1567,12 @@ async def check_rate_limit_with_headers(
         )
         
     except Exception as e:
-        logger.error("Rate limit check error: %s — using in-memory fallback", sanitize_log_value(str(e)), exc_info=True)
-        allowed, remaining, reset_secs = await _fallback_limiter.check(
-            identifier, limit, window_seconds
-        )
+        logger.error("Rate limit check error: %s — rate limit not enforced", sanitize_log_value(str(e)), exc_info=True)
         return RateLimitResult(
-            allowed=allowed,
+            allowed=True,
             limit=limit,
-            remaining=remaining,
-            reset_seconds=reset_secs,
+            remaining=limit,
+            reset_seconds=window_seconds,
         )
 
 
@@ -1628,24 +1604,19 @@ async def increment_rate_limit(
     try:
         redis = await get_redis_or_none()
         if not redis:
-            await _fallback_limiter.check(identifier, 1, window_seconds)
+            logger.warning("Cache unavailable — rate limit increment skipped")
             return
 
         key = f"{CACHE_PREFIX_RATE_LIMIT}:{identifier}"
-        current = await redis.get(key)
-        current_count = int(current) if current else 0
-        pipe = redis.pipeline()
-        pipe.incr(key)
-        if current_count == 0:
-            pipe.expire(key, window_seconds)
-        await pipe.execute()
+        new_count = await redis.incr(key)
+        if new_count == 1:
+            await redis.expire(key, window_seconds)
 
     except Exception as e:
         logger.warning(
-            "Rate limit increment error: %s — using in-memory fallback",
+            "Rate limit increment error: %s",
             sanitize_log_value(str(e)),
         )
-        await _fallback_limiter.check(identifier, 1, window_seconds)
 
 
 # =============================================================================

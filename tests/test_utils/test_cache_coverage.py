@@ -7,7 +7,6 @@ import pytest
 
 from utils.cache import (
     _CacheMetrics,
-    _fallback_limiter,
     cache_delete,
     cache_delete_pattern,
     cache_tool_result,
@@ -31,11 +30,6 @@ from utils.cache import (
 )
 
 
-@pytest.fixture(autouse=True)
-def reset_fallback_limiter():
-    _fallback_limiter._store.clear()
-    yield
-    _fallback_limiter._store.clear()
 
 
 @pytest.mark.asyncio
@@ -180,7 +174,7 @@ async def test_cache_tool_result_error(mock_redis) -> None:
 async def test_invalidate_user_llm_cache_scan_error() -> None:
     mock_redis = AsyncMock()
     mock_redis.scan = AsyncMock(side_effect=RuntimeError("scan fail"))
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
         assert await invalidate_user_llm_cache("u1") == 0
 
 
@@ -310,7 +304,7 @@ async def test_cache_job_analysis_success(mock_redis) -> None:
 
 @pytest.mark.asyncio
 async def test_invalidate_user_llm_cache_no_redis() -> None:
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
         assert await invalidate_user_llm_cache("user-1") == 0
 
 

@@ -186,7 +186,7 @@ class TestStartWorkflowDirect:
         mock_rc = AsyncMock()
         mock_rc.set = AsyncMock(return_value=True)
         mock_rc.delete = AsyncMock()
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_rc)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_rc)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
             async with _NullSessionLocal() as db:
@@ -215,7 +215,7 @@ class TestStartWorkflowDirect:
             job_url="https://example.com/careers/role-1",
         )
         bg = BackgroundTasks()
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
             async with _NullSessionLocal() as db:
@@ -239,7 +239,7 @@ class TestStartWorkflowDirect:
     async def test_start_extension_source(self, wf_user_bundle):
         uid, email, user_dict = wf_user_bundle
         bg = BackgroundTasks()
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
             async with _NullSessionLocal() as db:
@@ -263,7 +263,7 @@ class TestStartWorkflowDirect:
     async def test_start_dispatches_background_task(self, wf_user_bundle):
         uid, email, user_dict = wf_user_bundle
         bg = BackgroundTasks()
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             async with _NullSessionLocal() as db:
                 await start_workflow(
@@ -288,7 +288,7 @@ class TestStartWorkflowDirect:
         uid, email, user_dict = wf_user_bundle
         mock_rc = AsyncMock()
         mock_rc.set = AsyncMock(return_value=False)
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_rc)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_rc)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
@@ -312,7 +312,7 @@ class TestStartWorkflowDirect:
         uid, email, user_dict = wf_user_bundle
         big = b"x" * (6 * 1024 * 1024)
         upload = UploadFile(filename="job.txt", file=io.BytesIO(big))
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
@@ -348,7 +348,7 @@ class TestStartWorkflowDirect:
         upload = _RecordingUpload(
             filename="job.txt", file=io.BytesIO(b"x" * (MAX_FILE_SIZE + 100))
         )
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
@@ -372,7 +372,7 @@ class TestStartWorkflowDirect:
     async def test_start_txt_invalid_utf8_upload(self, wf_user_bundle):
         uid, email, user_dict = wf_user_bundle
         upload = UploadFile(filename="job.txt", file=io.BytesIO(b"\xff\xfe"))
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
@@ -397,7 +397,7 @@ class TestStartWorkflowDirect:
         email = f"noprof-{uid.hex[:8]}@example.com"
         await _ensure_user(uid, email=email)
         user_dict = _user_dict(uid, email)
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
@@ -424,7 +424,7 @@ class TestStartWorkflowDirect:
                 update(User).where(User.id == uid).values(gemini_api_key_encrypted="enc")
             )
             await db.commit()
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("utils.encryption.decrypt_api_key", side_effect=ValueError("bad key")), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
@@ -469,7 +469,7 @@ class TestStartWorkflowDirect:
                 prefs.auto_generate_documents = True
                 prefs.preferred_provider = "ollama"
             await db.commit()
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
             async with _NullSessionLocal() as db:
@@ -516,7 +516,7 @@ class TestStartWorkflowDirect:
             await db.commit()
         mock_rc = AsyncMock()
         mock_rc.delete = AsyncMock()
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_rc)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_rc)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError) as exc:
@@ -543,7 +543,7 @@ class TestStartWorkflowDirect:
         mock_rc = AsyncMock()
         mock_rc.set = AsyncMock(return_value=True)
         mock_rc.delete = AsyncMock()
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_rc)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_rc)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch(
                  "api.workflow._find_duplicate_active_application",
@@ -1294,7 +1294,7 @@ class TestWorkflowFinalLineCoverage:
         from tests.test_api.test_workflow_extended import _clear_llm_prefs
 
         await _clear_llm_prefs(uid)
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch(
                  "config.settings.get_settings",
                  return_value=_mock_settings(gemini_api_key=None),
@@ -1320,7 +1320,7 @@ class TestWorkflowFinalLineCoverage:
     @pytest.mark.asyncio
     async def test_start_discards_invalid_job_url(self, wf_user_bundle):
         uid, _, user_dict = wf_user_bundle
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
             async with _NullSessionLocal() as db:
@@ -1345,7 +1345,7 @@ class TestWorkflowFinalLineCoverage:
         uid, _, user_dict = wf_user_bundle
         docx = _make_docx_bytes(LONG_JOB_TEXT)
         upload = UploadFile(filename="job.docx", file=io.BytesIO(docx))
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow.extract_text_from_docx", return_value=LONG_JOB_TEXT), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
@@ -1618,7 +1618,7 @@ class TestWorkflowBranchCompletion:
         _, _, user_dict = wf_user_bundle
         mock_rc = AsyncMock()
         mock_rc.set = AsyncMock(side_effect=ConnectionError("redis down"))
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_rc)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_rc)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
             async with _NullSessionLocal() as db:
@@ -1644,7 +1644,7 @@ class TestWorkflowBranchCompletion:
         mock_rc = AsyncMock()
         mock_rc.set = AsyncMock(return_value=True)
         mock_rc.delete = AsyncMock(side_effect=RuntimeError("del fail"))
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_rc)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_rc)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
             async with _NullSessionLocal() as db:
@@ -1691,7 +1691,7 @@ class TestWorkflowBranchCompletion:
             await db.commit()
         mock_rc = AsyncMock()
         mock_rc.delete = AsyncMock(side_effect=RuntimeError("del fail"))
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_rc)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_rc)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
@@ -1716,7 +1716,7 @@ class TestWorkflowBranchCompletion:
         mock_rc = AsyncMock()
         mock_rc.set = AsyncMock(return_value=True)
         mock_rc.delete = AsyncMock(side_effect=RuntimeError("del fail"))
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_rc)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_rc)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch(
                  "api.workflow._find_duplicate_active_application",

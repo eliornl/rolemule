@@ -28,7 +28,7 @@ from utils.database import (
     close_database_connection,
 )
 from utils.llm_client import check_gemini_health, close_gemini_client
-from utils.redis_client import check_redis_health, close_redis_connection, connect_to_redis
+from utils.local_kv import check_redis_health, close_redis_connection, connect_to_redis
 from utils.logging_config import setup_logging, log_startup_info, sanitize_log_value
 from utils.request_middleware import RequestLoggingMiddleware, SlowRequestMiddleware
 from api.auth import router as auth_router

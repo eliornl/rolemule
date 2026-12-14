@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Auth Patterns
 
-Stores are in-process `LocalKV` via the `utils/redis_client.py` shim — there is **no Redis server** (`caching-redis.mdc` canonical). `get_redis_client()` always returns the singleton in production, so the "missing client" branches below are unreachable outside tests/mocks; op exceptions are the realistic failure path.
+Stores are in-process `LocalKV` (`utils/local_kv.py`, incl. the `get_redis_client()` facade) — there is **no Redis server** (`caching-redis.mdc` canonical). `get_redis_client()` always returns the singleton in production, so the "missing client" branches below are unreachable outside tests/mocks; op exceptions are the realistic failure path.
 
 ## JWT
 - `_make_jwt` (`api/auth.py`) sets `type` from its `token_type` parameter (default `"access"`; all current callers use the default) plus `exp/iat/nbf/jti`. `create_access_token` (`utils/auth.py`, no non-test callers) sets `exp/iat/nbf/jti` but **no `type`** — validators must tolerate absent type (`_validate_jwt_token` does). Do not claim "every token has type."

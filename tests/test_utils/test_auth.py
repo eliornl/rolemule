@@ -70,7 +70,7 @@ def test_create_access_token_has_jti_and_exp() -> None:
 async def test_revoke_token_success(mock_redis) -> None:
     get_security_settings()
     token = create_access_token({"sub": "u1", "email": "a@b.com"})
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
         assert await revoke_token(token) is True
         mock_redis.setex.assert_awaited()
 
@@ -78,7 +78,7 @@ async def test_revoke_token_success(mock_redis) -> None:
 @pytest.mark.asyncio
 async def test_revoke_token_no_redis() -> None:
     token = create_access_token({"sub": "u1", "email": "a@b.com"})
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
         assert await revoke_token(token) is False
 
 
@@ -97,7 +97,7 @@ async def test_revoke_expired_token_noop() -> None:
 
 @pytest.mark.asyncio
 async def test_invalidate_all_user_tokens(mock_redis) -> None:
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
         assert await invalidate_all_user_tokens(str(uuid.uuid4())) is True
 
 
@@ -171,7 +171,7 @@ async def test_get_current_user_uses_header_when_no_query_token(mock_redis) -> N
     req = _make_request()
     creds = MagicMock(credentials=token)
 
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
         info = await get_current_user(req, credentials=creds, db=db)
     assert info["email"] == "ok@example.com"
 
@@ -207,7 +207,7 @@ async def test_revoke_token_missing_jti() -> None:
 
 @pytest.mark.asyncio
 async def test_invalidate_all_user_tokens_no_redis() -> None:
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
         assert await invalidate_all_user_tokens(str(uuid.uuid4())) is False
 
 
@@ -215,7 +215,7 @@ async def test_invalidate_all_user_tokens_no_redis() -> None:
 async def test_invalidate_all_user_tokens_redis_error() -> None:
     mock_redis = AsyncMock()
     mock_redis.set = AsyncMock(side_effect=RuntimeError("fail"))
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
         assert await invalidate_all_user_tokens(str(uuid.uuid4())) is False
 
 
@@ -240,7 +240,7 @@ async def test_get_current_user_with_complete_profile_ok() -> None:
 async def test_is_token_revoked_when_redis_unavailable() -> None:
     from utils.auth import _is_token_revoked
 
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
         assert await _is_token_revoked("jti-123") is True
 
 
@@ -268,7 +268,7 @@ async def test_validate_jwt_rejects_revoked_token(mock_redis) -> None:
 
     uid = uuid.uuid4()
     token = create_access_token({"sub": str(uid), "email": "a@b.com"})
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
         mock_redis.get = AsyncMock(return_value="1")
         assert await _validate_jwt_token(token, AsyncMock()) is None
 
@@ -279,7 +279,7 @@ async def test_validate_jwt_rejects_pre_invalidation_token(mock_redis) -> None:
 
     uid = uuid.uuid4()
     token = create_access_token({"sub": str(uid), "email": "a@b.com"})
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
         mock_redis.get = AsyncMock(side_effect=[None, str(int(datetime.now(timezone.utc).timestamp()) + 100)])
         assert await _validate_jwt_token(token, AsyncMock()) is None
 
@@ -306,7 +306,7 @@ async def test_validate_jwt_rejects_on_invalidation_check_error() -> None:
 
     token = create_access_token({"sub": str(uid), "email": "ok@example.com"})
     with patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)), \
-         patch("utils.redis_client.get_redis_client", AsyncMock(side_effect=RuntimeError("redis down"))):
+         patch("utils.local_kv.get_redis_client", AsyncMock(side_effect=RuntimeError("redis down"))):
         info = await _validate_jwt_token(token, db)
     assert info is None
 
@@ -315,7 +315,7 @@ async def test_validate_jwt_rejects_on_invalidation_check_error() -> None:
 async def test_invalidate_all_user_tokens_ttl_covers_remember_me(mock_redis) -> None:
     """Marker TTL must outlive the longest (remember-me ×30) token lifetime."""
     sec = get_security_settings()
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
         assert await invalidate_all_user_tokens(str(uuid.uuid4())) is True
     _key, _value, kwargs = mock_redis.set.await_args.args[0], mock_redis.set.await_args.args[1], mock_redis.set.await_args.kwargs
     expected = sec.jwt_config["expire_hours"] * 30 * 3600 + 60
@@ -350,7 +350,7 @@ async def test_validate_jwt_rejects_unverified_user_when_verification_required()
 
     patches = [
         patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
-        patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)),
+        patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)),
     ]
     for p in patches:
         p.start()
@@ -417,7 +417,7 @@ async def test_validate_jwt_user_not_found() -> None:
     db = AsyncMock()
     db.execute = AsyncMock(return_value=mock_result)
     with patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)), \
-         patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+         patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
         assert await _validate_jwt_token(token, db) is None
 
 
@@ -431,7 +431,7 @@ async def test_revoke_token_generic_exception() -> None:
 async def test_is_token_revoked_on_redis_error() -> None:
     from utils.auth import _is_token_revoked
 
-    with patch("utils.redis_client.get_redis_client", AsyncMock(side_effect=RuntimeError("redis fail"))):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(side_effect=RuntimeError("redis fail"))):
         assert await _is_token_revoked("jti-abc") is True
 
 
@@ -443,5 +443,5 @@ async def test_validate_jwt_unexpected_error() -> None:
     db = AsyncMock()
     db.execute = AsyncMock(side_effect=RuntimeError("db down"))
     with patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)), \
-         patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+         patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
         assert await _validate_jwt_token(token, db) is None

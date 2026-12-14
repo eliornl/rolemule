@@ -26,7 +26,7 @@ async def is_maintenance_mode() -> bool:
         True if maintenance mode is enabled, False otherwise
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         
         if redis_client:
@@ -46,7 +46,7 @@ async def get_maintenance_info() -> dict:
         Dictionary with enabled status, message, and estimated end time
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         
         if redis_client:
@@ -89,7 +89,7 @@ async def enable_maintenance_mode(
         True if successfully enabled
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         
         if redis_client:
@@ -127,7 +127,7 @@ async def disable_maintenance_mode() -> bool:
         True if successfully disabled
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         
         if redis_client:
@@ -149,8 +149,7 @@ async def disable_maintenance_mode() -> bool:
 MAINTENANCE_BYPASS_PATHS = [
     "/api/v1/admin/maintenance",           # Admin maintenance endpoint
     "/api/v1/auth/verify",                 # Token verification (for admin check)
-    "/api/health",                         # Health check
-    "/api/ready",                          # Readiness check
+    "/health",                             # Health check (always respond)
     "/maintenance",                        # Maintenance page itself
     "/static/",                            # Static assets
     "/favicon.ico",                        # Favicon

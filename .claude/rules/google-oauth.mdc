@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Google OAuth
 
-Store is in-process `LocalKV` via the `utils/redis_client.py` shim (no Redis server — `caching-redis.mdc`). State TTL 600s, exchange-code TTL 30s. GETDEL consumption is a lock-guarded pop in `LocalKV`, not Redis ≥6.2 — same one-use guarantee, different mechanism.
+Store is in-process `LocalKV` (`utils/local_kv.py`) (no Redis server — `caching-redis.mdc`). State TTL 600s, exchange-code TTL 30s. GETDEL consumption is a lock-guarded pop in `LocalKV`, not Redis ≥6.2 — same one-use guarantee, different mechanism.
 
 ## Configuration
 Configured ⇔ `settings.is_google_oauth_configured` (client ID + secret present). ⚠️ `GOOGLE_OAUTH_ENABLED` env field is **inert** — nothing reads it (only the `/oauth/status` response key reuses the name). Setting it alone does nothing. Client secret never reaches the frontend.

@@ -265,7 +265,7 @@ async def revoke_token(token: str) -> bool:
         True if the token was successfully blocklisted, False otherwise.
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         payload: Dict[str, Any] = jwt.decode(
             token,
             security_settings.jwt_config["secret_key"],
@@ -314,7 +314,7 @@ async def invalidate_all_user_tokens(user_id: str) -> bool:
         True if the key was stored, False on Redis error.
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         from datetime import datetime, timezone
         redis_client = await get_redis_client()
         if redis_client:
@@ -356,7 +356,7 @@ async def _is_token_revoked(jti: str) -> bool:
         True if the token has been revoked (or Redis is unreachable), False otherwise.
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         if redis_client:
             result = await redis_client.get(f"{_BLOCKLIST_PREFIX}{jti}")
@@ -417,7 +417,7 @@ async def _validate_jwt_token(
         iat: Optional[float] = payload.get("iat")
         if user_id_for_check and iat is not None:
             try:
-                from utils.redis_client import get_redis_client
+                from utils.local_kv import get_redis_client
                 redis_client = await get_redis_client()
                 if redis_client:
                     inv_key = f"{_INVALIDATED_PREFIX}{user_id_for_check}"

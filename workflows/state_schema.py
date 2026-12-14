@@ -20,79 +20,8 @@ class InputMethod(str, Enum):
     EXTENSION = "extension"  # Content extracted via Chrome extension
 
 
-@dataclass
-class UserProfile:
-    """User profile data structure."""
-
-    # Basic user information
-    user_id: str
-    full_name: str
-    email: str
-    city: str
-    state: str
-    country: str
-    years_experience: int
-    is_student: bool
-    professional_title: str
-    summary: str
-
-    # Profile sections
-    work_experience: List[Dict[str, Any]]
-    skills: List[str]
-
-    # Job preferences
-    desired_salary_range: Dict[str, Any]
-    desired_company_sizes: List[str]
-    job_types: List[str]
-    work_arrangements: List[str]
-    willing_to_relocate: bool
-    requires_visa_sponsorship: bool
-    has_security_clearance: bool
-    max_travel_preference: str
-
-    def to_dict(self) -> Dict[str, Any]:
-        """Convert UserProfile to dictionary."""
-        return asdict(self)
 
 
-@dataclass
-class JobInputData:
-    """Job input data structure."""
-
-    input_method: InputMethod
-    job_title: str
-    company_name: str
-    job_url: Optional[str] = None
-    job_content: Optional[str] = None
-
-    _MAX_TITLE_LEN = 500
-    _MAX_COMPANY_LEN = 255
-
-    def __post_init__(self):
-        """Validate job input data consistency."""
-        if self.input_method == InputMethod.URL and not self.job_url:
-            raise ValueError("job_url is required when input_method is 'url'")
-        if (
-            self.input_method in [InputMethod.MANUAL, InputMethod.FILE]
-            and not self.job_content
-        ):
-            raise ValueError(
-                "job_content is required when input_method is 'manual' or 'file'"
-            )
-        if self.job_url and not self.job_url.startswith(("http://", "https://")):
-            raise ValueError("job_url must start with http:// or https://")
-        if len(self.job_title) > self._MAX_TITLE_LEN:
-            raise ValueError(
-                f"job_title exceeds maximum length of {self._MAX_TITLE_LEN} characters"
-            )
-        if len(self.company_name) > self._MAX_COMPANY_LEN:
-            raise ValueError(
-                f"company_name exceeds maximum length of {self._MAX_COMPANY_LEN} characters"
-            )
-
-    def to_dict(self) -> Dict[str, Any]:
-        """Convert JobInputData to dictionary."""
-        return asdict(self)
 
 
 class NodeName(str, Enum):
@@ -544,8 +473,8 @@ class WorkflowState(TypedDict):
 def create_initial_state(
     user_id: str,
     session_id: str,
-    user_profile: UserProfile,
-    job_input_data: JobInputData,
+    user_profile: Dict[str, Any],
+    job_input_data: Dict[str, Any],
     workflow_preferences: Optional[Dict[str, Any]] = None,
     llm_provider: Optional[str] = None,
 ) -> WorkflowState:

@@ -3,6 +3,7 @@ Authentication API endpoints for comprehensive user management.
 Provides JWT-based authentication, OAuth integration, and password operations with security validation.
 """
 
+import asyncio
 import re
 import uuid
 import jwt
@@ -476,8 +477,10 @@ async def register_user(
         if existing_user:
             raise validation_error("User with this email already exists")
 
-        # Hash password securely
-        password_hash: str = pwd_context.hash(_bcrypt_safe(user_data.password))
+        # Hash password securely (CPU-bound bcrypt off the event loop)
+        password_hash: str = await asyncio.to_thread(
+            pwd_context.hash, _bcrypt_safe(user_data.password)
+        )
 
         # When email verification is disabled (self-hosted mode), mark the
         # user as verified immediately so they can log in right after registering.
@@ -603,7 +606,9 @@ async def login_user(
         if not user:
             # Perform a dummy bcrypt comparison to equalise response time with
             # the real-user path and prevent timing-based account enumeration.
-            pwd_context.verify(_bcrypt_safe(user_data.password), _DUMMY_HASH)
+            await asyncio.to_thread(
+                pwd_context.verify, _bcrypt_safe(user_data.password), _DUMMY_HASH
+            )
             _attempts, is_now_locked = await record_failed_login(user_data.email)
             if is_now_locked:
                 # Same 423 shape as the wrong-password lockout below, so the
@@ -622,8 +627,10 @@ async def login_user(
                 status_code=status.HTTP_401_UNAUTHORIZED,
             )
 
-        # Verify password
-        if not pwd_context.verify(_bcrypt_safe(user_data.password), user.password_hash):
+        # Verify password (CPU-bound bcrypt off the event loop)
+        if not await asyncio.to_thread(
+            pwd_context.verify, _bcrypt_safe(user_data.password), user.password_hash
+        ):
             # Record failed login attempt
             attempts, is_now_locked = await record_failed_login(user_data.email)
             remaining = LOCKOUT_THRESHOLD - attempts
@@ -921,7 +928,7 @@ async def google_login(
     # Store state → redirect destination in Redis (10-minute TTL)
     state_stored = False
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         if redis_client:
             import json as _json
@@ -1000,7 +1007,7 @@ async def google_callback(
 
     # ── CSRF state verification ──────────────────────────────────────────────
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         import json as _json
         redis_client = await get_redis_client()
         if not redis_client:
@@ -1150,7 +1157,7 @@ async def google_callback(
             )
             exchange_code = secrets.token_urlsafe(32)
             try:
-                from utils.redis_client import get_redis_client as _get_rc2
+                from utils.local_kv import get_redis_client as _get_rc2
                 rc2 = await _get_rc2()
                 if rc2:
                     await rc2.setex(f"oauth_code:{exchange_code}", 30, jwt_token)
@@ -1250,7 +1257,7 @@ async def google_callback(
 
         exchange_code = secrets.token_urlsafe(32)
         try:
-            from utils.redis_client import get_redis_client as _get_rc
+            from utils.local_kv import get_redis_client as _get_rc
             rc = await _get_rc()
             if rc:
                 await rc.setex(f"oauth_code:{exchange_code}", 30, jwt_token)
@@ -1312,7 +1319,7 @@ async def exchange_oauth_code(
         HTTPException: 400 if the code is invalid or expired.
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         if not redis_client:
             raise external_service_error("Authentication service temporarily unavailable.")
@@ -1385,7 +1392,7 @@ async def link_google_account(
     # account-linking path instead of the normal login path.
     link_state = secrets.token_urlsafe(32)
     try:
-        from utils.redis_client import get_redis_client as _get_rc
+        from utils.local_kv import get_redis_client as _get_rc
         import json as _json
         rc = await _get_rc()
         if not rc:
@@ -1508,7 +1515,7 @@ RESET_TOKEN_PREFIX = "password_reset:"
 async def _store_reset_token(email: str, token: str) -> bool:
     """Store password reset token in Redis."""
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         if redis_client:
             key = f"{RESET_TOKEN_PREFIX}{token}"
@@ -1530,7 +1537,7 @@ async def _consume_reset_token(token: str) -> Optional[str]:
     Returns the associated email on success, or None if the token is invalid/expired.
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         if redis_client:
             key = f"{RESET_TOKEN_PREFIX}{token}"
@@ -1709,8 +1716,10 @@ async def reset_password(
         if not user:
             raise validation_error("Invalid or expired reset token. Please request a new password reset.")
 
-        # Hash new password
-        new_password_hash = pwd_context.hash(_bcrypt_safe(request_data.new_password))
+        # Hash new password (CPU-bound bcrypt off the event loop)
+        new_password_hash = await asyncio.to_thread(
+            pwd_context.hash, _bcrypt_safe(request_data.new_password)
+        )
 
         # Capture before assignment — once we set password_hash the old value is gone
         had_password = user.password_hash is not None
@@ -1798,15 +1807,21 @@ async def change_password(
         if not user.password_hash:
             raise validation_error("No password set for this account. Please use 'Forgot Password' to set one.")
 
-        if not pwd_context.verify(_bcrypt_safe(request_data.current_password), user.password_hash):
+        if not await asyncio.to_thread(
+            pwd_context.verify, _bcrypt_safe(request_data.current_password), user.password_hash
+        ):
             raise validation_error("Current password is incorrect")
 
         # Check that new password is different
-        if pwd_context.verify(_bcrypt_safe(request_data.new_password), user.password_hash):
+        if await asyncio.to_thread(
+            pwd_context.verify, _bcrypt_safe(request_data.new_password), user.password_hash
+        ):
             raise validation_error("New password must be different from current password")
 
         # Hash and set new password
-        user.password_hash = pwd_context.hash(_bcrypt_safe(request_data.new_password))
+        user.password_hash = await asyncio.to_thread(
+            pwd_context.hash, _bcrypt_safe(request_data.new_password)
+        )
         user.updated_at = datetime.now(timezone.utc)
 
         await db.commit()
@@ -1884,7 +1899,7 @@ async def _store_verification_token(email: str, token: str) -> bool:
     the new keys are written, ensuring only one code is ever valid at a time.
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         if redis_client:
             user_key = f"{VERIFICATION_USER_PREFIX}{email.lower()}"
@@ -1920,7 +1935,7 @@ async def _consume_verification_token(token: str) -> Optional[str]:
     Returns the associated email on success, or None if the token is invalid/expired.
     """
     try:
-        from utils.redis_client import get_redis_client
+        from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
         if redis_client:
             key = f"{VERIFICATION_TOKEN_PREFIX}{token}"

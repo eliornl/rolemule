@@ -709,7 +709,7 @@ async def start_workflow(
         # Concurrency guard: prevent two simultaneous start_workflow calls for the
         # same user (would create duplicate sessions and consume double LLM credits).
         try:
-            from utils.redis_client import get_redis_client as _get_wf_rc
+            from utils.local_kv import get_redis_client as _get_wf_rc
             from utils.error_responses import APIError as _APIError
             _wf_rc = await _get_wf_rc()
             if _wf_rc:
@@ -868,7 +868,7 @@ async def start_workflow(
             # APIError subclasses HTTPException — outer handler re-raises HTTPException
             # without running the lock-release path; release workflow_creating here.
             try:
-                from utils.redis_client import get_redis_client as _dup_wf_rc
+                from utils.local_kv import get_redis_client as _dup_wf_rc
                 _dwrc = await _dup_wf_rc()
                 if _dwrc:
                     await _dwrc.delete(f"workflow_creating:{user_id}")
@@ -946,7 +946,7 @@ async def start_workflow(
         # Release the concurrency lock — session is committed, background task is
         # queued.  The next request for this user is now safe to proceed.
         try:
-            from utils.redis_client import get_redis_client as _get_wf_rc2
+            from utils.local_kv import get_redis_client as _get_wf_rc2
             _wf_rc2 = await _get_wf_rc2()
             if _wf_rc2:
                 await _wf_rc2.delete(f"workflow_creating:{user_id}")
@@ -964,7 +964,7 @@ async def start_workflow(
         # lock is taken — release it here too (duplicate path already
         # released it; deleting again is a no-op) so retries aren't blocked.
         try:
-            from utils.redis_client import get_redis_client as _get_wf_rc4
+            from utils.local_kv import get_redis_client as _get_wf_rc4
             _wf_rc4 = await _get_wf_rc4()
             if _wf_rc4 and user_id:
                 await _wf_rc4.delete(f"workflow_creating:{user_id}")
@@ -974,7 +974,7 @@ async def start_workflow(
     except Exception as e:
         # Ensure lock is released on any failure path
         try:
-            from utils.redis_client import get_redis_client as _get_wf_rc3
+            from utils.local_kv import get_redis_client as _get_wf_rc3
             _wf_rc3 = await _get_wf_rc3()
             if _wf_rc3 and user_id:
                 await _wf_rc3.delete(f"workflow_creating:{user_id}")

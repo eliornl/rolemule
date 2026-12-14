@@ -44,7 +44,7 @@ class TestWorkflowStart:
     @pytest.mark.asyncio
     async def test_no_input_returns_400_or_422(self, authed_client):
         """Starting a workflow with no job input should be rejected."""
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
             resp = await authed_client.post(f"{BASE}/start", data={})
         assert resp.status_code in (400, 422)
 
@@ -55,7 +55,7 @@ class TestWorkflowStart:
         mock_redis = AsyncMock()
         mock_redis.set = AsyncMock(return_value=True)
         mock_redis.delete = AsyncMock()
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
             resp = await authed_client.post(f"{BASE}/start", data={})
         assert resp.status_code in (400, 422)
         assert mock_redis.delete.await_count >= 1
@@ -65,7 +65,7 @@ class TestWorkflowStart:
     @pytest.mark.asyncio
     async def test_start_with_text_input_returns_session_or_error(self, authed_client):
         """A valid text input should return 200/202 (session created) or validation error."""
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)):
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
             resp = await authed_client.post(
                 f"{BASE}/start",
                 data={
@@ -93,7 +93,7 @@ class TestWorkflowStart:
     @pytest.mark.asyncio
     async def test_unsupported_file_type_returns_400(self, authed_client):
         """Uploading an unsupported file type should return 400."""
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("api.workflow.check_rate_limit_with_headers",
                    AsyncMock(return_value=MagicMock(allowed=True, reset_seconds=3600,
                                                     get_headers=lambda: {}))):
@@ -254,7 +254,7 @@ class TestWorkflowStartDuplicate:
         app.dependency_overrides[get_current_user] = _mock_complete_user
         app.dependency_overrides[get_current_user_with_complete_profile] = _mock_complete_user
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), patch(
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), patch(
             "config.settings.get_settings",
             return_value=MagicMock(
                 gemini_api_key=DUMMY_GEMINI_API_KEY,
@@ -328,7 +328,7 @@ class TestWorkflowStartDuplicate:
             gemini_api_key=DUMMY_GEMINI_API_KEY,
         )
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), patch(
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), patch(
             "config.settings.get_settings",
             return_value=mock_settings,
         ), patch(

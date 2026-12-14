@@ -1,12 +1,11 @@
 """Extended tests for utils/cache.py — stampede locks, invalidation, edge cases."""
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from utils.cache import (
-    _fallback_limiter,
     RateLimitResult,
     acquire_compute_lock,
     cache_get,
@@ -26,11 +25,6 @@ from utils.cache import (
 )
 
 
-@pytest.fixture(autouse=True)
-def reset_fallback_limiter():
-    _fallback_limiter._store.clear()
-    yield
-    _fallback_limiter._store.clear()
 
 
 @pytest.mark.asyncio
@@ -135,7 +129,7 @@ async def test_invalidate_user_llm_cache_scans_and_deletes() -> None:
 
     mock_redis.scan_iter = _scan_iter
     mock_redis.delete = AsyncMock(return_value=1)
-    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
         deleted = await invalidate_user_llm_cache("u1")
         assert deleted == 1
 
@@ -147,13 +141,13 @@ async def test_invalidate_user_llm_cache_no_redis() -> None:
 
 
 @pytest.mark.asyncio
-async def test_check_rate_limit_redis_exception_uses_fallback() -> None:
+async def test_check_rate_limit_redis_exception_fails_open() -> None:
     redis = AsyncMock()
     redis.get = AsyncMock(side_effect=RuntimeError("boom"))
     with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=redis)):
         allowed, remaining = await check_rate_limit("exc:1", limit=5, window_seconds=60)
         assert allowed is True
-        assert remaining >= 0
+        assert remaining == 5
 
 
 @pytest.mark.asyncio
@@ -193,48 +187,40 @@ async def test_get_rate_limit_remaining_error() -> None:
 
 @pytest.mark.asyncio
 async def test_increment_rate_limit_redis_new_key(mock_redis) -> None:
-    mock_redis.get = AsyncMock(return_value=None)
-    pipe = MagicMock()
-    pipe.incr = MagicMock(return_value=pipe)
-    pipe.expire = MagicMock(return_value=pipe)
-    pipe.execute = AsyncMock(return_value=[1, True])
-    mock_redis.pipeline = MagicMock(return_value=pipe)
+    mock_redis.incr = AsyncMock(return_value=1)
+    mock_redis.expire = AsyncMock(return_value=True)
     with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=mock_redis)):
         await increment_rate_limit("export:user:1", window_seconds=3600)
-    pipe.incr.assert_called_once()
-    pipe.expire.assert_called_once()
+    mock_redis.incr.assert_awaited_once()
+    mock_redis.expire.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_increment_rate_limit_redis_existing_key(mock_redis) -> None:
-    mock_redis.get = AsyncMock(return_value="2")
-    pipe = MagicMock()
-    pipe.incr = MagicMock(return_value=pipe)
-    pipe.expire = MagicMock(return_value=pipe)
-    pipe.execute = AsyncMock(return_value=[3])
-    mock_redis.pipeline = MagicMock(return_value=pipe)
+    mock_redis.incr = AsyncMock(return_value=3)
+    mock_redis.expire = AsyncMock(return_value=True)
     with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=mock_redis)):
         await increment_rate_limit("export:user:2", window_seconds=3600)
-    pipe.incr.assert_called_once()
-    pipe.expire.assert_not_called()
+    mock_redis.incr.assert_awaited_once()
+    mock_redis.expire.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_increment_rate_limit_no_redis_fallback() -> None:
-    _fallback_limiter._store.clear()
+async def test_increment_rate_limit_no_redis_skips() -> None:
     with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=None)):
-        await increment_rate_limit("export:fallback", window_seconds=60)
-    assert "export:fallback" in _fallback_limiter._store
+        assert await increment_rate_limit("export:fallback", window_seconds=60) is None
 
 
 @pytest.mark.asyncio
-async def test_increment_rate_limit_redis_error_fallback() -> None:
-    _fallback_limiter._store.clear()
+async def test_increment_rate_limit_redis_error_skips() -> None:
     redis = AsyncMock()
-    redis.get = AsyncMock(side_effect=RuntimeError("redis down"))
+    redis.incr = AsyncMock(side_effect=RuntimeError("redis down"))
     with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=redis)):
-        await increment_rate_limit("export:err", window_seconds=60)
-    assert "export:err" in _fallback_limiter._store
+        assert await increment_rate_limit("export:err", window_seconds=60) is None
+
+
+
+
 
 
 @pytest.mark.asyncio

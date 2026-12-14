@@ -2,13 +2,10 @@
 Unit tests for workflows/state_schema.py — enums, dataclasses, helpers, initial state.
 """
 
-import pytest
 from datetime import datetime, timezone
 
 from workflows.state_schema import (
     InputMethod,
-    UserProfile,
-    JobInputData,
     NodeName,
     WorkflowPhase,
     WorkflowStatus,
@@ -31,8 +28,8 @@ from workflows.state_schema import (
 )
 
 
-def _sample_user_profile() -> UserProfile:
-    return UserProfile(
+def _sample_user_profile() -> dict:
+    return dict(
         user_id="u-1",
         full_name="Jane Doe",
         email="jane@example.com",
@@ -56,7 +53,7 @@ def _sample_user_profile() -> UserProfile:
     )
 
 
-def _sample_job_input(**overrides) -> JobInputData:
+def _sample_job_input(**overrides) -> dict:
     base = dict(
         input_method=InputMethod.MANUAL,
         job_title="Backend Engineer",
@@ -64,7 +61,7 @@ def _sample_job_input(**overrides) -> JobInputData:
         job_content="We need a backend engineer with Python and PostgreSQL experience.",
     )
     base.update(overrides)
-    return JobInputData(**base)
+    return base
 
 
 class TestEnumsAndHelpers:
@@ -91,61 +88,9 @@ class TestEnumsAndHelpers:
         assert WorkflowStatus.AWAITING_CONFIRMATION.value == "awaiting_confirmation"
 
 
-class TestJobInputDataValidation:
-    def test_url_method_requires_http_job_url(self):
-        with pytest.raises(ValueError, match="job_url is required"):
-            JobInputData(
-                input_method=InputMethod.URL,
-                job_title="Role",
-                company_name="Co",
-            )
-
-    def test_manual_requires_job_content(self):
-        with pytest.raises(ValueError, match="job_content is required"):
-            JobInputData(
-                input_method=InputMethod.MANUAL,
-                job_title="Role",
-                company_name="Co",
-            )
-
-    def test_invalid_job_url_scheme(self):
-        with pytest.raises(ValueError, match="http"):
-            JobInputData(
-                input_method=InputMethod.URL,
-                job_title="Role",
-                company_name="Co",
-                job_url="ftp://bad.example/job",
-            )
-
-    def test_title_and_company_length_limits(self):
-        with pytest.raises(ValueError, match="job_title exceeds"):
-            JobInputData(
-                input_method=InputMethod.MANUAL,
-                job_title="x" * 501,
-                company_name="Co",
-                job_content="Enough text for validation.",
-            )
-        with pytest.raises(ValueError, match="company_name exceeds"):
-            JobInputData(
-                input_method=InputMethod.MANUAL,
-                job_title="Role",
-                company_name="c" * 256,
-                job_content="Enough text for validation.",
-            )
-
-    def test_to_dict(self):
-        data = _sample_job_input()
-        d = data.to_dict()
-        assert d["company_name"] == "Acme"
-        assert d["input_method"] == InputMethod.MANUAL
 
 
-class TestUserProfileAndResultDataclasses:
-    def test_user_profile_to_dict(self):
-        profile = _sample_user_profile()
-        d = profile.to_dict()
-        assert d["email"] == "jane@example.com"
-        assert d["skills"] == ["Python"]
+class TestResultDataclasses:
 
     def test_result_dataclass_to_dict(self):
         assert JobAnalysisResult(job_title="Dev").to_dict()["job_title"] == "Dev"

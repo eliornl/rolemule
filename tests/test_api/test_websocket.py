@@ -164,7 +164,7 @@ class TestVerifyWebsocketToken:
         token = _valid_token(uid)
         with (
             patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
-            patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)),
+            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)),
         ):
             payload = await verify_websocket_token(token)
         assert payload is not None
@@ -194,7 +194,7 @@ class TestVerifyWebsocketToken:
         mock_redis.get = AsyncMock(return_value=str(datetime.now(timezone.utc).timestamp() + 100))
         with (
             patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
-            patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)),
+            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)),
         ):
             assert await verify_websocket_token(token) is None
 
@@ -441,7 +441,7 @@ class TestVerifyWebsocketTokenExtended:
         mock_redis.get = AsyncMock(side_effect=RuntimeError("redis down"))
         with (
             patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
-            patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)),
+            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)),
         ):
             payload = await verify_websocket_token(token)
         assert payload is None

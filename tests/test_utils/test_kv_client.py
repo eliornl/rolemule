@@ -1,10 +1,10 @@
-"""Tests for the in-process cache shim (utils/redis_client.py)."""
+"""Tests for the in-process cache facade (utils/local_kv.py)."""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-import utils.redis_client as cache_mod
+import utils.local_kv as cache_mod
 from utils.local_kv import LocalKV, reset_local_kv
 
 

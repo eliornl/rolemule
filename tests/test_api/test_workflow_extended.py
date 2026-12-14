@@ -341,7 +341,7 @@ class TestWorkflowFileUploadStart:
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
 
         txt = LONG_JOB_TEXT.encode("utf-8")
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
             resp = await authed_client_with_user.post(
@@ -364,7 +364,7 @@ class TestWorkflowFileUploadStart:
         await _setup_complete_user(uid)
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow.extract_text_from_pdf", return_value=LONG_JOB_TEXT), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
@@ -388,7 +388,7 @@ class TestWorkflowFileUploadStart:
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
 
         docx = _make_docx_bytes(LONG_JOB_TEXT)
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow.extract_text_from_docx", return_value=LONG_JOB_TEXT), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
@@ -417,7 +417,7 @@ class TestWorkflowFileUploadStart:
         await _setup_complete_user(uid)
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             resp = await authed_client_with_user.post(
                 f"{BASE}/start",
@@ -439,7 +439,7 @@ class TestWorkflowFileUploadStart:
         await _clear_llm_prefs(uid)
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch(
                  "config.settings.get_settings",
                  return_value=_mock_settings(gemini_api_key=None),
@@ -494,7 +494,7 @@ class TestWorkflowDedupeExtended:
             )
             await session.commit()
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             resp = await authed_client_with_user.post(
                 f"{BASE}/start",
@@ -1046,7 +1046,7 @@ class TestWorkflowHistoryAndInternal:
         await _setup_complete_user(uid)
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch(
                  "config.settings.get_settings",
                  return_value=_mock_settings(),
@@ -1244,7 +1244,7 @@ class TestWorkflowStartExtended:
         await _setup_complete_user(uid)
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
             resp = await authed_client_with_user.post(
@@ -1271,7 +1271,7 @@ class TestWorkflowStartExtended:
         await _setup_complete_user(uid)
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()):
             resp = await authed_client_with_user.post(f"{BASE}/start", data={})
         assert resp.status_code in (400, 422)
@@ -1291,7 +1291,7 @@ class TestWorkflowStartExtended:
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
 
         blocked = RateLimitResult(allowed=False, limit=30, remaining=0, reset_seconds=3600)
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow.check_rate_limit_with_headers", AsyncMock(return_value=blocked)):
             resp = await authed_client_with_user.post(
@@ -1313,7 +1313,7 @@ class TestWorkflowStartExtended:
         await _setup_complete_user(uid)
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
 
-        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
             resp = await authed_client_with_user.post(
