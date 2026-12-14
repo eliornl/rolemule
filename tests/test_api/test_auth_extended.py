@@ -85,10 +85,8 @@ async def _create_user(
     *,
     email: Optional[str] = None,
     password: str = "SecurePass123!",
-    email_verified: bool = True,
     profile_completed: bool = False,
     auth_method: str = AuthMethod.LOCAL.value,
-    google_id: Optional[str] = None,
 ) -> tuple[uuid.UUID, str]:
     uid = uuid.uuid4()
     email = email or f"user_{uid.hex[:10]}@example.com"
@@ -98,13 +96,10 @@ async def _create_user(
             User(
                 id=uid,
                 email=email,
-                password_hash=password_hash if auth_method != AuthMethod.GOOGLE.value else None,
+                password_hash=password_hash,
                 auth_method=auth_method,
                 full_name="Test User",
                 profile_completed=profile_completed,
-                email_verified=email_verified,
-                email_verified_at=datetime.now(timezone.utc) if email_verified else None,
-                google_id=google_id,
             )
         )
         await session.commit()
@@ -127,7 +122,6 @@ async def _authed_client_for_user(uid: uuid.UUID, email: str, **extra: Any) -> A
         "email": email,
         "full_name": "Test User",
         "auth_method": "local",
-        "is_admin": False,
         "profile_completed": extra.get("profile_completed", False),
         "profile_completion_percentage": extra.get("profile_completion_percentage", 0),
         "has_google_linked": bool(extra.get("google_id")),
@@ -169,10 +163,10 @@ def patch_redis(fake_redis: FakeRedis):
 class TestRegistrationExtended:
     @pytest.mark.asyncio
     async def test_register_auto_verified_when_disabled(self):
-        with patch("api.auth.settings.disable_email_verification", True):
-            payload = _reg_payload("_autoverify")
-            async with _make_client() as client:
-                resp = await client.post(f"{BASE}/register", json=payload)
+        # Local accounts are always verified (no email system).
+        payload = _reg_payload("_autoverify")
+        async with _make_client() as client:
+            resp = await client.post(f"{BASE}/register", json=payload)
         assert resp.status_code == 200, resp.text
         assert resp.json()["user"]["email_verified"] is True
 
@@ -200,7 +194,7 @@ class TestRegistrationExtended:
 class TestLoginExtended:
     @pytest.mark.asyncio
     async def test_login_success_verified_user(self):
-        uid, email = await _create_user(email_verified=True)
+        uid, email = await _create_user()
         try:
             async with _make_client() as client:
                 resp = await client.post(
@@ -214,7 +208,7 @@ class TestLoginExtended:
 
     @pytest.mark.asyncio
     async def test_login_account_locked_returns_423(self):
-        uid, email = await _create_user(email_verified=True)
+        uid, email = await _create_user()
         try:
             with patch(
                 "api.auth.check_account_lockout",
@@ -231,7 +225,7 @@ class TestLoginExtended:
 
     @pytest.mark.asyncio
     async def test_login_remember_me_extends_expiry(self):
-        uid, email = await _create_user(email_verified=True)
+        uid, email = await _create_user()
         try:
             async with _make_client() as client:
                 resp = await client.post(
@@ -320,212 +314,13 @@ class TestLogoutRefresh:
 # ---------------------------------------------------------------------------
 
 
-class TestVerifyCode:
-    @pytest.mark.asyncio
-    async def test_verify_code_success(self, patch_redis):
-        uid, email = await _create_user(email_verified=False)
-        code = "123456"
-        patch_redis._store[f"email_verification:{code}"] = email
-        try:
-            with patch("api.auth.settings.disable_email_verification", False):
-                async with _make_client() as client:
-                    resp = await client.post(
-                        f"{BASE}/verify-code",
-                        json={"email": email, "code": code},
-                    )
-            assert resp.status_code == 200, resp.text
-            data = resp.json()
-            assert data["email_verified"] is True
-            assert "access_token" in data
-        finally:
-            await _delete_user(uid)
-
-    @pytest.mark.asyncio
-    async def test_verify_code_invalid_returns_422(self, patch_redis):
-        uid, email = await _create_user(email_verified=False)
-        try:
-            async with _make_client() as client:
-                resp = await client.post(
-                    f"{BASE}/verify-code",
-                    json={"email": email, "code": "999999"},
-                )
-            assert resp.status_code == 422
-        finally:
-            await _delete_user(uid)
-
-    @pytest.mark.asyncio
-    async def test_verify_code_already_verified(self):
-        uid, email = await _create_user(email_verified=True)
-        try:
-            async with _make_client() as client:
-                resp = await client.post(
-                    f"{BASE}/verify-code",
-                    json={"email": email, "code": "123456"},
-                )
-            assert resp.status_code == 200
-            assert resp.json()["email_verified"] is True
-        finally:
-            await _delete_user(uid)
-
-    @pytest.mark.asyncio
-    async def test_verify_code_lockout_returns_423(self):
-        uid, email = await _create_user(email_verified=False)
-        try:
-            with patch(
-                "api.auth.check_account_lockout",
-                AsyncMock(return_value=(True, 300)),
-            ):
-                async with _make_client() as client:
-                    resp = await client.post(
-                        f"{BASE}/verify-code",
-                        json={"email": email, "code": "123456"},
-                    )
-            assert resp.status_code == 423
-        finally:
-            await _delete_user(uid)
-
-
-class TestResendVerification:
-    @pytest.mark.asyncio
-    async def test_resend_verification_generic_response(self):
-        async with _make_client() as client:
-            resp = await client.post(
-                f"{BASE}/resend-verification",
-                json={"email": "nobody_resend@example.com"},
-            )
-        assert resp.status_code == 200
-        assert "message" in resp.json()
-
-    @pytest.mark.asyncio
-    async def test_resend_verification_existing_unverified_user(self):
-        uid, email = await _create_user(email_verified=False)
-        try:
-            with patch("api.auth._send_verification_email", AsyncMock(return_value=True)):
-                async with _make_client() as client:
-                    resp = await client.post(
-                        f"{BASE}/resend-verification",
-                        json={"email": email},
-                    )
-            assert resp.status_code == 200
-        finally:
-            await _delete_user(uid)
-
-
-class TestVerifyEmailToken:
-    """GET /verify-email removed — verification is code-based (POST /verify-code)."""
-
-    @pytest.mark.asyncio
-    async def test_verify_email_get_is_gone(self, patch_redis):
-        uid, email = await _create_user(email_verified=False)
-        token = "verify-token-abc"
-        patch_redis._store[f"email_verification:{token}"] = email
-        try:
-            async with _make_client() as client:
-                resp = await client.get(f"{BASE}/verify-email", params={"token": token})
-            assert resp.status_code == 404
-        finally:
-            await _delete_user(uid)
-
-
-class TestVerificationStatus:
-    @pytest.mark.asyncio
-    async def test_verification_status_returns_fields(self):
-        uid, email = await _create_user(email_verified=True)
-        client = await _authed_client_for_user(uid, email)
-        try:
-            resp = await client.get(f"{BASE}/verification-status")
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["email"] == email
-            assert body["email_verified"] is True
-        finally:
-            await client.aclose()
-            app.dependency_overrides.clear()
-            await _delete_user(uid)
-
-
 # ---------------------------------------------------------------------------
 # Password reset / change
 # ---------------------------------------------------------------------------
 
 
 class TestPasswordFlows:
-    @pytest.mark.asyncio
-    async def test_forgot_password_existing_user_stores_token(self, patch_redis):
-        uid, email = await _create_user()
-        try:
-            with patch("utils.email_service.get_email_service") as mock_svc:
-                svc = MagicMock()
-                svc.is_configured.return_value = True
-                svc.send_password_reset_email = AsyncMock(return_value=True)
-                mock_svc.return_value = svc
-                async with _make_client() as client:
-                    resp = await client.post(f"{BASE}/forgot-password", json={"email": email})
-            assert resp.status_code == 200
-            assert any(k.startswith("password_reset:") for k in patch_redis._store)
-        finally:
-            await _delete_user(uid)
 
-    @pytest.mark.asyncio
-    async def test_reset_password_success(self, patch_redis):
-        uid, email = await _create_user()
-        reset_token = "reset-token-xyz"
-        patch_redis._store[f"password_reset:{reset_token}"] = email
-        try:
-            async with _make_client() as client:
-                resp = await client.post(
-                    f"{BASE}/reset-password",
-                    json={
-                        "token": reset_token,
-                        "new_password": "NewSecure99!",
-                        "confirm_password": "NewSecure99!",
-                    },
-                )
-            assert resp.status_code == 200, resp.text
-            async with _make_client() as client:
-                login = await client.post(
-                    f"{BASE}/login",
-                    json={"email": email, "password": "NewSecure99!"},
-                )
-            assert login.status_code == 200
-        finally:
-            await _delete_user(uid)
-
-    @pytest.mark.asyncio
-    async def test_reset_password_invalid_token_returns_422(self, patch_redis):
-        async with _make_client() as client:
-            resp = await client.post(
-                f"{BASE}/reset-password",
-                json={
-                    "token": "bad-token",
-                    "new_password": "NewSecure99!",
-                    "confirm_password": "NewSecure99!",
-                },
-            )
-        assert resp.status_code == 422
-
-    @pytest.mark.asyncio
-    async def test_reset_password_lockout_returns_423(self, patch_redis):
-        uid, email = await _create_user()
-        reset_token = "locked-reset"
-        patch_redis._store[f"password_reset:{reset_token}"] = email
-        try:
-            with patch(
-                "api.auth.check_account_lockout",
-                AsyncMock(return_value=(True, 900)),
-            ):
-                async with _make_client() as client:
-                    resp = await client.post(
-                        f"{BASE}/reset-password",
-                        json={
-                            "token": reset_token,
-                            "new_password": "NewSecure99!",
-                            "confirm_password": "NewSecure99!",
-                        },
-                    )
-            assert resp.status_code == 423
-        finally:
-            await _delete_user(uid)
 
     @pytest.mark.asyncio
     async def test_change_password_success(self):
@@ -573,164 +368,6 @@ class TestPasswordFlows:
 # ---------------------------------------------------------------------------
 
 
-class TestOAuth:
-    @pytest.mark.asyncio
-    async def test_oauth_status_returns_flag(self):
-        async with _make_client() as client:
-            resp = await client.get(f"{BASE}/oauth/status")
-        assert resp.status_code == 200
-        assert "google_oauth_enabled" in resp.json()
-
-    @pytest.mark.asyncio
-    async def test_google_login_redirect_when_configured(self, patch_redis):
-        mock_settings = MagicMock(
-            is_google_oauth_configured=True,
-            google_client_id="test-client-id.apps.googleusercontent.com",
-            google_client_secret="secret",
-        )
-        with patch("api.auth.settings", mock_settings):
-            async with _make_client() as client:
-                resp = await client.get(
-                    f"{BASE}/google",
-                    params={"redirect_url": "/dashboard"},
-                    follow_redirects=False,
-                )
-        assert resp.status_code == 302
-        assert urlparse(resp.headers["location"]).hostname == "accounts.google.com"
-
-    @pytest.mark.asyncio
-    async def test_google_login_rejects_open_redirect(self, patch_redis):
-        mock_settings = MagicMock(
-            is_google_oauth_configured=True,
-            google_client_id="test-client-id.apps.googleusercontent.com",
-            google_client_secret="secret",
-        )
-        with patch("api.auth.settings", mock_settings):
-            async with _make_client() as client:
-                resp = await client.get(
-                    f"{BASE}/google",
-                    params={"redirect_url": "https://evil.com"},
-                    follow_redirects=False,
-                )
-        assert resp.status_code == 302
-        assert urlparse(resp.headers["location"]).hostname == "accounts.google.com"
-
-    @pytest.mark.asyncio
-    async def test_oauth_callback_new_user_success(self, patch_redis):
-        state = "oauth-state-token"
-        patch_redis._store[f"oauth_state:{state}"] = json.dumps({"redirect": "/dashboard"})
-
-        token_resp = MagicMock(status_code=200)
-        token_resp.json.return_value = {"access_token": "google-access-token"}
-        userinfo_resp = MagicMock(status_code=200)
-        userinfo_resp.json.return_value = {
-            "id": "google-123",
-            "email": f"oauth_{uuid.uuid4().hex[:8]}@example.com",
-            "name": "OAuth User",
-        }
-
-        mock_settings = MagicMock(
-            is_google_oauth_configured=True,
-            google_client_id="cid",
-            google_client_secret="secret",
-        )
-
-        async def _mock_post(*_a, **_k):
-            return token_resp
-
-        async def _mock_get(*_a, **_k):
-            return userinfo_resp
-
-        mock_client = AsyncMock()
-        mock_client.post = _mock_post
-        mock_client.get = _mock_get
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=None)
-
-        with patch("api.auth.settings", mock_settings), patch(
-            "api.auth.httpx.AsyncClient", return_value=mock_client
-        ), patch("utils.email_service.get_email_service") as mock_email:
-            svc = MagicMock()
-            svc.is_configured.return_value = False
-            mock_email.return_value = svc
-            async with _make_client() as client:
-                resp = await client.get(
-                    f"{BASE}/google/callback",
-                    params={"code": "auth-code", "state": state},
-                    follow_redirects=False,
-                )
-        assert resp.status_code == 302
-        assert "code=" in resp.headers["location"]
-
-    @pytest.mark.asyncio
-    async def test_oauth_callback_invalid_state(self, patch_redis):
-        mock_settings = MagicMock(is_google_oauth_configured=True)
-        with patch("api.auth.settings", mock_settings):
-            async with _make_client() as client:
-                resp = await client.get(
-                    f"{BASE}/google/callback",
-                    params={"code": "auth-code", "state": "missing-state"},
-                    follow_redirects=False,
-                )
-        assert resp.status_code == 302
-        assert "invalid_state" in resp.headers["location"]
-
-    @pytest.mark.asyncio
-    async def test_exchange_code_success(self, patch_redis):
-        code = "exchange-code-abc"
-        jwt_token = _make_jwt({"sub": str(uuid.uuid4()), "email": "x@y.com"}, expire_hours=24)
-        patch_redis._store[f"oauth_code:{code}"] = jwt_token
-        async with _make_client() as client:
-            resp = await client.post(f"{BASE}/oauth/exchange-code", json={"code": code})
-        assert resp.status_code == 200
-        assert resp.json()["access_token"] == jwt_token
-
-    @pytest.mark.asyncio
-    async def test_exchange_code_invalid_returns_422(self, patch_redis):
-        async with _make_client() as client:
-            resp = await client.post(
-                f"{BASE}/oauth/exchange-code",
-                json={"code": "does-not-exist"},
-            )
-        assert resp.status_code == 422
-
-    @pytest.mark.asyncio
-    async def test_google_link_returns_oauth_url(self, patch_redis):
-        uid, email = await _create_user()
-        client = await _authed_client_for_user(uid, email)
-        mock_settings = MagicMock(
-            is_google_oauth_configured=True,
-            google_client_id="cid",
-            google_client_secret="secret",
-        )
-        try:
-            with patch("api.auth.settings", mock_settings):
-                resp = await client.post(f"{BASE}/google/link")
-            assert resp.status_code == 200
-            assert "oauth_url" in resp.json()
-        finally:
-            await client.aclose()
-            app.dependency_overrides.clear()
-            await _delete_user(uid)
-
-    @pytest.mark.asyncio
-    async def test_google_unlink_requires_password(self):
-        uid, email = await _create_user(auth_method=AuthMethod.GOOGLE.value, google_id="g-1")
-        client = await _authed_client_for_user(uid, email, google_id="g-1")
-        try:
-            async with _NullSessionLocal() as session:
-                await session.execute(
-                    update(User).where(User.id == uid).values(password_hash=None)
-                )
-                await session.commit()
-            resp = await client.delete(f"{BASE}/google/unlink")
-            assert resp.status_code == 422
-        finally:
-            await client.aclose()
-            app.dependency_overrides.clear()
-            await _delete_user(uid)
-
-
 # ---------------------------------------------------------------------------
 # Misc authenticated endpoints
 # ---------------------------------------------------------------------------
@@ -750,9 +387,3 @@ class TestMiscAuthEndpoints:
             app.dependency_overrides.clear()
             await _delete_user(uid)
 
-    @pytest.mark.asyncio
-    async def test_email_status(self):
-        async with _make_client() as client:
-            resp = await client.get(f"{BASE}/email-status")
-        assert resp.status_code == 200
-        assert "email_configured" in resp.json()

@@ -15,7 +15,6 @@ from utils.auth import (
     get_current_user,
     get_current_user_with_complete_profile,
     invalidate_all_user_tokens,
-    require_admin,
     revoke_token,
 )
 from utils.error_responses import APIError
@@ -128,17 +127,8 @@ async def test_get_current_user_expired_token() -> None:
         await get_current_user(req, credentials=creds, db=AsyncMock())
 
 
-@pytest.mark.asyncio
-async def test_require_admin_forbidden() -> None:
-    with pytest.raises(APIError) as exc:
-        await require_admin({"is_admin": False})
-    assert exc.value.status_code == 403
 
 
-@pytest.mark.asyncio
-async def test_require_admin_ok() -> None:
-    user = await require_admin({"is_admin": True, "email": "admin@x.com"})
-    assert user["is_admin"] is True
 
 
 @pytest.mark.asyncio
@@ -324,29 +314,27 @@ async def test_invalidate_all_user_tokens_ttl_covers_remember_me(mock_redis) -> 
 
 
 @pytest.mark.asyncio
-async def test_validate_jwt_rejects_unverified_user_when_verification_required() -> None:
-    """Register-issued tokens must not authenticate before email verification
-    when the operator has verification enabled."""
-    from types import SimpleNamespace
-
+async def test_validate_jwt_accepts_local_user() -> None:
+    """Local accounts have no verification step: register-issued tokens
+    authenticate immediately (the email_verified gate was removed with
+    the email system)."""
     from models.database import User, AuthMethod
     from utils.auth import _validate_jwt_token
 
     uid = uuid.uuid4()
     user = User(
         id=uid,
-        email="unverified@example.com",
+        email="local@example.com",
         password_hash="hash",
         auth_method=AuthMethod.LOCAL.value,
-        full_name="Una Verified",
+        full_name="Local User",
         profile_completed=True,
-        email_verified=False,
     )
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = user
     db = AsyncMock()
     db.execute = AsyncMock(return_value=mock_result)
-    token = create_access_token({"sub": str(uid), "email": "unverified@example.com"})
+    token = create_access_token({"sub": str(uid), "email": "local@example.com"})
 
     patches = [
         patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
@@ -355,18 +343,9 @@ async def test_validate_jwt_rejects_unverified_user_when_verification_required()
     for p in patches:
         p.start()
     try:
-        with patch(
-            "utils.auth.get_settings",
-            return_value=SimpleNamespace(disable_email_verification=False),
-        ):
-            assert await _validate_jwt_token(token, db) is None
-        with patch(
-            "utils.auth.get_settings",
-            return_value=SimpleNamespace(disable_email_verification=True),
-        ):
-            info = await _validate_jwt_token(token, db)
+        info = await _validate_jwt_token(token, db)
         assert info is not None
-        assert info["email"] == "unverified@example.com"
+        assert info["email"] == "local@example.com"
     finally:
         for p in patches:
             p.stop()

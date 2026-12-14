@@ -16,10 +16,7 @@ LLM:
 - llm_parsing: JSON parsing for LLM responses
 
 Caching:
-- cache: Redis caching, rate limiting, account lockout
-
-Email:
-- email_service: Gmail SMTP for transactional emails
+- cache: in-process caching, rate limiting, account lockout
 
 Parsing:
 - resume_parser: AI-powered resume parsing

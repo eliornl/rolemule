@@ -144,26 +144,9 @@ def test_user_data() -> Dict[str, Any]:
         "password_hash": "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/X4.O4O4O4O4O4O4O4",  # bcrypt hash
         "auth_method": AuthMethod.LOCAL.value,
         "profile_completed": False,
-        "profile_completion_percentage": 0,
     }
 
 
-@pytest.fixture
-def google_user_data() -> Dict[str, Any]:
-    """Return Google OAuth user data with unique email."""
-    unique_id = uuid.uuid4().hex[:8]
-    user_id = uuid.uuid4()
-    _test_user_ids.add(user_id)
-    return {
-        "id": user_id,
-        "email": f"googleuser_{unique_id}@gmail.com",
-        "full_name": "Google User",
-        "password_hash": None,
-        "auth_method": AuthMethod.GOOGLE.value,
-        "google_id": f"google_{unique_id}",
-        "profile_completed": False,
-        "profile_completion_percentage": 0,
-    }
 
 
 @pytest_asyncio.fixture
@@ -184,22 +167,6 @@ async def test_user(db_session: AsyncSession, test_user_data: Dict[str, Any]) ->
         await db_session.rollback()
 
 
-@pytest_asyncio.fixture
-async def google_user(db_session: AsyncSession, google_user_data: Dict[str, Any]) -> User:
-    """Create a Google OAuth test user in the database."""
-    user = User(**google_user_data)
-    db_session.add(user)
-    await db_session.commit()
-    await db_session.refresh(user)
-    
-    yield user
-    
-    # Cleanup: Delete the test user
-    try:
-        await db_session.execute(delete(User).where(User.id == user.id))
-        await db_session.commit()
-    except Exception:
-        await db_session.rollback()
 
 
 @pytest.fixture
@@ -219,21 +186,6 @@ def auth_token(test_user_data: Dict[str, Any]) -> str:
     )
 
 
-@pytest.fixture
-def google_auth_token(google_user_data: Dict[str, Any]) -> str:
-    """Generate a valid JWT token for Google OAuth user."""
-    security_settings = get_security_settings()
-    token_data = {
-        "sub": str(google_user_data["id"]),
-        "email": google_user_data["email"],
-        "auth_method": google_user_data["auth_method"],
-        "exp": datetime.now(timezone.utc) + timedelta(hours=24),
-    }
-    return jwt.encode(
-        token_data,
-        security_settings.jwt_config["secret_key"],
-        algorithm=security_settings.jwt_config["algorithm"],
-    )
 
 
 @pytest.fixture
@@ -248,19 +200,6 @@ def mock_google_oauth_response() -> Dict[str, Any]:
     }
 
 
-@pytest.fixture
-def mock_google_userinfo() -> Dict[str, Any]:
-    """Return mock Google userinfo response."""
-    unique_id = uuid.uuid4().hex[:8]
-    return {
-        "id": f"google_{unique_id}",
-        "email": f"newgoogleuser_{unique_id}@gmail.com",
-        "verified_email": True,
-        "name": "New Google User",
-        "given_name": "New",
-        "family_name": "User",
-        "picture": "https://example.com/photo.jpg",
-    }
 
 
 # Cleanup hook

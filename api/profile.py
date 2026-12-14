@@ -2624,7 +2624,6 @@ async def export_user_data(
             "full_name": user.full_name,
             "auth_method": user.auth_method,
             "profile_completed": user.profile_completed,
-            "has_google_linked": user.google_id is not None,
             "created_at": isoformat_utc(user.created_at),
             "updated_at": isoformat_utc(user.updated_at),
             "last_login": isoformat_utc(user.last_login),
@@ -2770,7 +2769,7 @@ async def delete_user_account(
         UserProfile as UserProfileModel,
         UserResumeAsset,
     )
-    from api.auth import pwd_context, _bcrypt_safe
+    from api.auth import _verify_password_safe
 
     try:
         user_id = get_user_id_from_token(current_user)
@@ -2790,18 +2789,10 @@ async def delete_user_account(
         user_obj = user_check.scalar_one_or_none()
         if not user_obj:
             raise not_found_error("User not found")
-        if not user_obj.password_hash:
-            # Google-only users have no password.  Accept an empty string as the
-            # "confirmation" value so the frontend can still call this endpoint,
-            # but require the request body to explicitly provide an empty string
-            # (i.e., the caller must have passed a JSON body with `"password": ""`).
-            # This prevents accidental deletion via misconfigured API clients.
-            if request_data.password != "":
-                raise validation_error(
-                    "This account uses Google Sign-In and has no password. "
-                    "Pass an empty string for the password field to confirm deletion."
-                )
-        elif not pwd_context.verify(_bcrypt_safe(request_data.password), user_obj.password_hash):
+        # Migrated Google-only rows carry an unusable sentinel hash; those
+        # accounts must be reset by the owner (scripts/reset_password.py)
+        # before password-confirmed deletion is possible.
+        if not _verify_password_safe(request_data.password, user_obj.password_hash):
             raise validation_error("Incorrect password. Account deletion cancelled.")
 
         # Revoke all active tokens before deletion

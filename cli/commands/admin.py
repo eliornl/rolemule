@@ -13,7 +13,7 @@ from cli.context import CliContext
 from cli.output import emit, emit_error, require_client
 from cli.util import require_confirm
 
-admin_app = typer.Typer(help="Admin and monitoring commands (requires is_admin on your account).")
+admin_app = typer.Typer(help="Admin and monitoring commands.")
 maintenance_app = typer.Typer(help="Maintenance mode control.")
 
 admin_app.add_typer(maintenance_app, name="maintenance")

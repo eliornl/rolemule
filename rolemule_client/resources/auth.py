@@ -53,45 +53,10 @@ class AuthResource:
             auth=False,
         )
 
-    def verify_code(self, email: str, code: str) -> Dict[str, Any]:
-        return self._client.post_json(
-            f"{API_V1_PREFIX}/auth/verify-code",
-            json={"email": email, "code": code},
-            auth=False,
-        )
-
-    def resend_verification(self, email: str) -> Dict[str, Any]:
-        return self._client.post_json(
-            f"{API_V1_PREFIX}/auth/resend-verification",
-            json={"email": email},
-            auth=False,
-        )
-
-    def verification_status(self) -> Dict[str, Any]:
-        return self._client.get_json(f"{API_V1_PREFIX}/auth/verification-status")
 
     def extension_status(self) -> Dict[str, Any]:
         return self._client.get_json(f"{API_V1_PREFIX}/auth/extension-status")
 
-    def email_status(self) -> Dict[str, Any]:
-        return self._client.get_json(f"{API_V1_PREFIX}/auth/email-status", auth=False)
-
-    def oauth_status(self) -> Dict[str, Any]:
-        return self._client.get_json(f"{API_V1_PREFIX}/auth/oauth/status", auth=False)
-
-    def forgot_password(self, email: str) -> Dict[str, Any]:
-        return self._client.post_json(
-            f"{API_V1_PREFIX}/auth/forgot-password",
-            json={"email": email},
-            auth=False,
-        )
-
-    def reset_password(self, token: str, new_password: str, confirm_password: str) -> Dict[str, Any]:
-        return self._client.post_json(
-            f"{API_V1_PREFIX}/auth/reset-password",
-            json={"token": token, "new_password": new_password, "confirm_password": confirm_password},
-            auth=False,
-        )
 
     def change_password(
         self,

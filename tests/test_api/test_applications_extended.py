@@ -37,7 +37,6 @@ async def _create_complete_user(
                 auth_method=AuthMethod.LOCAL.value,
                 full_name="Apps Test User",
                 profile_completed=profile_completed,
-                email_verified=True,
             )
         )
         if profile_completed:

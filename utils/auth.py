@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import noload
 
-from config.settings import get_security_settings, get_settings
+from config.settings import get_security_settings
 from utils.database import get_database
 from utils.error_responses import APIError, ErrorCode, forbidden_error
 from models.database import User
@@ -132,26 +132,6 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             headers={"WWW-Authenticate": "Bearer"},
         )
-
-
-async def require_admin(
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """
-    Require the current user to have admin privileges.
-
-    Args:
-        current_user: Current user from get_current_user dependency
-
-    Returns:
-        User information if user is an admin
-
-    Raises:
-        HTTPException: 403 if user is not an admin
-    """
-    if not current_user.get("is_admin", False):
-        raise forbidden_error("Admin privileges required")
-    return current_user
 
 
 async def get_current_user_with_complete_profile(
@@ -472,13 +452,6 @@ async def _validate_jwt_token(
             logger.warning("User not found in database: %s", sanitize_log_value(str(user_id)))
             return None
 
-        # The register response carries a token before verification completes;
-        # when the operator requires verification, that token (and any other
-        # pre-verification token) must not authenticate API requests.
-        if not user.email_verified and not get_settings().disable_email_verification:
-            logger.warning("Rejected token for unverified user: %s", sanitize_log_value(str(user_id)))
-            return None
-
         # Return comprehensive user information
         return {
             "id": str(user.id),
@@ -486,9 +459,7 @@ async def _validate_jwt_token(
             "email": user.email,
             "auth_method": user.auth_method,
             "full_name": user.full_name,
-            "is_admin": user.is_admin,
             "profile_completed": user.profile_completed,
-            "has_google_linked": user.google_id is not None,
             "has_password": user.password_hash is not None,
             "created_at": user.created_at,
             "updated_at": user.updated_at,

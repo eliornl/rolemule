@@ -153,58 +153,6 @@ def register(
     )
 
 
-@auth_app.command("verify-code")
-def verify_code(
-    ctx: typer.Context,
-    email: Optional[str] = typer.Option(None, "--email", "-e", prompt="Email"),
-    code: Optional[str] = typer.Option(None, "--code", "-c", prompt="6-digit code"),
-) -> None:
-    """Verify email with a 6-digit code and save login token."""
-    cli_ctx: CliContext = ctx.obj
-    client = make_client(cli_ctx)
-    try:
-        data = client.auth.verify_code(email, code)
-    except ApiClientError as exc:
-        emit_error(cli_ctx, exc)
-
-    persist_auth_response(data, email_hint=email)
-    emit(
-        cli_ctx,
-        data,
-        human=data.get("message", "Email verified."),
-    )
-
-
-@auth_app.command("resend-verification")
-def resend_verification(
-    ctx: typer.Context,
-    email: str = typer.Option(..., "--email", "-e", prompt="Email"),
-) -> None:
-    """Resend email verification code."""
-    cli_ctx: CliContext = ctx.obj
-    client = make_client(cli_ctx)
-    try:
-        data = client.auth.resend_verification(email)
-    except ApiClientError as exc:
-        emit_error(cli_ctx, exc)
-
-    emit(cli_ctx, data, human=data.get("message", "Verification email sent if applicable."))
-
-
-@auth_app.command("verification-status")
-def verification_status(ctx: typer.Context) -> None:
-    """Show email verification status for the current user."""
-    cli_ctx: CliContext = ctx.obj
-    if not cli_ctx.access_token:
-        raise typer.Exit(code=int(ExitCode.AUTH_OR_PROFILE))
-    client = make_client(cli_ctx)
-    try:
-        data = client.auth.verification_status()
-    except ApiClientError as exc:
-        emit_error(cli_ctx, exc)
-    emit(cli_ctx, data)
-
-
 @auth_app.command("extension-status")
 def extension_status(ctx: typer.Context) -> None:
     """Show auth status (extension-compatible payload)."""
@@ -217,43 +165,6 @@ def extension_status(ctx: typer.Context) -> None:
     except ApiClientError as exc:
         emit_error(cli_ctx, exc)
     emit(cli_ctx, data)
-
-
-@auth_app.command("email-status")
-def email_status(ctx: typer.Context) -> None:
-    """Check whether server email (SMTP) is configured."""
-    cli_ctx: CliContext = ctx.obj
-    client = make_client(cli_ctx)
-    try:
-        data = client.auth.email_status()
-    except ApiClientError as exc:
-        emit_error(cli_ctx, exc)
-    emit(cli_ctx, data)
-
-
-@auth_app.command("oauth-status")
-def oauth_status(ctx: typer.Context) -> None:
-    """Check whether Google OAuth login is configured on the server."""
-    cli_ctx: CliContext = ctx.obj
-    client = make_client(cli_ctx)
-    try:
-        data = client.auth.oauth_status()
-    except ApiClientError as exc:
-        emit_error(cli_ctx, exc)
-
-    if cli_ctx.output_format == "json":
-        emit(cli_ctx, data)
-    else:
-        enabled = bool(data.get("google_oauth_enabled"))
-        emit(
-            cli_ctx,
-            data,
-            human=(
-                "Google OAuth is enabled on this server."
-                if enabled
-                else "Google OAuth is not configured (set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)."
-            ),
-        )
 
 
 @auth_app.command("change-password")
@@ -272,46 +183,6 @@ def change_password(ctx: typer.Context) -> None:
     except ApiClientError as exc:
         emit_error(cli_ctx, exc)
     emit(cli_ctx, data, human=data.get("message", "Password changed."))
-
-
-@auth_app.command("forgot-password")
-def forgot_password(
-    ctx: typer.Context,
-    email: Optional[str] = typer.Option(None, "--email", "-e", prompt="Email"),
-) -> None:
-    """Email a password-reset link (always generic — no account hints)."""
-    cli_ctx: CliContext = ctx.obj
-    client = make_client(cli_ctx)
-    try:
-        data = client.auth.forgot_password(email or "")
-    except ApiClientError as exc:
-        emit_error(cli_ctx, exc)
-    emit(
-        cli_ctx,
-        data,
-        human=data.get(
-            "message",
-            "If an account exists for that email, a reset link is on its way.",
-        ),
-    )
-
-
-@auth_app.command("reset-password")
-def reset_password(
-    ctx: typer.Context,
-    token: Optional[str] = typer.Option(None, "--token", "-t", prompt="Reset token from email"),
-) -> None:
-    """Set a new password using the token from the reset email."""
-    cli_ctx: CliContext = ctx.obj
-    _require_tty_for_secret("reset-password")
-    new_pw = getpass.getpass("New password: ")
-    confirm = getpass.getpass("Confirm new password: ")
-    client = make_client(cli_ctx)
-    try:
-        data = client.auth.reset_password(token or "", new_pw, confirm)
-    except ApiClientError as exc:
-        emit_error(cli_ctx, exc)
-    emit(cli_ctx, data, human=data.get("message", "Password reset. Log in again: rolemule auth login"))
 
 
 @token_app.command("set")

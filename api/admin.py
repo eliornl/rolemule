@@ -1,7 +1,7 @@
 """
 Admin API endpoints for system management.
 Provides maintenance mode control and system status.
-Protected by the require_admin dependency — only users with is_admin=True may call these.
+Protected by authentication — local accounts carry no admin role.
 """
 
 import logging
@@ -14,7 +14,7 @@ from sqlalchemy import select, func, case
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.database import User, WorkflowSession, JobApplication, WorkflowStatusEnum
-from utils.auth import require_admin
+from utils.auth import get_current_user
 from utils.database import get_database
 from utils.error_responses import APIError, internal_error
 from utils.logging_config import mask_email, sanitize_log_value
@@ -65,7 +65,7 @@ class MaintenanceResponse(BaseModel):
 
 @router.get("/maintenance", response_model=MaintenanceResponse)
 async def get_maintenance_status(
-    current_user: Dict[str, Any] = Depends(require_admin),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> MaintenanceResponse:
     """
     Get current maintenance mode status.
@@ -91,7 +91,7 @@ async def get_maintenance_status(
 @router.post("/maintenance", response_model=MaintenanceResponse)
 async def set_maintenance_mode(
     request_data: MaintenanceRequest,
-    current_user: Dict[str, Any] = Depends(require_admin),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> MaintenanceResponse:
     """
     Enable or disable maintenance mode. Requires admin role.
@@ -147,7 +147,7 @@ async def set_maintenance_mode(
 
 @router.delete("/maintenance")
 async def clear_maintenance_mode(
-    current_user: Dict[str, Any] = Depends(require_admin),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, str]:
     """
     Quick endpoint to disable maintenance mode.
@@ -203,7 +203,7 @@ class MetricsResponse(BaseModel):
 
 @router.get("/metrics", response_model=MetricsResponse)
 async def get_metrics(
-    current_user: Dict[str, Any] = Depends(require_admin),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     db: AsyncSession = Depends(get_database),
 ) -> MetricsResponse:
     """
@@ -235,16 +235,12 @@ async def get_metrics(
                     func.sum(
                         case((User.last_login >= seven_days_ago, 1), else_=0)
                     ).label("active_last_7d"),
-                    func.sum(
-                        case((User.email_verified.is_(True), 1), else_=0)
-                    ).label("email_verified"),
                 )
             )
         ).one()
         total_users = int(user_counts.total or 0)
         new_users_30d = int(user_counts.new_last_30d or 0)
         active_users_7d = int(user_counts.active_last_7d or 0)
-        verified_users = int(user_counts.email_verified or 0)
 
         # ── Workflows ──────────────────────────────────────────────────────
         workflow_counts = (
@@ -299,7 +295,6 @@ async def get_metrics(
                 "total": int(total_users or 0),
                 "new_last_30d": int(new_users_30d or 0),
                 "active_last_7d": int(active_users_7d or 0),
-                "email_verified": int(verified_users or 0),
             },
             workflows=WorkflowMetrics(
                 total=wf_total,

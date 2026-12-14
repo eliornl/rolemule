@@ -140,9 +140,6 @@ def test_jwt_algorithm_rejects_none_and_asymmetric() -> None:
     assert _settings(jwt_algorithm="HS512").jwt_algorithm == "HS512"
 
 
-def test_base_url_localhost_substring_trick_rejected_in_server_mode() -> None:
-    with pytest.raises(ValidationError, match="HTTPS"):
-        _settings(rolemule_mode="server", base_url="http://localhost.evil.com")
 
 
 def test_allowed_hosts_list_input() -> None:
@@ -156,28 +153,18 @@ def test_allowed_hosts_empty_defaults_localhost() -> None:
 def test_base_url_http_allowed_in_local_mode() -> None:
     s = _settings(base_url="http://rolemule.example.com/")
     assert s.base_url == "http://rolemule.example.com"
-    assert s.is_production is False
 
 
-def test_base_url_http_rejected_in_server_mode() -> None:
-    with pytest.raises(ValidationError, match="HTTPS"):
-        _settings(rolemule_mode="server", base_url="http://rolemule.example.com")
+def test_base_url_http_allowed_any_host() -> None:
+    # Single local mode: no HTTPS requirement for BASE_URL.
+    s = _settings(base_url="http://rolemule.example.com")
+    assert s.base_url == "http://rolemule.example.com"
 
 
-def test_base_url_http_localhost_allowed_in_server_mode() -> None:
-    s = _settings(rolemule_mode="server", base_url="http://localhost:8000")
-    assert s.is_production is True
 
 
-def test_is_production_only_for_server_mode() -> None:
-    assert _settings(debug=False, testing=False).is_production is False
-    assert _settings(rolemule_mode="server").is_production is True
 
 
-def test_is_google_oauth_configured() -> None:
-    s = _settings(google_client_id="id", google_client_secret="secret")
-    assert s.is_google_oauth_configured is True
-    assert _settings().is_google_oauth_configured is False
 
 
 def test_database_settings_urls_and_pool() -> None:

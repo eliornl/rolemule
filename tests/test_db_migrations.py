@@ -34,12 +34,11 @@ EXPECTED_TABLES = {
     "job_applications",
 }
 
-# Pinned v2 column inventory — update deliberately when the schema changes.
+# Pinned v4 column inventory — update deliberately when the schema changes.
 EXPECTED_COLUMNS = {
     "users": {
         "id", "email", "password_hash", "auth_method", "full_name",
-        "profile_completed", "is_admin", "email_verified", "email_verified_at",
-        "google_id", "gemini_api_key_encrypted", "openai_api_key_encrypted",
+        "profile_completed", "gemini_api_key_encrypted", "openai_api_key_encrypted",
         "anthropic_api_key_encrypted", "deepseek_api_key_encrypted",
         "glm_api_key_encrypted", "meta_api_key_encrypted",
         "kimi_api_key_encrypted", "huggingface_api_key_encrypted", "last_login",
@@ -266,7 +265,7 @@ async def test_connect_to_database_stamps_version(_isolated) -> None:
 
 @pytest.mark.asyncio
 async def test_schema_inventory_drift_guard(_isolated) -> None:
-    """Pin exact v2 tables/columns so unreviewed schema drift fails here."""
+    """Pin exact v4 tables/columns so unreviewed schema drift fails here."""
     await init_db.initialize()
     shape = _shape(_db_path(_isolated))
     assert set(shape) == EXPECTED_TABLES
@@ -290,6 +289,51 @@ async def test_schema_inventory_drift_guard(_isolated) -> None:
         "ix_job_applications_user_status_active",
         "ix_job_applications_user_created_active",
     }
+
+
+@pytest.mark.asyncio
+async def test_v4_drops_google_admin_email_columns(_isolated, monkeypatch) -> None:
+    """v3->v4: users rebuild drops google/is_admin/email_verified columns;
+    Google-only rows become local with an unusable password sentinel."""
+    db_path = _db_path(_isolated)
+    _seed_v1(db_path, version=0)
+    monkeypatch.setattr(sv, "CURRENT_VERSION", 3)
+    await init_db.initialize()
+    assert _user_version(db_path) == 3
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO users (id, email, password_hash, auth_method, full_name,"
+            " google_id) VALUES (?, ?, NULL, 'google', 'G User', 'g-123')",
+            (uuid.uuid4().hex, "googleonly@example.com"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    monkeypatch.setattr(sv, "CURRENT_VERSION", 4)
+    await init_db.initialize()
+
+    assert _user_version(db_path) == 4
+    conn = sqlite3.connect(db_path)
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+        assert not ({"google_id", "is_admin", "email_verified", "email_verified_at"} & cols)
+        row = conn.execute(
+            "SELECT auth_method, password_hash FROM users WHERE email=?",
+            ("googleonly@example.com",),
+        ).fetchone()
+        assert row == ("local", "!no-local-password")
+        # Local seeded user survives with credentials intact.
+        local = conn.execute(
+            "SELECT auth_method, password_hash FROM users WHERE email=?",
+            ("Seed@Example.com",),
+        ).fetchone()
+        assert local == ("local", "h")
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        conn.close()
 
 
 @pytest.mark.asyncio

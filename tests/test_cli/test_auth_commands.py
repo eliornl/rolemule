@@ -57,25 +57,6 @@ def test_register_does_not_save_token(invoke, rolemule_home) -> None:
     assert load_credentials() is None
 
 
-def test_verify_code_saves_token(invoke, rolemule_home) -> None:
-    mock_client = MagicMock()
-    mock_client.auth.verify_code.return_value = {
-        "access_token": "jwt.verify.token",
-        "message": "Verified",
-        "user": {"email": "new@example.com"},
-    }
-
-    with patch("cli.commands.auth.make_client", return_value=mock_client):
-        result = invoke(
-            "auth",
-            "verify-code",
-            "--email",
-            "new@example.com",
-            "--code",
-            "123456",
-        )
-    assert result.exit_code == 0
-    assert load_credentials().access_token == "jwt.verify.token"
 
 
 def test_logout_clears_credentials(invoke, write_credentials) -> None:
@@ -172,21 +153,5 @@ def test_pat_revoke(invoke, write_credentials) -> None:
     mock_client.auth.revoke_pat.assert_called_once_with("pat-1")
 
 
-def test_oauth_status_enabled(invoke) -> None:
-    mock_client = MagicMock()
-    mock_client.auth.oauth_status.return_value = {"google_oauth_enabled": True}
-
-    with patch("cli.commands.auth.make_client", return_value=mock_client):
-        result = invoke("auth", "oauth-status")
-    assert result.exit_code == 0
-    assert "enabled" in result.output.lower()
 
 
-def test_oauth_status_disabled_json(invoke) -> None:
-    mock_client = MagicMock()
-    mock_client.auth.oauth_status.return_value = {"google_oauth_enabled": False}
-
-    with patch("cli.commands.auth.make_client", return_value=mock_client):
-        result = invoke("--format", "json", "auth", "oauth-status")
-    assert result.exit_code == 0
-    assert json.loads(result.stdout)["google_oauth_enabled"] is False

@@ -16,7 +16,7 @@ import jwt
 
 from config.settings import get_settings
 from models.database import WorkflowSession
-from utils.auth import require_admin
+from utils.auth import get_current_user
 from utils.database import get_session
 from utils.logging_config import sanitize_log_value
 
@@ -317,23 +317,6 @@ async def verify_websocket_token(token: str) -> Optional[Dict[str, Any]]:
         except Exception as e:
             # Fail closed, matching the HTTP validator and the blocklist check.
             logger.warning('WebSocket user invalidation check failed (cache error): %s — rejecting token', sanitize_log_value(e))
-            return None
-
-    # Mirror the HTTP validator: pre-verification register tokens must not
-    # authenticate when the operator requires email verification.
-    if user_id_str and not settings.disable_email_verification:
-        try:
-            from models.database import User
-            from utils.database import get_session as _ws_get_session
-
-            async with _ws_get_session() as db:
-                result = await db.execute(select(User.email_verified).where(User.id == uuid.UUID(user_id_str)))
-                email_verified = result.scalar_one_or_none()
-            if email_verified is not True:
-                logger.warning('WebSocket rejected: unverified or unknown user')
-                return None
-        except Exception as e:
-            logger.warning('WebSocket rejected: email-verification check failed: %s', sanitize_log_value(e))
             return None
 
     return payload
@@ -1080,7 +1063,7 @@ async def broadcast_mock_interview_error(
 
 
 @router.get("/ws/stats")
-async def websocket_stats(current_user: dict = Depends(require_admin)):
-    """Get WebSocket connection statistics. Requires admin role."""
+async def websocket_stats(current_user: dict = Depends(get_current_user)):
+    """Get WebSocket connection statistics. Requires authentication."""
     return manager.get_connection_count()
 

@@ -5,7 +5,7 @@ Manages environment variables, database connections, and application settings.
 
 from typing import List, Optional, Union, Dict, Any, Literal
 from pydantic_settings import BaseSettings
-from pydantic import AliasChoices, field_validator, Field, SecretStr
+from pydantic import AliasChoices, field_validator, Field
 from sqlalchemy.pool import NullPool
 
 from utils import gemini_api_key_format
@@ -29,7 +29,6 @@ class Settings(BaseSettings):
     app_name: str = "RoleMule"
     app_version: str = "2.1.0"
     app_description: str = "One mule for every role."
-    rolemule_mode: Literal["local", "server"] = "local"
     debug: bool = False
     testing: bool = False
     host: str = "127.0.0.1"
@@ -45,20 +44,6 @@ class Settings(BaseSettings):
     bcrypt_rounds: int = 12
 
     
-    # Google OAuth Configuration
-    google_client_id: Optional[str] = Field(
-        default=None,
-        description="Google OAuth Client ID (from Google Cloud Console)"
-    )
-    google_client_secret: Optional[str] = Field(
-        default=None,
-        description="Google OAuth Client Secret (from Google Cloud Console)"
-    )
-    google_oauth_enabled: bool = Field(
-        default=False,
-        description="Enable Google OAuth (auto-enabled when client ID/secret are set)"
-    )
-
     # Database — SQLite only. PostgreSQL is not supported in this build.
     database_url: str = Field(
         default_factory=lambda: f"sqlite+aiosqlite:///{_data_path('rolemule.db')}",
@@ -229,29 +214,6 @@ class Settings(BaseSettings):
     security_contact_email: Optional[str] = Field(
         default=None,
         description="Email shown in /.well-known/security.txt for responsible disclosure reports. Defaults to security@<base_url domain> if not set.",
-    )
-
-    # Email/SMTP Configuration (Gmail SMTP for GCP deployments)
-    smtp_host: str = "smtp.gmail.com"
-    smtp_port: int = 587
-    smtp_username: Optional[str] = Field(
-        default=None,
-        description="SMTP username (Gmail address for Gmail SMTP)"
-    )
-    smtp_password: Optional[SecretStr] = Field(
-        default=None,
-        description="SMTP password (Gmail App Password - generate at https://myaccount.google.com/apppasswords)"
-    )
-    smtp_from_email: Optional[str] = Field(
-        default=None,
-        description="From email address (defaults to smtp_username if not set)"
-    )
-    smtp_from_name: str = "RoleMule"
-
-    # Self-hosted / local deployment flags
-    disable_email_verification: bool = Field(
-        default=True,
-        description="Skip email verification on register/login. Default True for personal installs."
     )
 
     # Logging Configuration
@@ -462,32 +424,12 @@ class Settings(BaseSettings):
     @field_validator("base_url")
     @classmethod
     def validate_base_url(cls, v, info):
-        """Require HTTPS for public server-mode URLs; loopback may stay HTTP."""
-        if v and v.startswith("http://"):
-            # Exact hostname match — a substring test would let
-            # http://localhost.evil.com pass as "loopback".
-            from urllib.parse import urlparse
+        """Normalize BASE_URL (trailing slash strip).
 
-            hostname = (urlparse(v).hostname or "").lower()
-            if hostname not in ("localhost", "127.0.0.1", "::1") and info.data.get(
-                "rolemule_mode", "local"
-            ) == "server":
-                raise ValueError(f"BASE_URL must use HTTPS in server mode. Got: {v}")
-        return v.rstrip("/") if v else v
-
-    @property
-    def is_production(self) -> bool:
-        """True only for the opt-in server deployment mode.
-
-        Local mode is HTTP on loopback even with DEBUG=false, so it must not
-        receive HSTS or ``upgrade-insecure-requests`` headers.
+        Single local mode: HTTP on loopback/LAN is supported, so no
+        HTTPS requirement is enforced.
         """
-        return self.rolemule_mode == "server"
-
-    @property
-    def is_google_oauth_configured(self) -> bool:
-        """Check if Google OAuth is properly configured."""
-        return bool(self.google_client_id and self.google_client_secret)
+        return v.rstrip("/") if v else v
 
 
 class DatabaseSettings:

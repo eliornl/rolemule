@@ -39,12 +39,6 @@ async def _reset(email: str, password: str) -> bool:
         if user is None:
             return False
         user.password_hash = _hash_password(password)
-        # A Google-only account has password_hash=NULL by DB constraint;
-        # giving it a local password flips it to local auth (the Google
-        # link itself, google_id, is kept).
-        if user.auth_method == "google":
-            user.auth_method = "local"
-        user.email_verified = True
         await session.commit()
 
         # A password reset must also kill long-lived PATs (JWT revocation

@@ -1384,19 +1384,20 @@ class TestAccountDataCoverage:
             await _delete_user_data(uid)
 
     @pytest.mark.asyncio
-    async def test_delete_google_account_paths(self) -> None:
+    async def test_delete_sentinel_password_account_paths(self) -> None:
+        """Migrated Google-only rows carry the '!no-local-password' sentinel:
+        deletion requires a real password (owner resets via script first),
+        and the sentinel itself never verifies."""
         uid = uuid.uuid4()
-        email = f"google_{uid.hex[:8]}@example.com"
+        email = f"sentinel_{uid.hex[:8]}@example.com"
         async with _NullSessionLocal() as session:
             session.add(
                 User(
                     id=uid,
                     email=email,
-                    password_hash=None,
-                    auth_method=AuthMethod.GOOGLE.value,
-                    google_id=f"g_{uid.hex[:8]}",
-                    full_name="Google User",
-                    email_verified=True,
+                    password_hash="!no-local-password",
+                    auth_method=AuthMethod.LOCAL.value,
+                    full_name="Sentinel User",
                 )
             )
             await session.commit()
@@ -1404,17 +1405,26 @@ class TestAccountDataCoverage:
             async with _NullSessionLocal() as db:
                 with pytest.raises(Exception) as exc:
                     await delete_user_account(
-                        DeleteAccountRequest(password="wrong"),
-                        _current_user(uid, email, auth_method="google", has_password=False),
+                        DeleteAccountRequest(password=""),
+                        _current_user(uid, email),
                         db,
                     )
                 assert exc.value.status_code == 422
+                # Owner reset via script sets a real hash; deletion proceeds
+                # even when cache invalidation fails (best-effort paths).
+                from api.auth import pwd_context as _pwd_ctx
+
+                _row = (
+                    await db.execute(select(User).where(User.id == uid))
+                ).scalar_one()
+                _row.password_hash = _pwd_ctx.hash("NewPass123!")
+                await db.commit()
                 with patch("api.profile.invalidate_all_user_tokens", AsyncMock(side_effect=RuntimeError("redis"))), patch(
                     "api.profile.invalidate_user_profile", AsyncMock(side_effect=RuntimeError("cache"))
                 ), patch("api.profile.invalidate_user_llm_cache", AsyncMock(return_value=None)):
                     result = await delete_user_account(
-                        DeleteAccountRequest(password=""),
-                        _current_user(uid, email, auth_method="google", has_password=False),
+                        DeleteAccountRequest(password="NewPass123!"),
+                        _current_user(uid, email),
                         db,
                     )
                 assert result["message"]

@@ -23,18 +23,7 @@ def build_mock_client() -> MagicMock:
     }
     client.auth.refresh.return_value = {"access_token": "jwt-refreshed", "expires_in": 3600}
     client.auth.register.return_value = {"message": "Registration successful"}
-    client.auth.verify_code.return_value = {"access_token": "jwt-verified", "message": "Verified"}
-    client.auth.resend_verification.return_value = {"message": "If applicable, email sent"}
-    client.auth.forgot_password.return_value = {
-        "message": "If an account exists with this email address, you will receive a password reset link shortly."
-    }
-    client.auth.reset_password.return_value = {
-        "message": "Password reset successfully. You can now log in with your new password."
-    }
-    client.auth.verification_status.return_value = {"email_verified": True}
     client.auth.extension_status.return_value = {"authenticated": True, "profile_completed": True}
-    client.auth.email_status.return_value = {"smtp_configured": False}
-    client.auth.oauth_status.return_value = {"google_oauth_enabled": True}
     client.auth.change_password.return_value = {"message": "Password changed"}
     client.auth.logout.return_value = {}
     client.auth.create_pat.return_value = {

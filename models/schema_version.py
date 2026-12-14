@@ -37,7 +37,7 @@ from sqlalchemy.engine import make_url
 logger = logging.getLogger(__name__)
 
 # Bump this and add MIGRATIONS entry when the schema changes.
-CURRENT_VERSION = 3
+CURRENT_VERSION = 4
 LEGACY_BASELINE_VERSION = 1
 BACKUP_KEEP = 3
 
@@ -283,6 +283,49 @@ MIGRATIONS: dict[int, list[str]] = {
         "DROP TABLE user_workflow_preferences",
         "ALTER TABLE user_workflow_preferences_v3 RENAME TO user_workflow_preferences",
     ],
+    # v4: users rebuild for the local-accounts-only model — drop google_id,
+    # is_admin, email_verified(_at); CHECK simplifies to password-required.
+    # Legacy Google-only rows (password_hash NULL) get auth_method='local'
+    # plus the unusable sentinel '!no-local-password' (login verify treats
+    # non-bcrypt hashes as mismatch); the owner sets a real password via
+    # scripts/reset_password.py. Fresh shape must match models/database.py.
+    4: [
+        """CREATE TABLE users_new (
+	id CHAR(32) NOT NULL,
+	email VARCHAR(255) COLLATE "NOCASE" NOT NULL,
+	password_hash VARCHAR(255),
+	auth_method VARCHAR(50) DEFAULT 'local' NOT NULL,
+	full_name VARCHAR(255) NOT NULL,
+	profile_completed BOOLEAN DEFAULT 0 NOT NULL,
+	gemini_api_key_encrypted TEXT,
+	openai_api_key_encrypted TEXT,
+	anthropic_api_key_encrypted TEXT,
+	deepseek_api_key_encrypted TEXT,
+	glm_api_key_encrypted TEXT,
+	meta_api_key_encrypted TEXT,
+	kimi_api_key_encrypted TEXT,
+	huggingface_api_key_encrypted TEXT,
+	last_login DATETIME,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT ck_users_password_required CHECK (password_hash IS NOT NULL)
+)""",
+        """INSERT INTO users_new (id, email, password_hash, auth_method, full_name,
+	profile_completed, gemini_api_key_encrypted, openai_api_key_encrypted,
+	anthropic_api_key_encrypted, deepseek_api_key_encrypted, glm_api_key_encrypted,
+	meta_api_key_encrypted, kimi_api_key_encrypted, huggingface_api_key_encrypted,
+	last_login, created_at, updated_at)
+	SELECT id, email, COALESCE(password_hash, '!no-local-password'), 'local', full_name,
+	profile_completed, gemini_api_key_encrypted, openai_api_key_encrypted,
+	anthropic_api_key_encrypted, deepseek_api_key_encrypted, glm_api_key_encrypted,
+	meta_api_key_encrypted, kimi_api_key_encrypted, huggingface_api_key_encrypted,
+	last_login, created_at, updated_at
+	FROM users""",
+        "DROP TABLE users",
+        "ALTER TABLE users_new RENAME TO users",
+        "CREATE UNIQUE INDEX ix_users_email ON users (email)",
+    ],
 }
 
 
@@ -382,15 +425,16 @@ def _detect_shape_version(columns_by_table: dict[str, set[str]]) -> int:
     would run the v1→v2 rebuild on a current-shape DB. Sentinel markers:
     v1 has ``workflow_sessions.completed_agents`` /
     ``users.profile_completion_percentage``; v3 added
-    ``users.huggingface_api_key_encrypted``. Extend when CURRENT_VERSION
-    bumps.
+    ``users.huggingface_api_key_encrypted``; v4 dropped ``users.google_id``.
+    Extend when CURRENT_VERSION bumps.
     """
     ws_columns = columns_by_table.get("workflow_sessions", set())
     user_columns = columns_by_table.get("users", set())
     if "completed_agents" in ws_columns or "profile_completion_percentage" in user_columns:
         return LEGACY_BASELINE_VERSION
     if "huggingface_api_key_encrypted" in user_columns:
-        return CURRENT_VERSION
+        # v3 shape still carries google_id; v4 dropped it.
+        return LEGACY_BASELINE_VERSION + 2 if "google_id" in user_columns else CURRENT_VERSION
     if ws_columns or user_columns:
         return LEGACY_BASELINE_VERSION + 1
     return LEGACY_BASELINE_VERSION

@@ -28,7 +28,6 @@ class TestAdminDirectHandlers:
                     password_hash="$2b$12$placeholder",
                     auth_method=AuthMethod.LOCAL.value,
                     full_name="Metrics Direct",
-                    email_verified=True,
                     last_login=datetime.now(timezone.utc),
                     created_at=datetime.now(timezone.utc) - timedelta(days=5),
                 )
@@ -88,7 +87,7 @@ class TestAdminDirectHandlers:
         mock_db = AsyncMock()
         mock_db.execute = AsyncMock(
             side_effect=[
-                _result(total=10, new_last_30d=3, active_last_7d=4, email_verified=9),
+                _result(total=10, new_last_30d=3, active_last_7d=4),
                 _result(total=20, completed=15, failed=5, in_progress=0),
                 _result(total=7, new_last_30d=2),
             ]
@@ -98,7 +97,6 @@ class TestAdminDirectHandlers:
             "total": 10,
             "new_last_30d": 3,
             "active_last_7d": 4,
-            "email_verified": 9,
         }
         assert metrics.workflows.total == 20
         assert metrics.workflows.success_rate_pct == 75.0

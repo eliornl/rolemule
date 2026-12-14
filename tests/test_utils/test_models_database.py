@@ -25,8 +25,6 @@ def test_user_to_dict() -> None:
         auth_method=AuthMethod.LOCAL.value,
         full_name="Test User",
         profile_completed=True,
-        is_admin=False,
-        email_verified=True,
         last_login=now,
         created_at=now,
         updated_at=now,

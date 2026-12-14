@@ -8,7 +8,6 @@ no running server is required.  The key fixtures provided here:
   • authed_client       — AsyncClient with mock get_current_user (no real DB user needed)
   • authed_client_with_user — AsyncClient backed by a real User row in the test DB
   • no_rate_limit       — autouse: every rate-limit check always returns "allowed"
-  • no_email            — autouse: outbound email is suppressed
   • no_account_lockout  — autouse: account-lockout check always returns not-locked
 
 NullPool note:
@@ -220,10 +219,7 @@ async def authed_client_with_user() -> AsyncGenerator[AsyncClient, None]:
         "email": email,
         "full_name": "Real Test User",
         "auth_method": "local",
-        "is_admin": False,
         "profile_completed": False,
-        "profile_completion_percentage": 0,
-        "has_google_linked": False,
         "has_password": True,
         "created_at": now,
         "updated_at": now,
@@ -284,11 +280,6 @@ def no_rate_limit():
         yield
 
 
-@pytest.fixture(autouse=True)
-def no_email():
-    """Suppress all outbound email."""
-    with patch("api.auth._send_verification_email", new_callable=AsyncMock, return_value=True):
-        yield
 
 
 @pytest.fixture(autouse=True)

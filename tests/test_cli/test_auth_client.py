@@ -158,14 +158,3 @@ def test_revoke_pat_delete() -> None:
     assert data["message"] == "Token revoked"
 
 
-def test_oauth_status_no_auth_header() -> None:
-    seen: list[str | None] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request.headers.get("Authorization"))
-        assert request.url.path == "/api/v1/auth/oauth/status"
-        return httpx.Response(200, json={"google_oauth_enabled": False})
-
-    data = _mock_client(handler).auth.oauth_status()
-    assert seen == [None]
-    assert data["google_oauth_enabled"] is False

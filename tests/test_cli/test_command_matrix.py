@@ -28,22 +28,7 @@ COMMAND_CASES: list[CommandCase] = [
     CommandCase("auth-whoami", ("auth", "whoami"), "cli.commands.auth.make_client"),
     CommandCase("auth-refresh", ("auth", "refresh"), "cli.commands.auth.make_client"),
     CommandCase("auth-logout", ("auth", "logout"), "cli.commands.auth.make_client"),
-    CommandCase(
-        "auth-verify-code",
-        ("auth", "verify-code", "--email", "u@example.com", "--code", "123456"),
-        "cli.commands.auth.make_client",
-        needs_auth=False,
-    ),
-    CommandCase(
-        "auth-resend",
-        ("auth", "resend-verification", "--email", "u@example.com"),
-        "cli.commands.auth.make_client",
-        needs_auth=False,
-    ),
-    CommandCase("auth-verification-status", ("auth", "verification-status"), "cli.commands.auth.make_client"),
     CommandCase("auth-extension-status", ("auth", "extension-status"), "cli.commands.auth.make_client"),
-    CommandCase("auth-email-status", ("auth", "email-status"), "cli.commands.auth.make_client", needs_auth=False),
-    CommandCase("auth-oauth-status", ("auth", "oauth-status"), "cli.commands.auth.make_client", needs_auth=False),
     CommandCase(
         "auth-login",
         ("auth", "login", "--email", "user@example.com"),

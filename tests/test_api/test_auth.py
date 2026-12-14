@@ -152,24 +152,6 @@ class TestRegistration:
 class TestLogin:
     """POST /api/v1/auth/login"""
 
-    @pytest.mark.asyncio
-    async def test_login_unverified_email_returns_403(self):
-        """Fresh registrations have email_verified=False → login returns 403."""
-        import api.auth as _auth_module
-
-        payload = _reg_payload("_login_unverified")
-        # Force email verification to be required for both registration and login so the
-        # user stays unverified and the 403 gate fires — even when
-        # DISABLE_EMAIL_VERIFICATION=true in .env.
-        with patch.object(_auth_module.settings, "disable_email_verification", False):
-            async with _make_client() as client:
-                r = await client.post(f"{BASE}/register", json=payload)
-                assert r.status_code == 200, r.text
-                resp = await client.post(
-                    f"{BASE}/login",
-                    json={"email": payload["email"], "password": payload["password"]},
-                )
-        assert resp.status_code == 403  # email not verified
 
     @pytest.mark.asyncio
     async def test_login_wrong_password_returns_401(self):
@@ -254,24 +236,3 @@ class TestLogout:
 # ---------------------------------------------------------------------------
 
 
-class TestPasswordReset:
-    """POST /api/v1/auth/forgot-password"""
-
-    @pytest.mark.asyncio
-    async def test_forgot_password_always_returns_200(self):
-        """Endpoint must not leak whether email exists — always return 200."""
-        async with _make_client() as client:
-            resp = await client.post(
-                f"{BASE}/forgot-password",
-                json={"email": "nobody@nowhere.com"},
-            )
-        assert resp.status_code == 200
-
-    @pytest.mark.asyncio
-    async def test_forgot_password_invalid_email_returns_422(self):
-        async with _make_client() as client:
-            resp = await client.post(
-                f"{BASE}/forgot-password",
-                json={"email": "not-an-email"},
-            )
-        assert resp.status_code == 422

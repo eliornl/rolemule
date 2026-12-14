@@ -204,7 +204,7 @@ class TestMainExceptionHandlers:
 
 
 class TestMainTrustedHostFallback:
-    def test_trusted_host_middleware_error_uses_production_fallback(self) -> None:
+    def test_trusted_host_middleware_error_uses_fallback(self) -> None:
         from fastapi import FastAPI
         from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -222,7 +222,6 @@ class TestMainTrustedHostFallback:
         with (
             patch.object(FastAPI, "add_middleware", _add_middleware),
             patch.object(main.settings, "allowed_hosts", ["example.com"]),
-            patch.object(type(main.settings), "is_production", PropertyMock(return_value=True)),
         ):
             app = create_app()
         assert app is not None
@@ -304,13 +303,11 @@ class TestMainBranchCoverage:
         assert any(p.endswith("logs") for p in created), created
 
     @pytest.mark.asyncio
-    async def test_hsts_and_upgrade_insecure_in_production(self, api_client):
-        with patch.object(
-            type(main.settings), "is_production", PropertyMock(return_value=True)
-        ):
-            resp = await api_client.get("/health")
-        assert resp.headers.get("strict-transport-security", "").startswith("max-age=")
-        assert "upgrade-insecure-requests" in resp.headers.get("content-security-policy", "")
+    async def test_no_hsts_in_local_mode(self, api_client):
+        # Single local mode serves plain HTTP: no HSTS / upgrade-insecure.
+        resp = await api_client.get("/health")
+        assert "strict-transport-security" not in resp.headers
+        assert "upgrade-insecure-requests" not in resp.headers.get("content-security-policy", "")
 
     @pytest.mark.asyncio
     async def test_no_external_hosts_in_csp(self, api_client):

@@ -66,7 +66,7 @@ setup_logging(
     app_name="rolemule",
     service_name="rolemule",
     service_version=settings.app_version,
-    environment="server" if settings.is_production else "local",
+    environment="local",
 )
 
 logger = logging.getLogger(__name__)
@@ -279,7 +279,7 @@ async def lifespan(app: FastAPI):
     log_startup_info(
         app_name=settings.app_name,
         version=settings.app_version,
-        environment="server" if settings.is_production else "local",
+        environment="local",
         debug=settings.debug,
         host=settings.host,
         port=settings.port,
@@ -515,9 +515,8 @@ def configure_middleware(app: FastAPI):
         # Restrict browser features
         response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
 
-        # HSTS - only in production (Cloud Run provides HTTPS)
-        if settings.is_production:
-            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        # No HSTS / upgrade-insecure-requests: local mode serves plain
+        # HTTP on loopback/LAN, where those headers would break access.
 
         # Content Security Policy — nonce-based (no 'unsafe-inline' for scripts or styles).
         # All inline <script> and <style> blocks across all templates carry
@@ -542,8 +541,6 @@ def configure_middleware(app: FastAPI):
             "base-uri 'self'",
             "form-action 'self'",
         ]
-        if settings.is_production:
-            csp_directives.append("upgrade-insecure-requests")
         response.headers["Content-Security-Policy"] = "; ".join(csp_directives)
 
         # Content-hashed dist assets never change at a given URL — cache hard.
@@ -705,19 +702,18 @@ def configure_middleware(app: FastAPI):
             if "127.0.0.1" not in allowed_hosts:
                 allowed_hosts.append("127.0.0.1")
 
-            # Allow 0.0.0.0 in non-production so browsing directly to
+            # Allow 0.0.0.0 so browsing directly to
             # http://0.0.0.0:8000 works without a "Invalid host header" error.
-            if not settings.is_production and "0.0.0.0" not in allowed_hosts:
+            if "0.0.0.0" not in allowed_hosts:
                 allowed_hosts.append("0.0.0.0")
 
             logger.info('Configuring Trusted Hosts with: %s', sanitize_log_value(allowed_hosts))
             app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
     except Exception as e:
         logger.error('Error configuring TrustedHostMiddleware: %s', sanitize_log_value(e), exc_info=True)
-        if settings.is_production:
-            fallback_hosts = ["localhost", "127.0.0.1"]
-            logger.warning('Using fallback hosts: %s', sanitize_log_value(fallback_hosts))
-            app.add_middleware(TrustedHostMiddleware, allowed_hosts=fallback_hosts)
+        fallback_hosts = ["localhost", "127.0.0.1"]
+        logger.warning('Using fallback hosts: %s', sanitize_log_value(fallback_hosts))
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=fallback_hosts)
 
     # Gzip responses >= 1KB (last added = outermost, compresses on the way out)
     app.add_middleware(GZipMiddleware, minimum_size=1000)
@@ -763,13 +759,13 @@ def include_routers(app: FastAPI):
     app.include_router(admin_router, prefix=f"{API_V1_PREFIX}", tags=["Admin"])
 
 
-    # Cache stats endpoint for monitoring — requires admin authentication
+    # Cache stats endpoint for monitoring — requires authentication
     from fastapi import Depends
-    from utils.auth import get_current_user, require_admin
+    from utils.auth import get_current_user
 
     @app.get("/api/v1/cache/stats", tags=["Monitoring"])
-    async def cache_stats(current_user: Dict[str, Any] = Depends(require_admin)):
-        """Get Redis cache statistics for monitoring. Requires admin role."""
+    async def cache_stats(current_user: Dict[str, Any] = Depends(get_current_user)):
+        """Get Redis cache statistics for monitoring. Requires authentication."""
         try:
             from utils.cache import get_cache_stats
 

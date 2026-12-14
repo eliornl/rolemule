@@ -90,7 +90,6 @@ async def _create_user_with_password(
                 auth_method=AuthMethod.LOCAL.value,
                 full_name="Profile Extended User",
                 profile_completed=False,
-                email_verified=True,
             )
         )
         session.add(

@@ -50,10 +50,9 @@ def _json_dict() -> MutableDict:
 
 
 class AuthMethod(str, Enum):
-    """Authentication method types."""
+    """Authentication method types (local password only — no OAuth)."""
 
     LOCAL = "local"
-    GOOGLE = "google"
 
 
 class ApplicationStatus(str, Enum):
@@ -132,24 +131,7 @@ class User(Base):
         Boolean, default=False, server_default=text("0")
     )
 
-    # Admin Role
-    is_admin: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=text("0")
-    )
 
-    # Email Verification
-    email_verified: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=text("0")
-    )
-    email_verified_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    
-    # OAuth Fields
-    google_id: Mapped[Optional[str]] = mapped_column(
-        String(255), nullable=True, unique=True, index=True
-    )
-    
     # API Keys (encrypted BYOK — one column per cloud provider)
     gemini_api_key_encrypted: Mapped[Optional[str]] = mapped_column(
         Text, nullable=True, default=None
@@ -189,9 +171,8 @@ class User(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "(auth_method IN ('local', 'google')) "
-            "AND ((auth_method != 'local') OR (password_hash IS NOT NULL))",
-            name="ck_users_local_auth_has_password",
+            "password_hash IS NOT NULL",
+            name="ck_users_password_required",
         ),
     )
 
@@ -238,8 +219,9 @@ class User(Base):
             "email": self.email,
             "auth_method": self.auth_method,
             "full_name": self.full_name,
-            "is_admin": self.is_admin,
-            "email_verified": self.email_verified,
+            # Compat for the not-yet-updated frontend verify flow: local
+            # accounts are always verified (no email system exists).
+            "email_verified": True,
             "profile_completed": self.profile_completed,
             "has_gemini_api_key": self.gemini_api_key_encrypted is not None,
             "has_openai_api_key": self.openai_api_key_encrypted is not None,
@@ -249,7 +231,6 @@ class User(Base):
             "has_meta_api_key": self.meta_api_key_encrypted is not None,
             "has_kimi_api_key": self.kimi_api_key_encrypted is not None,
             "has_huggingface_api_key": self.huggingface_api_key_encrypted is not None,
-            "has_google_linked": self.google_id is not None,
             "last_login": isoformat_utc(self.last_login),
             "created_at": isoformat_utc(self.created_at),
             "updated_at": isoformat_utc(self.updated_at),

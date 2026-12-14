@@ -186,48 +186,6 @@ class TestVerifyWebsocketToken:
         with patch("utils.auth._is_token_revoked", AsyncMock(return_value=True)):
             assert await verify_websocket_token(token) is None
 
-    @pytest.mark.asyncio
-    async def test_unverified_user_token_rejected_when_verification_required(self):
-        from types import SimpleNamespace
-
-        from config.settings import get_settings as _real_get_settings
-
-        uid = str(uuid.uuid4())
-        token = _valid_token(uid)
-        real = _real_get_settings()
-        fake_settings = SimpleNamespace(
-            jwt_secret=real.jwt_secret,
-            jwt_algorithm=real.jwt_algorithm,
-            disable_email_verification=False,
-        )
-
-        def _session_cm(email_verified):
-            result = MagicMock()
-            result.scalar_one_or_none = MagicMock(return_value=email_verified)
-            db = AsyncMock()
-            db.execute = AsyncMock(return_value=result)
-            cm = AsyncMock()
-            cm.__aenter__ = AsyncMock(return_value=db)
-            cm.__aexit__ = AsyncMock(return_value=False)
-            return MagicMock(return_value=cm)
-
-        with (
-            patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
-            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)),
-            patch("api.websocket.get_settings", return_value=fake_settings),
-            patch("utils.database.get_session", _session_cm(False)),
-        ):
-            assert await verify_websocket_token(token) is None
-
-        with (
-            patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
-            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)),
-            patch("api.websocket.get_settings", return_value=fake_settings),
-            patch("utils.database.get_session", _session_cm(True)),
-        ):
-            payload = await verify_websocket_token(token)
-        assert payload is not None
-        assert payload["sub"] == uid
 
     @pytest.mark.asyncio
     async def test_user_invalidation_timestamp_rejects_token(self):
@@ -315,35 +273,11 @@ class TestWebSocketEndpoints:
         resp = await api_client.get("/api/v1/ws/stats")
         assert resp.status_code in (401, 403)
 
+
     @pytest.mark.asyncio
-    async def test_ws_stats_non_admin_forbidden(self, api_client):
+    async def test_ws_stats_authenticated(self, api_client):
         from main import app
         from utils.auth import get_current_user
-
-        uid = str(uuid.uuid4())
-        regular_user = {
-            "id": uid,
-            "email": f"user_{uid[:8]}@example.com",
-            "full_name": "Regular",
-            "auth_method": "local",
-            "profile_completed": True,
-            "is_admin": False,
-        }
-
-        async def _regular():
-            return regular_user
-
-        app.dependency_overrides[get_current_user] = _regular
-        try:
-            resp = await api_client.get("/api/v1/ws/stats")
-        finally:
-            app.dependency_overrides.pop(get_current_user, None)
-        assert resp.status_code == 403
-
-    @pytest.mark.asyncio
-    async def test_ws_stats_admin(self, api_client):
-        from main import app
-        from utils.auth import get_current_user, require_admin
 
         uid = str(uuid.uuid4())
         admin_user = {
@@ -352,19 +286,16 @@ class TestWebSocketEndpoints:
             "full_name": "Admin",
             "auth_method": "local",
             "profile_completed": True,
-            "is_admin": True,
-        }
+            }
 
         async def _admin():
             return admin_user
 
         app.dependency_overrides[get_current_user] = _admin
-        app.dependency_overrides[require_admin] = _admin
         try:
             resp = await api_client.get("/api/v1/ws/stats")
         finally:
             app.dependency_overrides.pop(get_current_user, None)
-            app.dependency_overrides.pop(require_admin, None)
         assert resp.status_code == 200
         assert "total_connections" in resp.json()
 
@@ -615,7 +546,6 @@ class TestWebSocketExceptionHandling:
 
         pong = [c.args[0] for c in mock_ws.send_json.await_args_list if c.args[0].get("type") == "pong"]
         assert pong
-
 
 
 # ---------------------------------------------------------------------------

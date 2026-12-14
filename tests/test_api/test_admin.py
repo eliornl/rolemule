@@ -12,12 +12,12 @@ import pytest_asyncio
 from main import app
 from models.database import JobApplication, User, WorkflowSession
 from tests.test_api.conftest import _NullSessionLocal
-from utils.auth import get_current_user, require_admin
+from utils.auth import get_current_user
 
 
 @pytest_asyncio.fixture
 async def admin_client(api_client):
-    """Authenticated client with is_admin=True."""
+    """Authenticated client (local accounts carry no admin role)."""
     uid = str(uuid.uuid4())
     admin_user = {
         "id": uid,
@@ -25,25 +25,18 @@ async def admin_client(api_client):
         "full_name": "Admin",
         "auth_method": "local",
         "profile_completed": True,
-        "is_admin": True,
     }
 
     async def _admin():
         return admin_user
 
     app.dependency_overrides[get_current_user] = _admin
-    app.dependency_overrides[require_admin] = _admin
     try:
         yield api_client
     finally:
         app.dependency_overrides.pop(get_current_user, None)
-        app.dependency_overrides.pop(require_admin, None)
 
 
-@pytest.fixture
-async def non_admin_client(authed_client):
-    """Regular user — admin endpoints must return 403."""
-    return authed_client
 
 
 BASE = "/api/v1/admin"
@@ -52,10 +45,6 @@ BASE = "/api/v1/admin"
 class TestAdminMaintenance:
     """Maintenance mode admin endpoints."""
 
-    @pytest.mark.asyncio
-    async def test_get_maintenance_requires_admin(self, non_admin_client):
-        resp = await non_admin_client.get(f"{BASE}/maintenance")
-        assert resp.status_code == 403
 
     @pytest.mark.asyncio
     async def test_get_maintenance_status(self, admin_client):
@@ -130,10 +119,6 @@ class TestAdminMaintenance:
 class TestAdminMetrics:
     """GET /admin/metrics"""
 
-    @pytest.mark.asyncio
-    async def test_metrics_requires_admin(self, non_admin_client):
-        resp = await non_admin_client.get(f"{BASE}/metrics")
-        assert resp.status_code == 403
 
     @pytest.mark.asyncio
     async def test_metrics_returns_aggregate_counts(self, admin_client):
@@ -146,7 +131,6 @@ class TestAdminMetrics:
                     password_hash="$2b$12$placeholder",
                     auth_method="local",
                     full_name="Metrics User",
-                    email_verified=True,
                 )
             )
             db.add(
@@ -225,7 +209,6 @@ class TestAdminMetricsExtended:
                     password_hash="$2b$12$placeholder",
                     auth_method="local",
                     full_name="Metrics Full",
-                    email_verified=True,
                     created_at=now - timedelta(days=10),
                     last_login=now - timedelta(days=2),
                 )
@@ -253,7 +236,6 @@ class TestAdminMetricsExtended:
             resp = await admin_client.get(f"{BASE}/metrics")
             assert resp.status_code == 200
             data = resp.json()
-            assert data["users"]["email_verified"] >= 1
             assert data["users"]["active_last_7d"] >= 1
             assert data["users"]["new_last_30d"] >= 1
             assert data["workflows"]["total"] >= 4

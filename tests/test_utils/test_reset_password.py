@@ -87,37 +87,6 @@ async def test_reset_local_user_password(_patched_session) -> None:
             await db.commit()
 
 
-@pytest.mark.asyncio
-async def test_reset_google_only_user_becomes_local(_patched_session) -> None:
-    uid = uuid.uuid4()
-    email = f"reset-g-{uid.hex[:8]}@example.com"
-    async with _NullSessionLocal() as db:
-        db.add(
-            User(
-                id=uid,
-                email=email,
-                password_hash=None,
-                auth_method="google",
-                google_id=f"g-{uid.hex[:12]}",
-                full_name="Google User",
-            )
-        )
-        await db.commit()
-
-    try:
-        assert await reset_password._reset(email, "brand-new-password") is True
-        async with _NullSessionLocal() as db:
-            user = (
-                await db.execute(select(User).where(User.id == uid))
-            ).scalar_one()
-            assert user.auth_method == "local"
-            assert user.google_id is not None
-            assert user.email_verified is True
-            assert bcrypt.checkpw(b"brand-new-password", user.password_hash.encode())
-    finally:
-        async with _NullSessionLocal() as db:
-            await db.execute(delete(User).where(User.id == uid))
-            await db.commit()
 
 
 @pytest.mark.asyncio

@@ -75,8 +75,8 @@ _PAGE_ROUTES = [
 
 @pytest_asyncio.fixture
 async def admin_client(api_client):
-    """AsyncClient with admin privileges for cache stats and admin-only routes."""
-    from utils.auth import get_current_user, require_admin
+    """AsyncClient authenticated as a local user (no admin role exists)."""
+    from utils.auth import get_current_user
 
     uid = str(uuid.uuid4())
     email = f"admin_{uid[:8]}@example.com"
@@ -86,20 +86,17 @@ async def admin_client(api_client):
         "full_name": "Admin User",
         "auth_method": "local",
         "profile_completed": True,
-        "is_admin": True,
     }
 
     async def _admin():
         return admin_user
 
     main.app.dependency_overrides[get_current_user] = _admin
-    main.app.dependency_overrides[require_admin] = _admin
     api_client.headers.update({"Authorization": f"Bearer {_make_test_jwt(uid, email)}"})
     try:
         yield api_client
     finally:
         main.app.dependency_overrides.pop(get_current_user, None)
-        main.app.dependency_overrides.pop(require_admin, None)
 
 
 # ---------------------------------------------------------------------------
@@ -255,9 +252,9 @@ class TestCacheStats:
     """GET /api/v1/cache/stats — admin only."""
 
     @pytest.mark.asyncio
-    async def test_cache_stats_requires_admin(self, authed_client):
-        resp = await authed_client.get("/api/v1/cache/stats")
-        assert resp.status_code == 403
+    async def test_cache_stats_requires_auth(self, api_client):
+        resp = await api_client.get("/api/v1/cache/stats")
+        assert resp.status_code == 401
 
     @pytest.mark.asyncio
     async def test_cache_stats_success(self, admin_client):
@@ -893,7 +890,6 @@ class TestMainExtended:
     async def test_lifespan_redis_unavailable_is_non_fatal(self):
         mock_app = MagicMock()
         with (
-            patch.object(type(main.settings), "is_production", new_callable=PropertyMock, return_value=False),
             patch("main.log_startup_info"),
             patch("main.connect_to_database", AsyncMock()),
             patch("utils.local_kv.connect_to_redis", AsyncMock(side_effect=RuntimeError("no redis"))),
@@ -963,7 +959,6 @@ class TestMainExtended:
         with patch.object(main.settings, "allowed_hosts", "example.com, app.test"):
             app = create_app()
             assert app is not None
-        with patch.object(main.settings, "allowed_hosts", MagicMock(side_effect=RuntimeError("bad hosts"))), \
-             patch.object(type(main.settings), "is_production", new_callable=PropertyMock, return_value=True):
+        with patch.object(main.settings, "allowed_hosts", MagicMock(side_effect=RuntimeError("bad hosts"))):
             app2 = create_app()
             assert app2 is not None

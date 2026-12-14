@@ -301,23 +301,8 @@ def test_auth_refresh_rejects_pat(invoke, write_credentials) -> None:
     assert "do not refresh" in result.output
 
 
-def test_forgot_password_command(invoke) -> None:
-    mock_client = build_mock_client()
-    with patch("cli.commands.auth.make_client", return_value=mock_client):
-        result = invoke("auth", "forgot-password", "--email", "u@example.com")
-    assert result.exit_code == 0, result.output
-    mock_client.auth.forgot_password.assert_called_once_with("u@example.com")
-    assert "reset link" in result.output
 
 
-def test_reset_password_command(invoke) -> None:
-    mock_client = build_mock_client()
-    with patch("cli.commands.auth.make_client", return_value=mock_client):
-        with patch("cli.commands.auth._require_tty_for_secret", lambda *_: None):
-            with patch("cli.commands.auth.getpass.getpass", side_effect=["new-pw-value", "new-pw-value"]):
-                result = invoke("auth", "reset-password", "--token", "tok123")
-    assert result.exit_code == 0, result.output
-    mock_client.auth.reset_password.assert_called_once_with("tok123", "new-pw-value", "new-pw-value")
 
 
 # --- Doctor persists refreshed tokens (make_client) -------------------------
@@ -343,6 +328,22 @@ def test_pager_quiet_writes_directly(capsys) -> None:
         maybe_page(text, quiet=True)
     run_mock.assert_not_called()
     assert "line 0" in capsys.readouterr().out
+
+
+def test_email_auth_commands_removed(invoke, write_credentials) -> None:
+    # Email/Google auth flows were removed (local accounts only; password
+    # recovery is the owner-run scripts/reset_password.py) — the CLI must
+    # not offer these commands.
+    write_credentials()
+    for args in [
+        ("auth", "forgot-password", "--email", "u@example.com"),
+        ("auth", "reset-password", "--token", "tok123"),
+        ("auth", "verify-code", "--email", "u@example.com", "--code", "123456"),
+        ("auth", "oauth-status"),
+    ]:
+        result = invoke(*args)
+        assert result.exit_code != 0, args
+        assert "No such command" in result.output, args
 
 
 def test_notifications_command_removed(invoke, write_credentials) -> None:
