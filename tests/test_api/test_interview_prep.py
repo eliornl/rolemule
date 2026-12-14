@@ -344,7 +344,7 @@ class TestInterviewPrepHelpers:
     """Private helper coverage."""
 
     def test_get_user_uuid_from_string(self):
-        from api.interview_prep import _get_user_uuid
+        from utils.llm_context import get_user_uuid as _get_user_uuid
 
         uid = uuid.uuid4()
         assert _get_user_uuid({"id": str(uid)}) == uid
@@ -575,12 +575,10 @@ class TestInterviewPrepDbEndpoints:
             patch("api.interview_prep.InterviewPrepAgent", return_value=mock_agent),
             patch("api.interview_prep.broadcast_interview_prep_started", AsyncMock()),
             patch("api.interview_prep.broadcast_interview_prep_error", AsyncMock()) as err_broadcast,
-            patch("api.interview_prep.report_exception", AsyncMock()) as report,
             patch("api.interview_prep.clear_interview_prep_generating", AsyncMock()),
         ):
             await _generate_interview_prep_background(sid, user_id=str(uid))
 
-        report.assert_awaited_once()
         err_broadcast.assert_awaited_once()
 
     @pytest.mark.asyncio
@@ -610,7 +608,7 @@ class TestInterviewPrepDbEndpoints:
         assert resp.status_code == 404
 
     def test_get_user_uuid_accepts_uuid_object(self):
-        from api.interview_prep import _get_user_uuid
+        from utils.llm_context import get_user_uuid as _get_user_uuid
 
         uid = uuid.uuid4()
         assert _get_user_uuid({"id": uid}) == uid

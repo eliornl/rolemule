@@ -4,7 +4,6 @@ Provides on-demand interview prep materials for completed job applications.
 """
 
 import copy
-import uuid
 import logging
 from typing import Dict, Any, Optional
 
@@ -16,7 +15,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from utils.auth import get_current_user
 from utils.database import get_database, get_session
-from utils.error_reporting import report_exception
+from utils.llm_context import get_user_uuid
 from utils.cache import (
     get_cached_interview_prep,
     cache_interview_prep,
@@ -98,14 +97,6 @@ class InterviewPrepStatusResponse(BaseModel):
 # =============================================================================
 
 
-def _get_user_uuid(current_user: Dict[str, Any]) -> uuid.UUID:
-    """Extract and convert user ID to UUID."""
-    user_id = current_user.get("id") or current_user.get("_id")
-    if isinstance(user_id, str):
-        return uuid.UUID(user_id)
-    return user_id
-
-
 # =============================================================================
 # API ENDPOINTS
 # =============================================================================
@@ -134,7 +125,7 @@ async def get_interview_prep(
         HTTPException: 404 if session not found
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
 
         # Verify ownership first, then serve from cache if available
         result = await db.execute(
@@ -204,7 +195,7 @@ async def get_interview_prep_status(
         HTTPException: 404 if session not found
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
         
         # Query database
         result = await db.execute(
@@ -267,7 +258,7 @@ async def generate_interview_prep(
         HTTPException: 400 if workflow not ready, 404 if not found, 429 if rate limited
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
 
         # Query workflow session
         result = await db.execute(
@@ -370,7 +361,7 @@ async def delete_interview_prep(
         HTTPException: 404 if session not found
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
         
         # Query workflow session
         result = await db.execute(
@@ -497,7 +488,6 @@ async def _generate_interview_prep_background(
 
     except Exception as e:
         logger.error('Interview prep generation failed for session %s: %s', sanitize_log_value(session_id), sanitize_log_value(e), exc_info=True)
-        await report_exception(e, user_id=user_id)
         # No error state to persist: interview_prep stays empty, so the client can retry.
         try:
             if user_id:

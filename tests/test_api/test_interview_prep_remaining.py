@@ -269,12 +269,10 @@ class TestInterviewPrepBackgroundErrors:
             patch("api.interview_prep.InterviewPrepAgent", return_value=mock_agent),
             patch("api.interview_prep.broadcast_interview_prep_started", AsyncMock()),
             patch("api.interview_prep.broadcast_interview_prep_error", AsyncMock()) as err_broadcast,
-            patch("api.interview_prep.report_exception", AsyncMock()) as report,
             patch("api.interview_prep.clear_interview_prep_generating", AsyncMock()),
         ):
             await _generate_interview_prep_background(sid, user_id=str(uid))
 
-        report.assert_awaited_once()
         err_broadcast.assert_awaited_once()
 
     @pytest.mark.asyncio
@@ -298,7 +296,6 @@ class TestInterviewPrepBackgroundErrors:
                 "api.interview_prep.broadcast_interview_prep_error",
                 AsyncMock(side_effect=RuntimeError("ws closed")),
             ),
-            patch("api.interview_prep.report_exception", AsyncMock()),
             patch("api.interview_prep.clear_interview_prep_generating", AsyncMock()),
         ):
             await _generate_interview_prep_background(sid, user_id=str(uid))

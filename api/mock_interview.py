@@ -36,7 +36,7 @@ from utils.cache import (
     set_mock_interview_thinking,
 )
 from utils.database import get_database
-from utils.error_reporting import report_exception
+from utils.llm_context import get_user_uuid
 from utils.error_responses import (
     APIError,
     ErrorCode,
@@ -186,13 +186,6 @@ class MockInterviewActionResponse(BaseModel):
 # =============================================================================
 
 
-def _get_user_uuid(current_user: Dict[str, Any]) -> uuid.UUID:
-    user_id = current_user.get("id") or current_user.get("_id")
-    if isinstance(user_id, str):
-        return uuid.UUID(user_id)
-    return user_id
-
-
 def _seconds_remaining(ends_at_iso: Optional[str]) -> int:
     if not ends_at_iso:
         return 0
@@ -303,7 +296,7 @@ async def get_mock_interview(
 ) -> MockInterviewResponse:
     """Return active mock interview run and recent history."""
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
         ws = await _load_owned_session(db, session_id, user_id)
         store = _get_store(ws)
         active = store.get("active")
@@ -336,7 +329,7 @@ async def get_mock_interview_status(
 ) -> MockInterviewStatusResponse:
     """Polling status for an active mock interview."""
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
         ws = await _load_owned_session(db, session_id, user_id)
         store = _get_store(ws)
         active = store.get("active") if isinstance(store.get("active"), dict) else None
@@ -369,7 +362,7 @@ async def start_mock_interview(
     db: AsyncSession = Depends(get_database),
 ) -> MockInterviewActionResponse:
     """Start a timed mock interview (HR / Pro / Manager)."""
-    user_id = _get_user_uuid(current_user)
+    user_id = get_user_uuid(current_user)
     allowed, _remaining = await check_rate_limit(
         identifier=f"{user_id}:mock_interview_start",
         limit=RATE_LIMIT_START,
@@ -504,7 +497,6 @@ async def start_mock_interview(
             sanitize_log_value(str(e)),
             exc_info=True,
         )
-        await report_exception(e, user_id=ws_user_id)
         msg = user_facing_message_from_llm_exception(e)
         await broadcast_mock_interview_error(ws_user_id, session_id, msg)
         raise internal_error(msg)
@@ -520,7 +512,7 @@ async def submit_mock_interview_turn(
     db: AsyncSession = Depends(get_database),
 ) -> MockInterviewActionResponse:
     """Submit a candidate transcript and get the next interviewer act."""
-    user_id = _get_user_uuid(current_user)
+    user_id = get_user_uuid(current_user)
     allowed, _remaining = await check_rate_limit(
         identifier=f"{user_id}:mock_interview_turn",
         limit=RATE_LIMIT_TURN,
@@ -740,7 +732,6 @@ async def submit_mock_interview_turn(
             sanitize_log_value(str(e)),
             exc_info=True,
         )
-        await report_exception(e, user_id=ws_user_id)
         msg = user_facing_message_from_llm_exception(e)
         await broadcast_mock_interview_error(ws_user_id, session_id, msg)
         raise internal_error(msg)
@@ -757,7 +748,7 @@ async def finish_mock_interview(
 ) -> MockInterviewActionResponse:
     """End early and generate a debrief."""
     finish_body = body or MockInterviewFinishRequest()
-    user_id = _get_user_uuid(current_user)
+    user_id = get_user_uuid(current_user)
     allowed, _remaining = await check_rate_limit(
         identifier=f"{user_id}:mock_interview_finish",
         limit=RATE_LIMIT_FINISH,
@@ -864,7 +855,6 @@ async def finish_mock_interview(
             sanitize_log_value(str(e)),
             exc_info=True,
         )
-        await report_exception(e, user_id=ws_user_id)
         msg = user_facing_message_from_llm_exception(e)
         await broadcast_mock_interview_error(ws_user_id, session_id, msg)
         raise internal_error(msg)
@@ -879,7 +869,7 @@ async def abort_mock_interview(
     db: AsyncSession = Depends(get_database),
 ) -> MockInterviewActionResponse:
     """Abort the active run without a debrief."""
-    user_id = _get_user_uuid(current_user)
+    user_id = get_user_uuid(current_user)
     ws = await _load_owned_session(db, session_id, user_id)
     store = _get_store(ws)
     active = store.get("active")

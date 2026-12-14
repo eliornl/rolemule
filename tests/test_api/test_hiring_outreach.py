@@ -583,12 +583,10 @@ class TestHiringOutreachBackgroundTask:
             patch("api.hiring_outreach.HiringOutreachAgent", return_value=mock_agent),
             patch("api.hiring_outreach.broadcast_hiring_outreach_started", AsyncMock()),
             patch("api.hiring_outreach.broadcast_hiring_outreach_error", AsyncMock()) as err_broadcast,
-            patch("api.hiring_outreach.report_exception", AsyncMock()) as report,
             patch("api.hiring_outreach.clear_hiring_outreach_generating", AsyncMock()),
         ):
             await _generate_hiring_outreach_background(sid, user_id=str(uid))
 
-        report.assert_awaited_once()
         err_broadcast.assert_awaited_once()
 
 
@@ -596,13 +594,13 @@ class TestHiringOutreachHelpers:
     """Private helper coverage."""
 
     def test_get_user_uuid_from_string(self):
-        from api.hiring_outreach import _get_user_uuid
+        from utils.llm_context import get_user_uuid as _get_user_uuid
 
         uid = uuid.uuid4()
         assert _get_user_uuid({"id": str(uid)}) == uid
 
     def test_get_user_uuid_accepts_uuid_object(self):
-        from api.hiring_outreach import _get_user_uuid
+        from utils.llm_context import get_user_uuid as _get_user_uuid
 
         uid = uuid.uuid4()
         assert _get_user_uuid({"id": uid}) == uid
@@ -718,7 +716,6 @@ class TestHiringOutreachBranchCoverage:
                 "api.hiring_outreach.get_session",
                 side_effect=RuntimeError("db down"),
             ),
-            patch("api.hiring_outreach.report_exception", AsyncMock()),
             patch(
                 "api.hiring_outreach.broadcast_hiring_outreach_error",
                 AsyncMock(side_effect=RuntimeError("ws closed")),

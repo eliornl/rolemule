@@ -849,9 +849,8 @@ async def test_turn_llm_exception_does_not_save(authed_client):
          patch(
              "api.mock_interview.MockInterviewAgent.next_turn",
              AsyncMock(side_effect=RuntimeError("llm down")),
-         ), \
-         patch("api.mock_interview.report_exception", AsyncMock()):
-        resp = await authed_client.post(
+         ):
+            resp = await authed_client.post(
             f"{BASE}/{SESSION_ID}/turn",
             json={"transcript": "An answer that should not persist thinking.", "source": "typed"},
         )
@@ -1007,13 +1006,13 @@ from api.mock_interview import (  # noqa: E402
     MAX_TRANSCRIPT_CHARS,
     _archive_active,
     _get_store,
-    _get_user_uuid,
     _load_owned_session,
     _plain_mock_strings,
     _seconds_remaining,
     _validate_transcript,
 )
 from agents.mock_interview import HISTORY_CAP  # noqa: E402
+from utils.llm_context import get_user_uuid as _get_user_uuid  # noqa: E402
 
 
 def test_validate_transcript_too_long() -> None:
@@ -1141,7 +1140,6 @@ async def test_start_exception_broadcasts_error_and_500(authed_client):
          patch("api.mock_interview.broadcast_mock_interview_started", AsyncMock()), \
          patch("api.mock_interview.broadcast_mock_interview_thinking", AsyncMock()), \
          patch("api.mock_interview.broadcast_mock_interview_error", err_broadcast), \
-         patch("api.mock_interview.report_exception", AsyncMock()), \
          patch("api.mock_interview._save_store", AsyncMock()), \
          patch(
              "api.mock_interview.MockInterviewAgent.open_session",
@@ -1278,7 +1276,6 @@ async def test_finish_debrief_exception_500(authed_client):
          patch("api.mock_interview.clear_mock_interview_thinking", AsyncMock(return_value=True)), \
          patch("api.mock_interview.broadcast_mock_interview_thinking", AsyncMock()), \
          patch("api.mock_interview.broadcast_mock_interview_error", err_broadcast), \
-         patch("api.mock_interview.report_exception", AsyncMock()), \
          patch("api.mock_interview._save_store", AsyncMock()), \
          patch(
              "api.mock_interview.MockInterviewAgent.debrief",
