@@ -35,7 +35,7 @@ jobs:
           config-file: ./.github/codeql/codeql-config.yml
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
+        uses: github/codeql-action/autobuild@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
