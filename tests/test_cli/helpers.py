@@ -25,6 +25,12 @@ def build_mock_client() -> MagicMock:
     client.auth.register.return_value = {"message": "Registration successful"}
     client.auth.verify_code.return_value = {"access_token": "jwt-verified", "message": "Verified"}
     client.auth.resend_verification.return_value = {"message": "If applicable, email sent"}
+    client.auth.forgot_password.return_value = {
+        "message": "If an account exists with this email address, you will receive a password reset link shortly."
+    }
+    client.auth.reset_password.return_value = {
+        "message": "Password reset successfully. You can now log in with your new password."
+    }
     client.auth.verification_status.return_value = {"email_verified": True}
     client.auth.extension_status.return_value = {"authenticated": True, "profile_completed": True}
     client.auth.email_status.return_value = {"smtp_configured": False}
@@ -54,7 +60,6 @@ def build_mock_client() -> MagicMock:
     client.profile.update_education.return_value = {"updated": True}
     client.profile.update_skills.return_value = {"updated": True}
     client.profile.update_career_preferences.return_value = {"updated": True}
-    client.profile.update_notifications.return_value = {"updated": True}
     client.profile.parse_resume.return_value = {"parsed": True}
     client.profile.download_resume.return_value = (b"%PDF-resume", {"content-disposition": 'attachment; filename="resume.pdf"'})
     client.profile.delete_resume.return_value = {"deleted": True}

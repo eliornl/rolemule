@@ -26,9 +26,6 @@ def _settings(**overrides: Any) -> MagicMock:
         ollama_model="qwen3",
         gemini_api_key="Gsk_test_dummy_key_shape_123456789012345678901234567890",
         gemini_model="gemini-test",
-        use_vertex_ai=False,
-        vertex_ai_project=None,
-        vertex_ai_location="us-central1",
         llm_provider="gemini",
     )
     base.update(overrides)
@@ -392,47 +389,7 @@ async def test_gemini_stream_google_ai_yields_chunks() -> None:
 
 
 @pytest.mark.asyncio
-async def test_gemini_stream_vertex_ai_yields_chunks() -> None:
-    provider = _gemini_provider(use_vertex_ai=True, vertex_ai_project="proj-1")
-    assert provider.use_vertex_ai is True
-    fake_client = MagicMock()
-    fake_client.models.generate_content_stream = MagicMock(
-        return_value=iter([_Chunk("v1"), _Chunk("v2")])
-    )
-    with patch("google.genai.Client", return_value=fake_client) as client_ctor:
-        chunks = [
-            c
-            async for c in provider._stream_vertex_ai(
-                prompt="hi",
-                model=None,
-                system=None,
-                temperature=0.7,
-                max_tokens=100,
-            )
-        ]
-    assert chunks == ["v1", "v2"]
-    assert client_ctor.call_args.kwargs["vertexai"] is True
-    assert client_ctor.call_args.kwargs["project"] == "proj-1"
-
-
-@pytest.mark.asyncio
-async def test_gemini_generate_routes_to_vertex() -> None:
-    provider = _gemini_provider(use_vertex_ai=True, vertex_ai_project="proj-1")
-    with patch.object(
-        provider,
-        "_generate_with_vertex_ai",
-        AsyncMock(return_value={"response": "vertex-result"}),
-    ) as vertex_mock:
-        result = await provider.generate(
-            prompt="hi", model="m1", use_google_search_grounding=True
-        )
-    assert result == {"response": "vertex-result"}
-    assert vertex_mock.await_args.kwargs["model"] == "m1"
-    assert vertex_mock.await_args.kwargs["use_google_search_grounding"] is True
-
-
-@pytest.mark.asyncio
-async def test_gemini_generate_stream_grounding_debug_and_vertex_branch() -> None:
+async def test_gemini_generate_stream_grounding_debug() -> None:
     provider = _gemini_provider()
 
     async def _fake_google(**_kwargs: Any) -> AsyncIterator[str]:
@@ -446,15 +403,6 @@ async def test_gemini_generate_stream_grounding_debug_and_vertex_branch() -> Non
             )
         ]
     assert chunks == ["g1"]
-
-    provider.use_vertex_ai = True
-
-    async def _fake_vertex(**_kwargs: Any) -> AsyncIterator[str]:
-        yield "v1"
-
-    with patch.object(provider, "_stream_vertex_ai", _fake_vertex):
-        chunks = [c async for c in provider.generate_stream(prompt="hi")]
-    assert chunks == ["v1"]
 
 
 def test_gemini_config_grounding_tools() -> None:
@@ -724,7 +672,6 @@ async def test_ollama_stream_skips_empty_lines() -> None:
 @pytest.mark.asyncio
 async def test_gemini_generate_routes_to_google_ai() -> None:
     provider = GeminiProvider.__new__(GeminiProvider)
-    provider.use_vertex_ai = False
     provider._generate_with_google_ai = AsyncMock(return_value={"response": "google"})
     result = await provider.generate(prompt="hi")
     assert result == {"response": "google"}

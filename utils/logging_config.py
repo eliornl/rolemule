@@ -953,9 +953,6 @@ def log_startup_info(
     host: str,
     port: int,
     gemini_model: str,
-    use_vertex_ai: bool,
-    vertex_project: Optional[str],
-    vertex_location: str,
     database_url: str,
     log_level: str,
 ) -> None:
@@ -969,11 +966,7 @@ def log_startup_info(
     import re as _re
     db_display = _re.sub(r"://[^@]+@", "://<credentials>@", database_url)
 
-    llm_backend = (
-        f"Vertex AI  project={vertex_project}  location={vertex_location}"
-        if use_vertex_ai
-        else "Google AI Studio  (set USE_VERTEX_AI=true for production)"
-    )
+    llm_backend = "Google AI Studio"
 
     sep = "-" * 60
     _log.info(sep)

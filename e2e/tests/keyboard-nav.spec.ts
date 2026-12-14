@@ -64,11 +64,7 @@ test.describe('A. Landing Page Keyboard Navigation', () => {
 test.describe('B. Login Page Keyboard Navigation', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
   });
 
   test('Tab moves from email to password field', async ({ page }) => {
@@ -123,11 +119,7 @@ test.describe('B. Login Page Keyboard Navigation', () => {
 test.describe('C. Register Page Keyboard Navigation', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
   });
 
   test('Tab cycles through all register form fields', async ({ page }) => {
@@ -294,11 +286,7 @@ test.describe('F. Onboarding Keyboard Navigation', () => {
       localStorage.setItem('access_token', t);
       localStorage.setItem('authToken', t);
       localStorage.removeItem('onboarding_completed');
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    }, token);
+      }, token);
     await page.route('**/api/v1/profile**', (route: any) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify(buildMockGetProfileResponse()),
@@ -313,7 +301,7 @@ test.describe('F. Onboarding Keyboard Navigation', () => {
     }));
     await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ has_user_key: false, server_has_key: false, use_vertex_ai: false }),
+      body: JSON.stringify({ has_user_key: false }),
     }));
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await page.locator('#onboarding-overlay').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
@@ -332,11 +320,7 @@ test.describe('F. Onboarding Keyboard Navigation', () => {
     await page.addInitScript((t: string) => {
       localStorage.setItem('access_token', t);
       localStorage.setItem('authToken', t);
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    }, token);
+      }, token);
     await page.route('**/api/v1/profile', (route: any) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ name: 'User', email: 'u@example.com' }),
@@ -347,7 +331,7 @@ test.describe('F. Onboarding Keyboard Navigation', () => {
     }));
     await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ has_user_key: false, server_has_key: false }),
+      body: JSON.stringify({ has_user_key: false }),
     }));
     await page.goto('/dashboard');
     await page.locator('#onboarding-overlay').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});

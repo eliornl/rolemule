@@ -1,13 +1,11 @@
 import { test, expect, Page } from '@playwright/test';
 import { RegisterPage, ProfileSetupPage, DashboardPage } from '../pages';
 import { generateTestEmail } from '../fixtures/test-data';
-import { setupCookieConsent } from '../utils/api-mocks';
 
 let toolsAuthToken = '';
 
 // Helper — inject pre-registered user token (avoids login form + rate limits)
 async function loginAndSetup(page: Page) {
-  await setupCookieConsent(page);
   await page.addInitScript((token: string) => {
     localStorage.setItem('access_token', token);
     localStorage.setItem('authToken', token);

@@ -122,7 +122,6 @@ def _ensure_templates_initialized() -> None:
         return
     templates = Jinja2Templates(directory=str(_UI_DIR))
     templates.env.globals["asset_url"] = asset_url
-    templates.env.globals["posthog_enabled"] = settings.posthog_enabled
 
 
 def _template_response(
@@ -134,14 +133,6 @@ def _template_response(
     """Render HTML via Jinja2 (Starlette 1.x TemplateResponse API)."""
     ctx = {k: v for k, v in (context or {}).items() if k != "request"}
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
-
-
-def get_analytics_context() -> dict:
-    """Get analytics configuration for templates."""
-    return {
-        "posthog_api_key": settings.posthog_api_key or "",
-        "posthog_host": settings.posthog_host,
-    }
 
 
 async def _cleanup_orphaned_sessions() -> None:
@@ -190,9 +181,6 @@ async def lifespan(app: FastAPI):
         host=settings.host,
         port=settings.port,
         gemini_model=settings.gemini_model,
-        use_vertex_ai=getattr(settings, "use_vertex_ai", False),
-        vertex_project=getattr(settings, "vertex_ai_project", None),
-        vertex_location=getattr(settings, "vertex_ai_location", "us-central1"),
         database_url=settings.database_url,
         log_level=settings.log_level,
     )
@@ -277,6 +265,71 @@ async def lifespan(app: FastAPI):
         logger.error('Shutdown error: %s', sanitize_log_value(e), exc_info=True)
 
 
+class RequestBodySizeLimitMiddleware:
+    """ASGI middleware capping the actual request body at ``max_bytes``.
+
+    Pure ASGI (not BaseHTTPMiddleware) so chunked bodies and Content-Length
+    headers that understate the real size are both caught. The body is buffered
+    (bounded by the cap itself) and replayed to the downstream app untouched;
+    non-HTTP scopes (websockets) pass through.
+    """
+
+    def __init__(self, app, max_bytes: int = 10 * 1024 * 1024):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    def _too_large(self) -> Response:
+        return create_error_response(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            message=f"Request body too large. Maximum allowed size is {self.max_bytes // (1024 * 1024)} MB.",
+            status_code=413,
+        )
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        declared = headers.get(b"content-length")
+        if declared is not None:
+            try:
+                declared_len = int(declared)
+            except ValueError:
+                await create_error_response(
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    message="Invalid Content-Length header.",
+                    status_code=400,
+                )(scope, receive, send)
+                return
+            if declared_len > self.max_bytes:
+                await self._too_large()(scope, receive, send)
+                return
+
+        body = b""
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            body += message.get("body", b"")
+            if len(body) > self.max_bytes:
+                await self._too_large()(scope, receive, send)
+                return
+            if not message.get("more_body", False):
+                break
+
+        delivered = False
+
+        async def replay():
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
 
@@ -298,6 +351,7 @@ def create_app() -> FastAPI:
         version=settings.app_version,
         docs_url="/api/docs" if settings.debug else None,
         redoc_url="/api/redoc" if settings.debug else None,
+        openapi_url="/openapi.json" if settings.debug else None,
         lifespan=lifespan,
         default_response_class=CustomJSONResponse,
     )
@@ -369,14 +423,10 @@ def configure_middleware(app: FastAPI):
         # call_next() so the template can embed it.
         #
         # Assets are self-hosted: Bootstrap, Font Awesome, and fonts all come from
-        # /static. The only optional external hosts are PostHog (when explicitly
-        # enabled) and WebSocket upgrades on the same origin.
+        # /static. WebSocket upgrades stay on the same origin.
         script_src = f"'self' 'nonce-{nonce}'"
         style_src = f"'self' 'nonce-{nonce}'"
         connect_src = "'self' ws: wss:"
-        if settings.posthog_enabled:
-            script_src += " https://us-assets.i.posthog.com https://eu-assets.i.posthog.com"
-            connect_src += " https://us.i.posthog.com https://eu.i.posthog.com"
 
         csp_directives = [
             "default-src 'self' blob:",
@@ -423,29 +473,9 @@ def configure_middleware(app: FastAPI):
             response.headers["Link"] = f'<{v1_path}>; rel="successor-version"'
         return response
 
-    # Global request body size limit (10 MB for JSON, uploads have per-endpoint limits)
-    MAX_REQUEST_BODY_SIZE = 10 * 1024 * 1024  # 10 MB
-
-    @app.middleware("http")
-    async def request_size_limit_middleware(request: Request, call_next):
-        """Reject requests whose Content-Length header exceeds the global limit."""
-        content_length = request.headers.get("content-length")
-        if content_length:
-            try:
-                content_length_int = int(content_length)
-            except (ValueError, TypeError):
-                return create_error_response(
-                    error_code=ErrorCode.VALIDATION_ERROR,
-                    message="Invalid Content-Length header.",
-                    status_code=400,
-                )
-            if content_length_int > MAX_REQUEST_BODY_SIZE:
-                return create_error_response(
-                    error_code=ErrorCode.VALIDATION_ERROR,
-                    message=f"Request body too large. Maximum allowed size is {MAX_REQUEST_BODY_SIZE // (1024 * 1024)} MB.",
-                    status_code=413,
-                )
-        return await call_next(request)
+    # Global request body size limit (10 MB). Pure ASGI so the actual streamed
+    # body is measured — see RequestBodySizeLimitMiddleware below.
+    app.add_middleware(RequestBodySizeLimitMiddleware, max_bytes=10 * 1024 * 1024)
 
     # API rate limiting middleware
     @app.middleware("http")
@@ -720,7 +750,7 @@ def add_custom_routes(app: FastAPI):
                 logger.error('Database health check error: %s', sanitize_log_value(e), exc_info=True)
 
             # Check Gemini service - non-critical; skip in BYOK-only mode
-            server_has_gemini_key = bool(getattr(settings, "gemini_api_key", None)) or getattr(settings, "use_vertex_ai", False)
+            server_has_gemini_key = bool(getattr(settings, "gemini_api_key", None))
             if server_has_gemini_key:
                 try:
                     gemini_healthy: bool = await check_gemini_health()
@@ -787,7 +817,6 @@ def add_custom_routes(app: FastAPI):
                     "request": request,
                     "app_name": settings.app_name,
                     "app_version": settings.app_version,
-                    **get_analytics_context(),
                 },
             )
         except Exception as e:
@@ -810,7 +839,7 @@ def add_custom_routes(app: FastAPI):
         try:
             return _template_response(request,
                 "dashboard/index.html",
-                {"request": request, "app_name": settings.app_name, **get_analytics_context()},
+                {"request": request, "app_name": settings.app_name},
             )
         except Exception as e:
             logger.error('Error serving dashboard: %s', sanitize_log_value(e), exc_info=True)
@@ -878,7 +907,6 @@ def add_custom_routes(app: FastAPI):
                 {
                     "request": request,
                     "app_name": settings.app_name,
-                    **get_analytics_context(),
                 },
             )
         except Exception as e:
@@ -1024,7 +1052,7 @@ def add_custom_routes(app: FastAPI):
         try:
             return _template_response(request,
                 "profile/setup.html",
-                {"request": request, "app_name": settings.app_name, **get_analytics_context()},
+                {"request": request, "app_name": settings.app_name},
             )
         except Exception as e:
             logger.error('Error serving profile setup page: %s', sanitize_log_value(e), exc_info=True)
@@ -1046,7 +1074,7 @@ def add_custom_routes(app: FastAPI):
         try:
             return _template_response(request,
                 "help.html",
-                {"request": request, "app_name": settings.app_name, **get_analytics_context()},
+                {"request": request, "app_name": settings.app_name},
             )
         except Exception as e:
             logger.error('Error serving help page: %s', sanitize_log_value(e), exc_info=True)

@@ -626,7 +626,7 @@
                             <p>You can configure max iterations (2–7) and the score threshold (7.0–9.5) before starting. When you click <strong>Start Optimization</strong>, the setup panel hides and progress appears. Results include the optimized CV, cover letter, gap analysis (skills that could not be fixed by rephrasing alone), and a full iteration history. Copy buttons and <strong>Download CV</strong> are available when complete.</p>
                             <p><strong>Download CV</strong> runs on the RoleMule server — you do not need LibreOffice on your computer. Downloads return a formatted <code>.odt</code> file generated on the server (LibreOffice when installed, otherwise the built-in converter — no LibreOffice needed in Docker). Word <code>.docx</code> is only a last-resort fallback if ODT generation fails. Rate limits and quota errors show as toasts, not as a markdown file download.</p>
                             <p>If the loop stops early due to API quota, the best CV reached is saved; a banner explains what happened and the cover letter section shows an empty state if it could not be generated.</p>
-                            <p>Requires an AI provider configured in Settings → AI Setup (or Vertex AI if your operator enabled it). Rate limit: <strong>10 optimization runs per hour</strong>, <strong>10 CV downloads per hour</strong>.</p>
+                            <p>Requires an AI provider configured in Settings → AI Setup. Rate limit: <strong>10 optimization runs per hour</strong>, <strong>10 CV downloads per hour</strong>.</p>
                         </div>
                     </div>
 
@@ -804,7 +804,7 @@
                             <i class="fas fa-chevron-down"></i>
                         </div>
                         <div class="faq-answer">
-                            This means you haven’t chosen a provider and added credentials yet — required before you can run any analysis (unless the operator enabled Vertex AI).
+                            This means you haven’t chosen a provider and added credentials yet — required before you can run any analysis.
                             <ol>
                                 <li>Go to <strong>Settings → AI Setup</strong></li>
                                 <li>Select a provider, add your API key (or pick Ollama), and click Save</li>

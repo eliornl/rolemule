@@ -3,11 +3,11 @@
 RoleMule runs as **one Docker container, one volume, one port**. That is all
 you need to install.
 
-> Redis, PostgreSQL, PostHog, SMTP, Google OAuth, and Cloud Tasks are **not
+> Redis, PostgreSQL, SMTP, Google OAuth, and Cloud Tasks are **not
 > required** — and are not part of the self-hosted build at all. There is one
 > SQLite database file and an in-process cache. The only optional outbound
-> connection is the AI provider you pick in **Settings → AI Setup** (Gemini,
-> OpenAI, Anthropic, or a local Ollama — Ollama needs no account and no key).
+> connection is the AI provider you pick in **Settings → AI Setup** (one of
+> nine cloud providers, or a local Ollama — Ollama needs no account and no key).
 
 No `.env` file, no `make`, no Python, and no Node.js are needed on the host.
 
@@ -102,9 +102,9 @@ volume (or replace `./data`), start again.
 ```
 ROLEMULE_DATA_DIR   (default ./data locally, /app/data in Docker)
   rolemule.db       SQLite database (WAL mode)
+  checkpoints.db    workflow checkpoints (LangGraph)
   secrets.json      auto-generated secrets — back this up!
   user_resumes/     uploaded resumes
-  exports/          generated exports
   logs/             only when LOG_FILE_ENABLED=true (console logs otherwise: docker logs rolemule)
   backups/          automatic pre-upgrade database snapshots
 ```

@@ -170,11 +170,6 @@ COMMAND_CASES: list[CommandCase] = [
         ("profile", "set", "skills", "--skills", "Python,SQL"),
         "cli.commands.profile.require_client",
     ),
-    CommandCase(
-        "profile-set-notifications",
-        ("profile", "set", "notifications", "--email-notifications"),
-        "cli.commands.profile.require_client",
-    ),
     CommandCase("profile-resume-delete", ("profile", "resume", "delete", "--confirm"), "cli.commands.profile.require_client"),
     CommandCase("profile-api-key-delete", ("profile", "api-key", "delete", "--confirm"), "cli.commands.profile.require_client"),
     CommandCase(
@@ -341,7 +336,7 @@ def test_command_happy_path(case: CommandCase, invoke, write_credentials) -> Non
 def test_doctor_happy_path(invoke, write_credentials) -> None:
     write_credentials()
     mock_client = build_mock_client()
-    with patch("cli.commands.doctor.RoleMuleClient", return_value=mock_client):
+    with patch("cli.commands.doctor.make_client", return_value=mock_client):
         result = invoke("doctor")
     assert result.exit_code == 0
 

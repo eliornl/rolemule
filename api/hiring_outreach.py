@@ -314,7 +314,7 @@ async def generate_hiring_outreach(
                 f"Rate limit exceeded. Maximum {RATE_LIMIT_HIRING_OUTREACH} generations per hour."
             )
 
-        # Resolve LLM context (BYOK / Ollama / Vertex)
+        # Resolve LLM context (BYOK / Ollama)
         from utils.llm_context import require_user_llm_context
 
         _u, llm_ctx, _p = await require_user_llm_context(db, user_id)

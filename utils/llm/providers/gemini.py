@@ -1,4 +1,4 @@
-"""Gemini provider — Google AI Studio (BYOK) and optional Vertex AI."""
+"""Gemini provider — Google AI Studio (BYOK)."""
 
 from __future__ import annotations
 
@@ -39,46 +39,24 @@ def _sdk_status_code(exc: BaseException) -> Optional[int]:
 
 class GeminiProvider:
     """
-    Gemini backend adapter.
-
-    Supports:
-    1. Vertex AI (USE_VERTEX_AI=true) — ADC auth, higher rate limits
-    2. Google AI Studio — API key / BYOK
+    Gemini backend adapter — Google AI Studio via API key / BYOK.
     """
 
     name: str = "gemini"
 
     def __init__(self) -> None:
-        """Load Gemini / Vertex settings and select the active backend."""
+        """Load Gemini settings (server key, if any)."""
         settings = get_settings()
         self.timeout = DEFAULT_TIMEOUT
-        self.use_vertex_ai = bool(getattr(settings, "use_vertex_ai", False))
-        self.vertex_project = getattr(settings, "vertex_ai_project", None)
-        self.vertex_location = getattr(settings, "vertex_ai_location", "us-central1")
         self.api_key = getattr(settings, "gemini_api_key", None)
 
-        if self.use_vertex_ai and not self.vertex_project:
-            logger.warning(
-                "USE_VERTEX_AI=true but VERTEX_AI_PROJECT not set. "
-                "Falling back to Google AI Studio."
-            )
-            self.use_vertex_ai = False
-
-        if self.use_vertex_ai:
-            logger.info(
-                "[LLM] Ready  model=%s  backend=Vertex AI  project=%s  location=%s",
-                sanitize_log_value(settings.gemini_model),
-                sanitize_log_value(self.vertex_project),
-                sanitize_log_value(self.vertex_location),
-            )
-        else:
-            logger.info(
-                "[LLM] Ready  model=%s  backend=Google AI Studio  BYOK=%s",
-                sanitize_log_value(settings.gemini_model),
-                sanitize_log_value(
-                    "enabled (server key set)" if self.api_key else "user-key only"
-                ),
-            )
+        logger.info(
+            "[LLM] Ready  model=%s  backend=Google AI Studio  BYOK=%s",
+            sanitize_log_value(settings.gemini_model),
+            sanitize_log_value(
+                "enabled (server key set)" if self.api_key else "user-key only"
+            ),
+        )
 
     async def generate(
         self,
@@ -91,16 +69,7 @@ class GeminiProvider:
         user_api_key: Optional[str] = None,
         use_google_search_grounding: bool = False,
     ) -> Dict[str, Any]:
-        """Route to Vertex AI or Google AI Studio."""
-        if self.use_vertex_ai:
-            return await self._generate_with_vertex_ai(
-                prompt=prompt,
-                model=model,
-                system=system,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                use_google_search_grounding=use_google_search_grounding,
-            )
+        """Generate via Google AI Studio."""
         return await self._generate_with_google_ai(
             prompt=prompt,
             model=model,
@@ -122,21 +91,11 @@ class GeminiProvider:
         user_api_key: Optional[str] = None,
         use_google_search_grounding: bool = False,
     ) -> AsyncIterator[str]:
-        """Yield text deltas via generate_content_stream (Vertex or AI Studio)."""
+        """Yield text deltas via generate_content_stream (Google AI Studio)."""
         if use_google_search_grounding:
             logger.debug(
                 "Google Search grounding not used with Gemini stream; ignoring"
             )
-        if self.use_vertex_ai:
-            async for delta in self._stream_vertex_ai(
-                prompt=prompt,
-                model=model,
-                system=system,
-                temperature=temperature,
-                max_tokens=max_tokens,
-            ):
-                yield delta
-            return
         async for delta in self._stream_google_ai(
             prompt=prompt,
             model=model,
@@ -227,51 +186,6 @@ class GeminiProvider:
                 provider="gemini",
             ) from e
 
-    async def _stream_vertex_ai(
-        self,
-        *,
-        prompt: str,
-        model: Optional[str],
-        system: Optional[str],
-        temperature: float,
-        max_tokens: int,
-    ) -> AsyncIterator[str]:
-        from google import genai as google_genai
-
-        current_settings = get_settings()
-        model_to_use = model or current_settings.gemini_model
-        client = google_genai.Client(
-            vertexai=True,
-            project=self.vertex_project,
-            location=self.vertex_location,
-        )
-        config = self._build_generate_config(
-            temperature=temperature,
-            max_tokens=max_tokens,
-            use_google_search_grounding=False,
-            model=model_to_use,
-            system=system,
-        )
-        logger.info(
-            "[LLM] Vertex AI stream  model=%s  prompt=%s chars",
-            sanitize_log_value(model_to_use),
-            sanitize_log_value(len(prompt) + len(system or "")),
-        )
-
-        def _factory():
-            return client.models.generate_content_stream(
-                model=model_to_use,
-                contents=prompt,
-                config=config,
-            )
-
-        async for delta in self._stream_sync_iterator(
-            iterator_factory=_factory,
-            service="vertex_ai",
-            model_to_use=model_to_use,
-        ):
-            yield delta
-
     async def _stream_google_ai(
         self,
         *,
@@ -357,99 +271,6 @@ class GeminiProvider:
         if use_google_search_grounding:
             config_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
         return types.GenerateContentConfig(**config_kwargs)
-
-    async def _generate_with_vertex_ai(
-        self,
-        prompt: str,
-        model: Optional[str] = None,
-        system: Optional[str] = None,
-        temperature: float = DEFAULT_TEMPERATURE,
-        max_tokens: int = DEFAULT_MAX_TOKENS,
-        use_google_search_grounding: bool = False,
-    ) -> Dict[str, Any]:
-        """Generate using Vertex AI with ADC authentication."""
-        try:
-            from google import genai as google_genai
-
-            current_settings = get_settings()
-            model_to_use = model or current_settings.gemini_model
-            client = google_genai.Client(
-                vertexai=True,
-                project=self.vertex_project,
-                location=self.vertex_location,
-            )
-            config = self._build_generate_config(
-                temperature=temperature,
-                max_tokens=max_tokens,
-                use_google_search_grounding=use_google_search_grounding,
-                model=model_to_use,
-                system=system,
-            )
-            prompt_chars = len(prompt) + len(system or "")
-            logger.info(
-                "[LLM] Vertex AI  model=%s  prompt=%s chars  temp=%s  grounding=%s",
-                sanitize_log_value(model_to_use),
-                sanitize_log_value(prompt_chars),
-                sanitize_log_value(temperature),
-                sanitize_log_value(use_google_search_grounding),
-            )
-
-            api_start_time = perf_counter()
-            response = await asyncio.wait_for(
-                asyncio.get_event_loop().run_in_executor(
-                    None,
-                    lambda: client.models.generate_content(
-                        model=model_to_use,
-                        contents=prompt,
-                        config=config,
-                    ),
-                ),
-                timeout=self.timeout,
-            )
-            api_duration_ms = (perf_counter() - api_start_time) * 1000
-
-            try:
-                response_text = response.text
-            except Exception as text_error:
-                logger.error(
-                    "[LLM] Failed to extract response text: %s",
-                    sanitize_log_value(str(text_error)),
-                    exc_info=True,
-                )
-                response_text = "Error retrieving response. Please try again."
-
-            logger.info(
-                "[LLM] Done  %sms  response=%s chars",
-                sanitize_log_value(api_duration_ms),
-                sanitize_log_value(len(response_text)),
-            )
-            structured_logger.log_external_api_call(
-                service="vertex_ai",
-                operation="generate_content",
-                duration_ms=api_duration_ms,
-                success=True,
-            )
-            return as_generate_result(response=response_text, model=model_to_use)
-
-        except Exception as e:
-            structured_logger.log_external_api_call(
-                service="vertex_ai",
-                operation="generate_content",
-                duration_ms=0,
-                success=False,
-                error=str(e),
-            )
-            logger.error(
-                "Error in Vertex AI generate: %s",
-                sanitize_log_value(str(e)),
-                exc_info=True,
-            )
-            raise LLMError(
-                f"Vertex AI generate failed: {str(e)}",
-                status_code=_sdk_status_code(e),
-                original_error=e,
-                provider="gemini",
-            ) from e
 
     async def _generate_with_google_ai(
         self,
@@ -584,34 +405,17 @@ class GeminiProvider:
     async def health_check(self) -> bool:
         """Quota-free metadata check; 429 counts as healthy."""
         try:
-            if self.use_vertex_ai:
-                from google import genai as google_genai
+            if not self.api_key:
+                return True
+            from google import genai as google_genai
 
-                client = google_genai.Client(
-                    vertexai=True,
-                    project=self.vertex_project,
-                    location=self.vertex_location,
-                )
-                settings = get_settings()
-                await asyncio.wait_for(
-                    asyncio.get_event_loop().run_in_executor(
-                        None,
-                        lambda: client.models.get(model=settings.gemini_model),
-                    ),
-                    timeout=10.0,
-                )
-            else:
-                if not self.api_key:
-                    return True
-                from google import genai as google_genai
-
-                _hc_client = google_genai.Client(api_key=self.api_key)
-                await asyncio.wait_for(
-                    asyncio.get_event_loop().run_in_executor(
-                        None, lambda: list(_hc_client.models.list())
-                    ),
-                    timeout=10.0,
-                )
+            _hc_client = google_genai.Client(api_key=self.api_key)
+            await asyncio.wait_for(
+                asyncio.get_event_loop().run_in_executor(
+                    None, lambda: list(_hc_client.models.list())
+                ),
+                timeout=10.0,
+            )
             return True
         except Exception as e:
             err_str = str(e)

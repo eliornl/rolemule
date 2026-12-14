@@ -33,10 +33,26 @@ profile_app.add_typer(workflow_prefs_app, name="workflow-preferences")
 # =============================================================================
 
 
+_API_KEY_PROVIDERS = ("gemini", "openai", "anthropic", "deepseek", "glm", "meta", "kimi", "huggingface")
+
+
 def _require_tty_for_secret(action: str) -> None:
     if not sys.stdin.isatty():
         typer.secho(f"{action} requires an interactive terminal (use a TTY).", fg="red", err=True)
         raise typer.Exit(code=int(ExitCode.ERROR))
+
+
+def _normalize_provider(provider: str) -> str:
+    """Validate/normalize a BYOK provider or exit(1) with a clean message."""
+    normalized = provider.strip().lower()
+    if normalized not in _API_KEY_PROVIDERS:
+        typer.secho(
+            f"Provider must be one of: {', '.join(_API_KEY_PROVIDERS)} (Ollama needs no key).",
+            fg="red",
+            err=True,
+        )
+        raise typer.Exit(code=int(ExitCode.ERROR))
+    return normalized
 
 
 def _run(ctx: typer.Context, fn) -> None:
@@ -202,41 +218,6 @@ def set_preferences(
     emit(cli_ctx, data, human="Career preferences updated.")
 
 
-@set_app.command("notifications")
-def set_notifications(
-    ctx: typer.Context,
-    file: Optional[str] = typer.Option(None, "--file", "-f", help="JSON file or '-' for stdin"),
-    email_notifications: Optional[bool] = typer.Option(None, "--email-notifications/--no-email-notifications"),
-    application_updates: Optional[bool] = typer.Option(None, "--application-updates/--no-application-updates"),
-    weekly_summary: Optional[bool] = typer.Option(None, "--weekly-summary/--no-weekly-summary"),
-    tips_and_suggestions: Optional[bool] = typer.Option(None, "--tips/--no-tips"),
-) -> None:
-    """Update notification settings."""
-    cli_ctx: CliContext = ctx.obj
-    if file:
-        payload = payload_from_file(file)
-    else:
-        payload = {}
-        if email_notifications is not None:
-            payload["email_notifications"] = email_notifications
-        if application_updates is not None:
-            payload["application_updates"] = application_updates
-        if weekly_summary is not None:
-            payload["weekly_summary"] = weekly_summary
-        if tips_and_suggestions is not None:
-            payload["tips_and_suggestions"] = tips_and_suggestions
-        if not payload:
-            typer.secho("Provide --file or at least one notification flag.", fg="red", err=True)
-            raise typer.Exit(code=int(ExitCode.ERROR))
-
-    client = require_client(cli_ctx)
-    try:
-        data = client.profile.update_notifications(payload)
-    except ApiClientError as exc:
-        emit_error(cli_ctx, exc)
-    emit(cli_ctx, data, human="Notification settings updated.")
-
-
 @resume_app.command("upload")
 def resume_upload(
     ctx: typer.Context,
@@ -307,10 +288,7 @@ def api_key_status(ctx: typer.Context) -> None:
     if cli_ctx.output_format != "json":
         preferred = data.get("preferred_provider") or "(none)"
         has_creds = data.get("has_credentials") or data.get("has_user_key") or data.get("has_api_key")
-        server = data.get("server_has_key") or data.get("use_vertex_ai")
-        if server:
-            human = "Using Vertex AI (no personal key needed)."
-        elif has_creds:
+        if has_creds:
             preview = data.get("key_preview") or "ready"
             human = f"Ready — provider={preferred} ({preview})."
         else:
@@ -337,17 +315,11 @@ def api_key_set(
 ) -> None:
     """Save a BYOK API key for a provider (also sets preferred_provider)."""
     cli_ctx: CliContext = ctx.obj
-    provider_norm = provider.strip().lower()
-    if provider_norm not in ("gemini", "openai", "anthropic", "deepseek", "glm", "meta", "kimi", "huggingface"):
-        typer.secho(
-            "Provider must be gemini, openai, anthropic, deepseek, glm, meta, kimi, or huggingface (Ollama needs no key).",
-            fg="red",
-            err=True,
-        )
-        raise typer.Exit(code=int(ExitCode.ERROR))
-    _require_tty_for_secret("api-key set")
-    prompt = f"{provider_norm.capitalize()} API key: "
-    key = api_key or getpass.getpass(prompt)
+    provider_norm = _normalize_provider(provider)
+    # TTY only required when prompting; --api-key keeps the command scriptable.
+    if api_key is None:
+        _require_tty_for_secret("api-key set")
+    key = api_key or getpass.getpass(f"{provider_norm.capitalize()} API key: ")
     if not key.strip():
         typer.secho("API key cannot be empty.", fg="red", err=True)
         raise typer.Exit(code=int(ExitCode.ERROR))
@@ -372,7 +344,7 @@ def api_key_delete(
 ) -> None:
     """Remove the stored API key for a provider."""
     require_confirm(confirm, "delete your API key")
-    provider_norm = provider.strip().lower()
+    provider_norm = _normalize_provider(provider)
     _run(ctx, lambda c: c.profile.api_key_delete(provider=provider_norm))
 
 
@@ -390,16 +362,13 @@ def api_key_validate(
 ) -> None:
     """Validate an API key without saving it."""
     cli_ctx: CliContext = ctx.obj
-    provider_norm = provider.strip().lower()
-    if provider_norm not in ("gemini", "openai", "anthropic", "deepseek", "glm", "meta", "kimi", "huggingface"):
-        typer.secho(
-            "Provider must be gemini, openai, anthropic, deepseek, glm, meta, kimi, or huggingface.",
-            fg="red",
-            err=True,
-        )
-        raise typer.Exit(code=int(ExitCode.ERROR))
-    _require_tty_for_secret("api-key validate")
+    provider_norm = _normalize_provider(provider)
+    if api_key is None:
+        _require_tty_for_secret("api-key validate")
     key = api_key or getpass.getpass(f"{provider_norm.capitalize()} API key: ")
+    if not key.strip():
+        typer.secho("API key cannot be empty.", fg="red", err=True)
+        raise typer.Exit(code=int(ExitCode.ERROR))
     client = require_client(cli_ctx)
     try:
         data = client.profile.api_key_validate(key.strip(), provider=provider_norm)

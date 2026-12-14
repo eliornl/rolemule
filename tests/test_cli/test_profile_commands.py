@@ -157,8 +157,6 @@ def test_api_key_status_human_no_key(invoke, write_credentials) -> None:
     mock_client = MagicMock()
     mock_client.profile.api_key_status.return_value = {
         "has_user_key": False,
-        "server_has_key": False,
-        "use_vertex_ai": False,
     }
 
     with patch("cli.commands.profile.require_client", return_value=mock_client):
