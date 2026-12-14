@@ -29,6 +29,33 @@ async def test_set_nx_and_getdel(kv: LocalKV) -> None:
 
 
 @pytest.mark.asyncio
+async def test_pipeline_ttl_and_set_nx(kv: LocalKV) -> None:
+    await kv.setex("sess", 60, "token")
+    pipe = kv.pipeline()
+    pipe.ttl("sess")
+    pipe.ttl("missing")
+    pipe.set("sess", "other", nx=True)
+    pipe.set("fresh", "v", nx=True)
+    results = await pipe.execute()
+    assert results[0] > 0
+    assert results[1] == -2
+    assert results[2] is None  # nx on existing key
+    assert results[3] is True
+    assert await kv.get("fresh") == "v"
+
+
+@pytest.mark.asyncio
+async def test_pipeline_execute_is_atomic(kv: LocalKV) -> None:
+    """Queued ops observe each other's effects (single lock acquisition)."""
+    pipe = kv.pipeline()
+    pipe.set("k", "1")
+    pipe.incr("k")
+    pipe.get("k")
+    results = await pipe.execute()
+    assert results == [True, 2, "2"]
+
+
+@pytest.mark.asyncio
 async def test_incr_expire_ttl_pipeline(kv: LocalKV) -> None:
     pipe = kv.pipeline()
     pipe.incr("n")

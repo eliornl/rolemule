@@ -5,8 +5,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 # Same test env as ci.yml — keep in sync.
 env:
@@ -38,12 +37,70 @@ jobs:
             tests/test_gemini_api_key_format.py tests/test_security.py tests/test_db_migrations.py \
             -q --cov=. --cov-report=term-missing \
             --cov-config=.coveragerc --cov-fail-under=97 --override-ini="addopts="
+      # Parity with the ci.yml lint / security-grep / cli-tests jobs: a tag
+      # cut from a red main must not publish.
+      - name: Lint + rules drift check
+        run: |
+          ruff check .
+          python scripts/check_rules.py
+      - name: Security conventions
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+          bash scripts/ci-security-grep.sh
+      - name: CLI tests
+        run: |
+          pip install -e ".[cli]"
+          pytest tests/test_cli/ tests/test_cli_integration/ -q --override-ini="addopts="
+          rolemule --help && rolemule workflow --help
+
+  frontend:
+    name: Frontend typecheck + tests (release gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: ui
+      - run: npm run typecheck
+        working-directory: ui
+      - run: npm run test
+        working-directory: ui
+      - run: npm run build
+        working-directory: ui
+
+  docker-smoke:
+    name: Docker self-host smoke (release gate)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: rolemule:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # scripts/selfhost_smoke.sh is the single implementation (also runnable
+      # locally); do not re-inline a second copy here.
+      - run: bash scripts/selfhost_smoke.sh rolemule:ci
 
   publish:
     name: Build and publish GHCR image
-    needs: test
+    needs: [test, frontend, docker-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -82,3 +139,37 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: docker-compose.yml
+
+  # PyPI publish via trusted publishing (OIDC, no stored token). One-time
+  # setup: on PyPI, add this repo/workflow as a trusted publisher for the
+  # `rolemule` project, then set the repo variable PYPI_ENABLED=true
+  # (Settings -> Secrets and variables -> Actions -> Variables). Until
+  # then this job is skipped and `make package` + manual upload remains
+  # the path.
+  pypi:
+    name: Build and publish wheel to PyPI
+    needs: [test, frontend]
+    if: ${{ vars.PYPI_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup-python-ci
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build frontend assets (shipped prebuilt in the wheel)
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+        working-directory: ui
+      - name: Build wheel and sdist
+        run: python -m build
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
