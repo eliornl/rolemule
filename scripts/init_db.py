@@ -35,11 +35,11 @@ __all__ = [
     "MIGRATIONS",
     "backup_database",
     "database_path",
+    "_backup_database",
+    "_database_path",
     "initialize",
     "main",
 ]
-
-logger = logging.getLogger("rolemule.init_db")
 
 
 async def initialize() -> None:

@@ -71,6 +71,18 @@ def test_existing_loose_secrets_file_is_tightened_on_load(tmp_path) -> None:
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
+def test_loose_secrets_file_chmod_failure_is_best_effort(tmp_path, monkeypatch) -> None:
+    # A chmod failure (e.g. read-only mount) must not block reading the file.
+    path = tmp_path / "secrets.json"
+    path.write_text('{"JWT_SECRET": "existing-secret-value"}')
+
+    def _fail_chmod(*args, **kwargs):
+        raise OSError("read-only filesystem")
+
+    monkeypatch.setattr("utils.runtime_secrets.os.chmod", _fail_chmod)
+    assert get_or_create_secret("JWT_SECRET", lambda: "unused") == "existing-secret-value"
+
+
 def test_distinct_secrets_share_one_file() -> None:
     get_or_create_secret("JWT_SECRET", lambda: "jwt-value")
     get_or_create_secret("ENCRYPTION_KEY", lambda: "fernet-value")

@@ -81,7 +81,9 @@ def _load_secrets(path: Path) -> dict[str, str]:
     try:
         os.chmod(path, 0o600)  # tighten pre-existing loose files; best-effort
     except OSError:
-        pass
+        logger.debug(
+            "Could not tighten permissions on secrets file at %s", path, exc_info=True
+        )
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:

@@ -15,7 +15,8 @@ async def test_set_get_delete(kv: LocalKV) -> None:
     assert await kv.get("missing") is None
     await kv.set("a", "1")
     assert await kv.get("a") == "1"
-    assert await kv.delete("a") == 1
+    deleted = await kv.delete("a")
+    assert deleted == 1
     assert await kv.get("a") is None
 
 

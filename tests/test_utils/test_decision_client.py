@@ -123,7 +123,7 @@ class TestConfigHelpers:
     def test_mode_missing_falls_back_to_off(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(decision_client, "get_settings", lambda: SimpleNamespace())
+        monkeypatch.setattr(decision_client, "get_settings", SimpleNamespace)
         assert decision_model_mode() == "off"
 
     def test_min_confidence_clamped(self, settings: Any) -> None:

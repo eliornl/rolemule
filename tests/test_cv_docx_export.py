@@ -313,9 +313,6 @@ class TestDocxBranchCoverage:
         assert _parse_skill_line("no colon here at all") is None
 
     def test_education_reversed_split_and_plain_line(self):
-        import io
-        import zipfile
-
         from utils.cv_docx_export import markdown_cv_to_docx_bytes
 
         md = (
@@ -331,9 +328,6 @@ class TestDocxBranchCoverage:
         assert "Some University" in xml
 
     def test_skills_bullet_with_colon_uses_skill_line(self):
-        import io
-        import zipfile
-
         from utils.cv_docx_export import markdown_cv_to_docx_bytes
 
         md = "# Jane Doe\n\n## Skills\n• Languages: Python, Go\n"
@@ -351,9 +345,6 @@ class TestDocxBranchCoverage2:
         assert _strip_wrapping_asterisks("plain text") == "plain text"
 
     def test_education_no_hint_and_subheading_paths(self):
-        import io
-        import zipfile
-
         from utils.cv_docx_export import markdown_cv_to_docx_bytes
 
         md = (
@@ -369,9 +360,6 @@ class TestDocxBranchCoverage2:
         assert "Some University" in xml
 
     def test_skills_bullet_colon_defensive_branch(self):
-        import io
-        import zipfile
-
         from utils.cv_docx_export import markdown_cv_to_docx_bytes
 
         # Bullet+colon line that neither the skill parser nor the bullet

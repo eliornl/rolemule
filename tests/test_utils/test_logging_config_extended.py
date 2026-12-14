@@ -153,8 +153,6 @@ class TestLoggingBranchCoverage:
         assert formatter._colorize_bold("bold") == "bold"
 
     def test_format_warning_message_colored(self):
-        import logging
-
         formatter = DevelopmentFormatter(use_colors=True, redact_sensitive=False)
         formatter.use_colors = True
         record = logging.LogRecord(

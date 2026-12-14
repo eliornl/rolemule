@@ -7,6 +7,7 @@ evaluation with a numeric score, strengths, gaps, and action items.
 """
 
 import logging
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -243,7 +244,7 @@ class HiringManagerAgent:
             if isinstance(raw_score, bool):
                 raise ValueError("boolean score")
             score = float(raw_score)
-            if score != score:  # NaN
+            if math.isnan(score):
                 raise ValueError("NaN score")
             score = max(0.0, min(10.0, score))
             score = round(score, 1)

@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 
 import models.schema_version as sv
 import utils.database as udb
-from config.settings import clear_settings_cache
+import config.settings as settings_mod
 
 ROOT = Path(__file__).resolve().parent.parent
 V1_DDL = ROOT / "tests" / "fixtures" / "v1_schema.sql"
@@ -111,11 +111,11 @@ def _isolated(tmp_path, monkeypatch):
     )
     monkeypatch.delenv("JWT_SECRET", raising=False)
     monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
-    clear_settings_cache()
+    settings_mod.clear_settings_cache()
     _reset_engine_globals()
     yield tmp_path
     _reset_engine_globals()
-    clear_settings_cache()
+    settings_mod.clear_settings_cache()
 
 
 def _db_path(base: Path) -> Path:
@@ -349,7 +349,7 @@ async def test_v1_database_upgrades_preserving_data(_isolated) -> None:
     import os
 
     os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{fresh_path}"
-    clear_settings_cache()
+    settings_mod.clear_settings_cache()
     _reset_engine_globals()
     await init_db.initialize()
     assert _shape(db_path) == _shape(fresh_path)
@@ -453,7 +453,7 @@ def test_backup_missing_database_returns_none(_isolated) -> None:
 
 def test_memory_database_url_rejected(_isolated, monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
-    clear_settings_cache()
+    settings_mod.clear_settings_cache()
     with pytest.raises(RuntimeError, match="file-backed"):
         sv.database_path()
 
@@ -534,7 +534,7 @@ async def test_fk_cascade_deletes_all_children(_isolated) -> None:
         UserWorkflowPreferences,
         WorkflowSession,
     )
-    from utils.database import get_session
+    get_session = udb.get_session
 
     await init_db.initialize()
     async with get_session() as db:
@@ -566,7 +566,7 @@ async def test_partial_unique_index_semantics(_isolated) -> None:
     """DB-level dedupe guard: exact active duplicates raise; a soft-deleted
     row frees the slot. (Case variants / NULLs are app-layer dedupe's job —
     pinned here so the boundary is explicit.)"""
-    from utils.database import get_session
+    get_session = udb.get_session
 
     await init_db.initialize()
     async with get_session() as db:
@@ -666,8 +666,6 @@ async def test_memory_url_stamps_best_effort(_isolated, monkeypatch) -> None:
 
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    import config.settings as settings_mod
-
     db_path = _db_path(_isolated)
     _seed_v1(db_path, version=1)
 
@@ -735,7 +733,7 @@ def test_validate_migrations_rejects_gap(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_check_constraints_enforced(_isolated) -> None:
     from models.database import User, UserWorkflowPreferences
-    from utils.database import get_session
+    get_session = udb.get_session
 
     await init_db.initialize()
     async with get_session() as db:

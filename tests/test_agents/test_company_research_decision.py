@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock
 import pytest
 
 import agents.company_research as company_research
-from agents.company_research import CompanyResearchAgent
 
 JOB_ANALYSIS: Dict[str, Any] = {
     "job_title": "Software Engineer",
@@ -44,12 +43,12 @@ def _answers(employer_type: str, confidence: float, staffing: float) -> Dict[str
 
 
 @pytest.fixture
-def agent() -> CompanyResearchAgent:
+def agent() -> company_research.CompanyResearchAgent:
     gemini = AsyncMock()
     gemini.generate = AsyncMock(
         return_value={"response": json.dumps(LLM_DISAMBIGUATION), "filtered": False}
     )
-    instance = CompanyResearchAgent(gemini_client=gemini)
+    instance = company_research.CompanyResearchAgent(gemini_client=gemini)
     return instance
 
 
@@ -74,7 +73,7 @@ def patch_decision(monkeypatch: pytest.MonkeyPatch) -> Any:
     return holder
 
 
-async def _run(agent: CompanyResearchAgent) -> Any:
+async def _run(agent: company_research.CompanyResearchAgent) -> Any:
     return await agent._run_disambiguation_step("TechCorp", JOB_ANALYSIS, {})
 
 

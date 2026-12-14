@@ -1012,11 +1012,7 @@ export class JobApplicationAssistant {
     getUrlParams(): Record<string, string> {
         const params = new URLSearchParams(window.location.search);
 
-        const result: Record<string, string> = {};
-        for (let [key, value] of params.entries()) {
-            result[key] = value;
-        }
-        return result;
+        return Object.fromEntries(params.entries());
     }
 
     /**

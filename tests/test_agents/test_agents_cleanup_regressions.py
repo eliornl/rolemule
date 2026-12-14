@@ -15,7 +15,6 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from agents._career_tool_base import CareerToolAgent  # noqa: F401  (import smoke)
 from agents.company_research import CompanyResearchAgent
 from agents.cover_letter_writer import CoverLetterWriterAgent
 from agents.cv_optimizer_loop import (
