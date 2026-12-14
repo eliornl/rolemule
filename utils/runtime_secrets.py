@@ -79,6 +79,10 @@ def _load_secrets(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
     try:
+        os.chmod(path, 0o600)  # tighten pre-existing loose files; best-effort
+    except OSError:
+        pass
+    try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise _fail_corrupt(path, str(exc)) from exc

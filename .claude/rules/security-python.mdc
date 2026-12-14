@@ -17,7 +17,7 @@ Canonical homes (this file links, never restates): headers/CSP/CORS/global rate 
 |---|---|---|---|
 | Profile resume (`api/profile.py`) | 10 MB | `.pdf/.txt/.docx` | no-dot keys (`pdf`: `%PDF`, `docx`: `PK\x03\x04`) |
 | Workflow job file (`api/workflow.py`) | 5 MB | `.pdf/.txt/.docx` | dot-prefixed keys (`_JOB_FILE_MAGIC`) |
-- **Bounded read (profile path only):** `await upload.read(MAX_RESUME_SIZE_BYTES + 1)`, reject if `> MAX`. ⚠️ The workflow job-file path does **not** bounded-read — `await job_file.read()` unbounded, 5 MB checked only afterwards (known gap; don't cite it as the pattern).
+- **Bounded read (both paths):** profile `await resume.read(MAX_RESUME_SIZE_BYTES + 1)`; workflow job file `await job_file.read(MAX_FILE_SIZE + 1)` — reject if `> MAX` without materializing the whole body. Decompression expansion is capped in `utils/resume_parser.py` (docx summed uncompressed entry sizes ≤ 32 MB checked before `docx2txt`; pdf ≤ 200 pages and ≤ 1M extracted chars).
 - `.txt`: UTF-8 decodability is the check (no signature). Legacy `.doc` rejected — OLE magic gets the dedicated "save as .docx/PDF" message where implemented.
 - Generic pattern details: `rolemule-core.mdc` (job file), `email-and-misc-utils.mdc` (resume parser limits).
 

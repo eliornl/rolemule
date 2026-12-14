@@ -174,6 +174,43 @@ def test_extract_text_from_docx_processing_error() -> None:
             extract_text_from_docx(b"PK\x03\x04")
 
 
+def test_extract_text_from_docx_rejects_zip_bomb() -> None:
+    """A tiny .docx whose entries claim >32 MB uncompressed is rejected
+    before docx2txt inflates anything."""
+    import io
+    import zipfile
+
+    from utils.resume_parser import MAX_DOCX_UNCOMPRESSED_BYTES
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", b"x" * (MAX_DOCX_UNCOMPRESSED_BYTES + 1))
+    bomb = buf.getvalue()
+    assert len(bomb) < 1024 * 1024  # compressed payload stays small
+    with pytest.raises(ValueError, match="Failed to extract DOCX"):
+        extract_text_from_docx(bomb)
+
+
+def test_extract_text_from_pdf_rejects_too_many_pages() -> None:
+    mock_pypdf = MagicMock()
+    mock_pypdf.PdfReader.return_value.pages = [MagicMock() for _ in range(201)]
+    with patch.dict("sys.modules", {"pypdf": mock_pypdf}):
+        with pytest.raises(ValueError, match="too many pages"):
+            extract_text_from_pdf(b"%PDF-1.4 fake")
+
+
+def test_extract_text_from_pdf_rejects_oversized_extracted_text() -> None:
+    from utils.resume_parser import MAX_EXTRACTED_TEXT_CHARS
+
+    mock_page = MagicMock()
+    mock_page.extract_text.return_value = "x" * (MAX_EXTRACTED_TEXT_CHARS + 1)
+    mock_pypdf = MagicMock()
+    mock_pypdf.PdfReader.return_value.pages = [mock_page]
+    with patch.dict("sys.modules", {"pypdf": mock_pypdf}):
+        with pytest.raises(ValueError, match="extracted text is too large"):
+            extract_text_from_pdf(b"%PDF-1.4 fake")
+
+
 def test_extract_text_from_file_latin1_fallback() -> None:
     content = "Résumé with accents".encode("latin-1")
     text = extract_text_from_file(content, "resume.txt")

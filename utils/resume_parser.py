@@ -34,6 +34,11 @@ SUPPORTED_EXTENSIONS: List[str] = [PDF_EXTENSION, DOCX_EXTENSION, TXT_EXTENSION]
 MAX_FILE_SIZE_MB: int = 10
 MAX_FILE_SIZE_BYTES: int = MAX_FILE_SIZE_MB * 1024 * 1024
 
+# Decompression-bomb caps: a 10 MB upload must not expand without bound.
+MAX_DOCX_UNCOMPRESSED_BYTES: int = 32 * 1024 * 1024  # summed entry sizes in the zip
+MAX_PDF_PAGES: int = 200
+MAX_EXTRACTED_TEXT_CHARS: int = 1_000_000
+
 # =============================================================================
 # SYSTEM CONTEXT AND PROMPT
 # =============================================================================
@@ -176,7 +181,16 @@ def extract_text_from_pdf(content: bytes) -> str:
 
     try:
         reader = PdfReader(io.BytesIO(content))
-        pages_text = [(page.extract_text() or "") for page in reader.pages]
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise ValueError(f"PDF has too many pages (max {MAX_PDF_PAGES}).")
+        pages_text: list[str] = []
+        total_chars = 0
+        for page in reader.pages:
+            page_text = page.extract_text() or ""
+            total_chars += len(page_text)
+            if total_chars > MAX_EXTRACTED_TEXT_CHARS:
+                raise ValueError("PDF extracted text is too large.")
+            pages_text.append(page_text)
         return "\n\n".join(pages_text)
 
     except Exception as e:
@@ -204,6 +218,17 @@ def extract_text_from_docx(content: bytes) -> str:
         )
 
     try:
+        # Reject zip bombs by declared uncompressed size before docx2txt
+        # inflates anything: a small .docx can otherwise expand to gigabytes.
+        # Non-zip input skips this and fails inside docx2txt as before.
+        import zipfile
+
+        if zipfile.is_zipfile(io.BytesIO(content)):
+            with zipfile.ZipFile(io.BytesIO(content)) as archive:
+                uncompressed = sum(info.file_size for info in archive.infolist())
+            if uncompressed > MAX_DOCX_UNCOMPRESSED_BYTES:
+                raise ValueError("DOCX file expands to too much data. Please upload a smaller file.")
+
         file_like = io.BytesIO(content)
         text_content = docx2txt.process(file_like)
         return text_content.strip() if text_content else ""

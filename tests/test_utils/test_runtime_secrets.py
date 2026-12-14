@@ -62,6 +62,15 @@ def test_secrets_file_is_owner_only(tmp_path) -> None:
     assert mode == 0o600
 
 
+def test_existing_loose_secrets_file_is_tightened_on_load(tmp_path) -> None:
+    # A pre-existing secrets.json with loose permissions is chmod'ed 0600 on read.
+    path = tmp_path / "secrets.json"
+    path.write_text('{"JWT_SECRET": "existing-secret-value"}')
+    path.chmod(0o644)
+    assert get_or_create_secret("JWT_SECRET", lambda: "unused") == "existing-secret-value"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
 def test_distinct_secrets_share_one_file() -> None:
     get_or_create_secret("JWT_SECRET", lambda: "jwt-value")
     get_or_create_secret("ENCRYPTION_KEY", lambda: "fernet-value")

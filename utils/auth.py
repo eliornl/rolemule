@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import noload
 
-from config.settings import get_security_settings
+from config.settings import get_security_settings, get_settings
 from utils.database import get_database
 from utils.error_responses import APIError, ErrorCode, forbidden_error
 from models.database import User
@@ -319,13 +319,16 @@ async def invalidate_all_user_tokens(user_id: str) -> bool:
         redis_client = await get_redis_client()
         if redis_client:
             key = f"{_INVALIDATED_PREFIX}{user_id}"
-            # Store as Unix timestamp float with a TTL matching max token lifetime
-            # (24h for regular tokens + 7 days for remember-me = 8 days max)
+            # TTL must outlive the longest token it invalidates. Login's
+            # remember-me multiplies the base expiry by 30, so a marker that
+            # expired earlier would let pre-invalidation tokens resurrect.
+            max_lifetime_hours = security_settings.jwt_config["expire_hours"] * 30
+            ttl_seconds = max_lifetime_hours * 3600 + _BLOCKLIST_TTL_BUFFER
             # Store as integer seconds to match PyJWT's integer `iat` encoding.
             # Floats would be fractionally larger than the new token's `iat` (also
             # issued at "now"), causing the new token to be rejected immediately.
             now_ts = int(datetime.now(timezone.utc).timestamp())
-            await redis_client.set(key, str(now_ts), ex=8 * 24 * 3600)
+            await redis_client.set(key, str(now_ts), ex=ttl_seconds)
             logger.info(
                 "Invalidated all tokens for user %s",
                 sanitize_log_value(sanitize_log_value(str(user_id))[:8]),
@@ -426,10 +429,13 @@ async def _validate_jwt_token(
                         )
                         return None
             except Exception as e:
-                logger.debug(
-                    "User invalidation check skipped (cache error): %s",
+                # Fail closed, matching the blocklist check above: a cache
+                # error must not silently accept pre-invalidation tokens.
+                logger.warning(
+                    "User invalidation check failed (cache error): %s — rejecting token",
                     sanitize_log_value(str(e)),
                 )
+                return None
 
         # Extract user information from token payload
         # Look for user ID in multiple fields for compatibility
@@ -464,6 +470,13 @@ async def _validate_jwt_token(
 
         if not user:
             logger.warning("User not found in database: %s", sanitize_log_value(str(user_id)))
+            return None
+
+        # The register response carries a token before verification completes;
+        # when the operator requires verification, that token (and any other
+        # pre-verification token) must not authenticate API requests.
+        if not user.email_verified and not get_settings().disable_email_verification:
+            logger.warning("Rejected token for unverified user: %s", sanitize_log_value(str(user_id)))
             return None
 
         # Return comprehensive user information

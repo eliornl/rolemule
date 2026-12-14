@@ -109,6 +109,42 @@ def test_cors_origins_rejects_invalid_scheme() -> None:
         _settings(cors_origins="ftp://evil.com")
 
 
+def test_cors_origins_list_rejects_wildcard() -> None:
+    with pytest.raises(ValidationError):
+        _settings(cors_origins=["*"])
+
+
+def test_cors_origins_list_rejects_invalid_scheme_and_strips() -> None:
+    with pytest.raises(ValidationError):
+        _settings(cors_origins=["ftp://evil.com"])
+    s = _settings(cors_origins=[" http://localhost:3000 ", ""])
+    assert s.cors_origins == ["http://localhost:3000"]
+
+
+def test_allowed_hosts_rejects_wildcard_both_paths() -> None:
+    with pytest.raises(ValidationError):
+        _settings(allowed_hosts=["*"])
+    with pytest.raises(ValidationError):
+        _settings(allowed_hosts="*")
+
+
+def test_allowed_hosts_empty_list_defaults_localhost() -> None:
+    assert _settings(allowed_hosts=[]).allowed_hosts == ["localhost", "127.0.0.1"]
+
+
+def test_jwt_algorithm_rejects_none_and_asymmetric() -> None:
+    with pytest.raises(ValidationError):
+        _settings(jwt_algorithm="none")
+    with pytest.raises(ValidationError):
+        _settings(jwt_algorithm="RS256")
+    assert _settings(jwt_algorithm="HS512").jwt_algorithm == "HS512"
+
+
+def test_base_url_localhost_substring_trick_rejected_in_server_mode() -> None:
+    with pytest.raises(ValidationError, match="HTTPS"):
+        _settings(rolemule_mode="server", base_url="http://localhost.evil.com")
+
+
 def test_allowed_hosts_list_input() -> None:
     assert _settings(allowed_hosts=["example.com"]).allowed_hosts == ["example.com"]
 

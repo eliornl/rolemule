@@ -604,7 +604,17 @@ async def login_user(
             # Perform a dummy bcrypt comparison to equalise response time with
             # the real-user path and prevent timing-based account enumeration.
             pwd_context.verify(_bcrypt_safe(user_data.password), _DUMMY_HASH)
-            await record_failed_login(user_data.email)
+            _attempts, is_now_locked = await record_failed_login(user_data.email)
+            if is_now_locked:
+                # Same 423 shape as the wrong-password lockout below, so the
+                # lockout transition does not reveal whether the account exists.
+                structured_logger.log_account_lockout(user_data.email, LOCKOUT_DURATION)
+                raise APIError(
+                    ErrorCode.AUTH_ACCOUNT_LOCKED,
+                    f"Account locked due to too many failed attempts. Try again in {LOCKOUT_DURATION // 60} minutes.",
+                    status_code=status.HTTP_423_LOCKED,
+                    headers={"Retry-After": str(LOCKOUT_DURATION)},
+                )
             structured_logger.log_login_failure(user_data.email, "user_not_found")
             raise APIError(
                 ErrorCode.AUTH_INVALID_CREDENTIALS,
@@ -1080,6 +1090,15 @@ async def google_callback(
         email = google_user.get("email", "").lower()
         full_name = google_user.get("name", "")
 
+        # Never trust an email Google reports as unverified. Absent field is
+        # tolerated (Google always sends it for real accounts; mocks may not).
+        if google_user.get("email_verified") is False:
+            logger.warning("Google OAuth rejected: email not verified by Google")
+            return RedirectResponse(
+                url="/auth/login?error=oauth_email_unverified",
+                status_code=status.HTTP_302_FOUND,
+            )
+
         if not google_id or not email:
             logger.error("Missing required fields from Google userinfo")
             return RedirectResponse(
@@ -1193,6 +1212,10 @@ async def google_callback(
                 auth_method=AuthMethod.GOOGLE.value,
                 full_name=full_name,
                 google_id=google_id,
+                # Google has already verified ownership of this email (the
+                # explicit-False case was rejected above).
+                email_verified=True,
+                email_verified_at=datetime.now(timezone.utc),
                 profile_completed=False,
                 last_login=datetime.now(timezone.utc),
             )

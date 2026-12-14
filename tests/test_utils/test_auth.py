@@ -285,7 +285,8 @@ async def test_validate_jwt_rejects_pre_invalidation_token(mock_redis) -> None:
 
 
 @pytest.mark.asyncio
-async def test_validate_jwt_skips_invalidation_check_on_redis_error() -> None:
+async def test_validate_jwt_rejects_on_invalidation_check_error() -> None:
+    """Cache errors fail closed (like the blocklist check), never skip."""
     from models.database import User, AuthMethod
     from utils.auth import _validate_jwt_token
 
@@ -307,8 +308,68 @@ async def test_validate_jwt_skips_invalidation_check_on_redis_error() -> None:
     with patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)), \
          patch("utils.redis_client.get_redis_client", AsyncMock(side_effect=RuntimeError("redis down"))):
         info = await _validate_jwt_token(token, db)
-    assert info is not None
-    assert info["email"] == "ok@example.com"
+    assert info is None
+
+
+@pytest.mark.asyncio
+async def test_invalidate_all_user_tokens_ttl_covers_remember_me(mock_redis) -> None:
+    """Marker TTL must outlive the longest (remember-me ×30) token lifetime."""
+    sec = get_security_settings()
+    with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)):
+        assert await invalidate_all_user_tokens(str(uuid.uuid4())) is True
+    _key, _value, kwargs = mock_redis.set.await_args.args[0], mock_redis.set.await_args.args[1], mock_redis.set.await_args.kwargs
+    expected = sec.jwt_config["expire_hours"] * 30 * 3600 + 60
+    assert kwargs["ex"] == expected
+    assert kwargs["ex"] > 8 * 24 * 3600  # the old fixed 8-day TTL was too short
+
+
+@pytest.mark.asyncio
+async def test_validate_jwt_rejects_unverified_user_when_verification_required() -> None:
+    """Register-issued tokens must not authenticate before email verification
+    when the operator has verification enabled."""
+    from types import SimpleNamespace
+
+    from models.database import User, AuthMethod
+    from utils.auth import _validate_jwt_token
+
+    uid = uuid.uuid4()
+    user = User(
+        id=uid,
+        email="unverified@example.com",
+        password_hash="hash",
+        auth_method=AuthMethod.LOCAL.value,
+        full_name="Una Verified",
+        profile_completed=True,
+        email_verified=False,
+    )
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = user
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=mock_result)
+    token = create_access_token({"sub": str(uid), "email": "unverified@example.com"})
+
+    patches = [
+        patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
+        patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)),
+    ]
+    for p in patches:
+        p.start()
+    try:
+        with patch(
+            "utils.auth.get_settings",
+            return_value=SimpleNamespace(disable_email_verification=False),
+        ):
+            assert await _validate_jwt_token(token, db) is None
+        with patch(
+            "utils.auth.get_settings",
+            return_value=SimpleNamespace(disable_email_verification=True),
+        ):
+            info = await _validate_jwt_token(token, db)
+        assert info is not None
+        assert info["email"] == "unverified@example.com"
+    finally:
+        for p in patches:
+            p.stop()
 
 
 @pytest.mark.asyncio

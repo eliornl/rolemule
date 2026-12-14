@@ -289,6 +289,13 @@ async def verify_websocket_token(token: str) -> Optional[Dict[str, Any]]:
         logger.warning('WebSocket token invalid: %s', sanitize_log_value(e))
         return None
 
+    # Mirror the HTTP validator: reject non-access tokens (e.g. password
+    # reset) when a type claim is present.
+    token_type = payload.get("type")
+    if token_type is not None and token_type != "access":
+        logger.warning("WebSocket rejected: token with wrong type (type=%s)", sanitize_log_value(str(token_type)))
+        return None
+
     # Check jti blocklist (covers individual token revocation and logout)
     from utils.auth import _is_token_revoked, _INVALIDATED_PREFIX
     jti: Optional[str] = payload.get("jti")
@@ -309,7 +316,9 @@ async def verify_websocket_token(token: str) -> Optional[Dict[str, Any]]:
                     logger.warning("WebSocket rejected: token issued before user invalidation")
                     return None
         except Exception as e:
-            logger.debug('WebSocket user invalidation check skipped (cache error): %s', sanitize_log_value(e))
+            # Fail closed, matching the HTTP validator and the blocklist check.
+            logger.warning('WebSocket user invalidation check failed (cache error): %s — rejecting token', sanitize_log_value(e))
+            return None
 
     return payload
 

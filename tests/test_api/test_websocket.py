@@ -433,7 +433,8 @@ class TestVerifyWebsocketTokenExtended:
         assert await verify_websocket_token(bad) is None
 
     @pytest.mark.asyncio
-    async def test_redis_invalidation_check_skipped_on_error(self):
+    async def test_redis_invalidation_check_fails_closed_on_error(self):
+        # Cache errors must reject the token (fail closed), matching HTTP auth.
         uid = str(uuid.uuid4())
         token = _valid_token(uid)
         mock_redis = AsyncMock()
@@ -443,8 +444,25 @@ class TestVerifyWebsocketTokenExtended:
             patch("utils.redis_client.get_redis_client", AsyncMock(return_value=mock_redis)),
         ):
             payload = await verify_websocket_token(token)
-        assert payload is not None
-        assert payload["sub"] == uid
+        assert payload is None
+
+    @pytest.mark.asyncio
+    async def test_token_with_wrong_type_rejected(self):
+        # Mirror of the HTTP validator: a password_reset token must not
+        # authenticate a WebSocket even though its signature is valid.
+        uid = str(uuid.uuid4())
+        sec = get_security_settings()
+        payload = {
+            "sub": uid,
+            "email": "reset@example.com",
+            "type": "password_reset",
+            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+            "iat": datetime.now(timezone.utc).timestamp(),
+            "jti": "ws-reset-jti",
+        }
+        token = jwt.encode(payload, sec.jwt_config["secret_key"], algorithm=sec.jwt_config["algorithm"])
+        with patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)):
+            assert await verify_websocket_token(token) is None
 
 
 class TestWebSocketHandlersExtended:

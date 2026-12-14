@@ -360,6 +360,19 @@ class TestRegisterLoginHandlers:
         assert exc.value.status_code == 401
 
     @pytest.mark.asyncio
+    async def test_login_user_not_found_lockout_matches_wrong_password(self):
+        """Unknown accounts lock with the same 423 shape as wrong-password
+        lockout, so attempt #5 does not reveal account existence."""
+        with patch("api.auth.record_failed_login", AsyncMock(return_value=(5, True))):
+            with pytest.raises(Exception) as exc:
+                await login_user(
+                    _mock_request(),
+                    LoginRequest(email="missing@example.com", password="SecurePass123!"),
+                    _NullSessionLocal(),
+                )
+        assert exc.value.status_code == 423
+
+    @pytest.mark.asyncio
     async def test_login_wrong_password_then_lockout(self):
         uid, email = await _create_user()
         try:
@@ -661,6 +674,26 @@ class TestOAuthCoverage:
                 _mock_request(), code="c", state=state, error=None, db=_NullSessionLocal()
             )
         assert "missing_user_info" in resp.headers["location"]
+
+    @pytest.mark.asyncio
+    async def test_google_callback_rejects_unverified_google_email(self, patch_redis):
+        state = "st-unverified"
+        patch_redis._store[f"oauth_state:{state}"] = json.dumps({"redirect": "/dashboard"})
+        with patch("api.auth.settings", _oauth_mock_settings(True)), patch(
+            "api.auth.httpx.AsyncClient",
+            return_value=_oauth_http_mocks(
+                userinfo_body={
+                    "id": "gid-unverified",
+                    "email": "unverified@example.com",
+                    "name": "Unverified",
+                    "email_verified": False,
+                }
+            ),
+        ):
+            resp = await google_callback(
+                _mock_request(), code="c", state=state, error=None, db=_NullSessionLocal()
+            )
+        assert "oauth_email_unverified" in resp.headers["location"]
 
     @pytest.mark.asyncio
     async def test_google_callback_existing_google_user(self, patch_redis):
