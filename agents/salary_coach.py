@@ -20,7 +20,7 @@ from utils.text_processing import join_strs
 # =============================================================================
 
 # LLM Configuration
-LLM_TEMPERATURE = 0.6
+LLM_TEMPERATURE = 0.3
 LLM_MAX_TOKENS = 8192  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 
 # =============================================================================

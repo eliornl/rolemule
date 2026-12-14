@@ -5,6 +5,11 @@
 #
 # No .env file, Redis, PostgreSQL, or external service is required.
 # Data (SQLite + secrets + resumes + backups) lives in the rolemule-data volume.
+#
+# Optional Ollama (local LLM): enable with `docker compose --profile ollama up -d`,
+# then set OLLAMA_BASE_URL=http://ollama:11434 in the rolemule environment
+# (the service name resolves on the compose network; a localhost default only
+# works when RoleMule runs host-native).
 
 services:
   rolemule:
@@ -19,5 +24,16 @@ services:
     volumes:
       - rolemule-data:/app/data
 
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    container_name: rolemule-ollama
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+
 volumes:
   rolemule-data:
+  ollama-data:

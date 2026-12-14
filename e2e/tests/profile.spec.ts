@@ -64,9 +64,7 @@ test.describe('Profile Setup', () => {
     });
     
     await profilePage.nextStep();
-    
-    // Should be on next step
-    await page.waitForTimeout(500);
+    await expect(page.locator('#step-2')).toBeVisible({ timeout: 10000 });
   });
   
   test('should add skills', async ({ page }) => {
@@ -82,7 +80,6 @@ test.describe('Profile Setup', () => {
       summary: 'Experienced engineer with 5 years of experience in software development.',
     });
     await profilePage.nextStep();
-    await page.waitForTimeout(500);
     
     // Skip work experience step (check the "no experience" checkbox)
     const noExperienceCheckbox = page.locator('input[type="checkbox"]:near(:text("don\'t have"))');
@@ -90,14 +87,12 @@ test.describe('Profile Setup', () => {
       await noExperienceCheckbox.check();
     }
     await profilePage.nextStep();
-    await page.waitForTimeout(500);
 
     // Skip education step
     if (await profilePage.noEducationCheckbox.isVisible().catch(() => false)) {
       await profilePage.noEducationCheckbox.check();
     }
     await profilePage.nextStep();
-    await page.waitForTimeout(500);
     
     // Add skills
     await profilePage.addSkills(['Python', 'JavaScript', 'TypeScript']);
@@ -135,7 +130,7 @@ test.describe('Profile Setup', () => {
     await profilePage.nextStep();
     
     // Wait for step 2 (work experience) to be active
-    await page.waitForTimeout(1000);
+    await expect(page.locator('#step-2')).toBeVisible({ timeout: 10000 });
     
     // The back button should now be visible on step 2
     const backButton = page.locator('#prev-btn, button:has-text("Previous")');
@@ -143,7 +138,7 @@ test.describe('Profile Setup', () => {
     
     // Go back
     await backButton.click();
-    await page.waitForTimeout(500);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
     
     // Should see basic info fields again (use first to avoid strict mode violation)
     await expect(profilePage.cityInput.first()).toBeVisible({ timeout: 5000 });
@@ -195,7 +190,7 @@ test.describe('Profile Management', () => {
       // Click on Privacy tab to find export button
       const privacyTab = page.locator('a[data-section="privacy"], .settings-nav a:has-text("Privacy")');
       await privacyTab.click();
-      await page.waitForTimeout(500);
+      await expect(settingsPage.exportDataButton).toBeVisible({ timeout: 10000 });
       
       // Wait for export button to be visible
       await expect(settingsPage.exportDataButton).toBeVisible({ timeout: 10000 });
@@ -229,7 +224,7 @@ test.describe('Profile Management', () => {
       // Click on API Keys tab
       const apiKeysTab = page.locator('a[data-section="apiKeys"], .settings-nav a:has-text("AI Setup")');
       await apiKeysTab.click();
-      await page.waitForTimeout(500);
+      await expect(page.locator('#preferredProviderSelect')).toBeVisible({ timeout: 10000 });
       
       // Verify API key section is visible
       await expect(settingsPage.apiKeySection).toBeVisible({ timeout: 10000 });
@@ -256,7 +251,7 @@ test.describe('Help & Support', () => {
     
     if (await searchInput.isVisible({ timeout: 3000 }).catch(() => false)) {
       await searchInput.fill('API key');
-      await page.waitForTimeout(500);
+      await expect(page.locator('.faq-item:not(.is-search-hidden)').first()).toBeVisible({ timeout: 10000 });
       
       // Should filter results
     }

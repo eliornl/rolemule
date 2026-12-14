@@ -2,7 +2,54 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, List, Optional
+
+_TRANSIENT_MARKERS = (
+    "timeout",
+    "connect",
+    "connection",
+    "temporarily",
+    "eof",
+    "reset",
+)
+
+
+def _original_error_looks_transient(original_error: Optional[BaseException]) -> bool:
+    """True when a wrapped error's type name/module looks network-transient.
+
+    Deterministic wrapped errors (validation, bad input, SDK programming
+    errors) deliberately return False so the client does not burn retries —
+    and paid tokens — replaying a call that will fail identically.
+    """
+    if original_error is None:
+        return False
+    haystack = f"{type(original_error).__module__}.{type(original_error).__name__}".lower()
+    return any(marker in haystack for marker in _TRANSIENT_MARKERS)
+
+
+def parse_retry_after_header(headers: Any) -> Optional[float]:
+    """Delta-seconds from a ``Retry-After`` header, or None when unusable.
+
+    HTTP-date values and non-numeric values (including mock objects in
+    tests) are ignored — only plain numeric seconds count.
+    """
+    if headers is None:
+        return None
+    try:
+        raw = headers.get("retry-after")
+    except Exception:
+        return None
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    if isinstance(raw, str):
+        try:
+            return float(raw.strip())
+        except ValueError:
+            return None  # HTTP-date form — not parsed
+    return None
+
 
 # =============================================================================
 # CUSTOM EXCEPTIONS
@@ -26,18 +73,20 @@ class LLMError(Exception):
         status_code: Optional[int] = None,
         original_error: Optional[Exception] = None,
         provider: Optional[str] = None,
+        retry_after: Optional[float] = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.status_code = status_code
         self.original_error = original_error
         self.provider = provider
+        self.retry_after = retry_after
 
     @property
     def retryable(self) -> bool:
-        """True for transient failures (network/no-status, 408, 429, 5xx)."""
+        """True for transient failures (408, 429, 5xx, or network-looking wrapped errors)."""
         if self.status_code is None:
-            return True
+            return _original_error_looks_transient(self.original_error)
         return self.status_code in (408, 429) or self.status_code >= 500
 
     def __repr__(self) -> str:
@@ -46,6 +95,8 @@ class LLMError(Exception):
             parts.append(f", status_code={self.status_code}")
         if self.provider is not None:
             parts.append(f", provider={self.provider!r}")
+        if self.retry_after is not None:
+            parts.append(f", retry_after={self.retry_after}")
         if self.original_error is not None:
             parts.append(f", original_error={self.original_error!r}")
         return "".join(parts) + ")"

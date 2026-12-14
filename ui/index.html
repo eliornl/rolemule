@@ -3,6 +3,7 @@
 {% block description %}One mule for every role. Paste a job, run five AI agents in ~30 seconds, then optimize your CV, practice interviews, draft outreach, and use career tools — self-hosted, BYOK, 100% local data.{% endblock %}
 {% block robots %}index, follow, max-image-preview:large, max-snippet:-1{% endblock %}
 {% block extra_head %}
+    <link rel="stylesheet" href="{{ asset_url('css/landing.css') }}">
     <link rel="alternate" type="text/plain" title="RoleMule llms.txt — AI-readable summary" href="{{ request.url.scheme }}://{{ request.url.netloc }}/llms.txt">
     <script type="application/ld+json" nonce="{{ request.state.csp_nonce | default('') }}">
     {

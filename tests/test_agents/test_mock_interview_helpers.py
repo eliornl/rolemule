@@ -302,7 +302,8 @@ class TestNextTurnBranches:
             running_notes=[],
         )
         assert out["act"] == "wrap_up"
-        assert out["speak"] == "Thanks — that was helpful."
+        # Low-time wrap-up short-circuits with the neutral text (no LLM call).
+        assert out["speak"] == "We're out of time. Thanks for practicing — I'll share feedback next."
 
         agent2 = _agent_with_json({"act": "follow_up", "speak": ""})
         out2 = await agent2.next_turn(

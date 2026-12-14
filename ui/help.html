@@ -3,6 +3,7 @@
 {% block description %}Get help with RoleMule - FAQ, guides, and support{% endblock %}
 {% block robots %}index, follow, max-image-preview:large, max-snippet:-1{% endblock %}
 {% block extra_head %}
+<link rel="stylesheet" href="{{ asset_url('css/landing.css') }}">
 <style nonce="{{ request.state.csp_nonce | default('') }}">
         .navbar {
             background: var(--bg-card) !important;

@@ -127,7 +127,6 @@ export class NewApplicationPage extends BasePage {
     // Try clicking the manual/text tab
     if (await this.textTab.isVisible().catch(() => false)) {
       await this.textTab.click();
-      await this.page.waitForTimeout(300);
     }
     await expect(this.textInput).toBeVisible({ timeout: 5000 });
   }

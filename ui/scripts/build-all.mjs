@@ -5,7 +5,7 @@
  * 3) Merge vite-manifest.json over legacy manifest (TS wins on same key)
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync, rmSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,11 +26,22 @@ function run(command, args) {
   }
 }
 
+// 0) Drop stale hashed outputs (including old sourcemaps) before rebuilding,
+// so only the current build's files remain in dist.
+rmSync(join(OUT_DIR, 'js'), { recursive: true, force: true });
+rmSync(join(OUT_DIR, 'css'), { recursive: true, force: true });
+
 // 1) CSS pipeline (legacy esbuild)
 run(process.execPath, ['build.mjs']);
 
 // 2) Vite TS entries
 run(process.execPath, ['scripts/build-vite.mjs']);
+
+// 2b) Drop sourcemaps: Vite emits them hidden (no sourceMappingURL), so
+// browsers never fetch them; shipping them only bloats dist/wheel/image.
+for (const file of readdirSync(join(OUT_DIR, 'js'))) {
+  if (file.endsWith('.map')) unlinkSync(join(OUT_DIR, 'js', file));
+}
 
 function readJsonOrEmpty(filePath) {
   try {

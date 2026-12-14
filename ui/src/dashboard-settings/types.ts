@@ -30,6 +30,21 @@ export interface ApiKeyValidateResponse {
   provider?: string;
 }
 
+export interface LlmUsageEntry {
+  calls?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  total_tokens?: number;
+  cached_tokens?: number;
+}
+
+export interface LlmUsageResponse {
+  by_model?: Record<string, LlmUsageEntry>;
+  total_calls?: number;
+  total_input_tokens?: number;
+  total_output_tokens?: number;
+}
+
 export interface UserProfilePayload {
   user_info?: {
     auth_method?: string;

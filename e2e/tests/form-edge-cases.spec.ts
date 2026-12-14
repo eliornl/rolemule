@@ -190,7 +190,7 @@ test.describe('Form Edge Cases', () => {
       await loginButton.click();
       
       // Should either show error or stay on login page
-      await page.waitForTimeout(500);
+      await expect.poll(() => page.url().includes('login'), { timeout: 10000 }).toBe(true);
       const stillOnLogin = page.url().includes('login');
       const hasError = await page.locator('.alert-danger, .error, .is-invalid').first().isVisible({ timeout: 2000 }).catch(() => false);
       
@@ -209,11 +209,10 @@ test.describe('Form Edge Cases', () => {
       
       if (isEnabled) {
         await loginButton.click();
-        await page.waitForTimeout(500);
       }
-      
+
       // Should stay on login page
-      expect(page.url()).toContain('login');
+      await expect(page).toHaveURL(/login/, { timeout: 10000 });
     });
     
     test('should clear form on input clear', async ({ page }) => {

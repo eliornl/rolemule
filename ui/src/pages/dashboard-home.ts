@@ -563,6 +563,7 @@ function setAuthToken(token: string | null): void {
 
     /** Polls workflow status for each tracked processing app and fires notifications on completion. */
     async function pollProcessingApps() {
+        if (document.hidden) return;
         if (_processingApps.size === 0) {
             if (_pollTimer !== null) { clearInterval(_pollTimer); _pollTimer = null; }
             return;

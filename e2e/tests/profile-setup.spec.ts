@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import { setupWebSocketMock, isMockedE2E, getE2EAuthToken } from '../utils/api-mocks';
 
 /**
@@ -38,7 +38,7 @@ const MOCK_PROFILE = {
   job_title: '',
 };
 
-async function setupAuth(page: any) {
+async function setupAuth(page: Page) {
   if (isMockedE2E) {
     await setupWebSocketMock(page);
   }
@@ -49,7 +49,7 @@ async function setupAuth(page: any) {
   }, token);
 
   // The profile setup JS calls /api/v1/profile/ (with trailing slash) to load existing data
-  await page.route('**/api/v1/profile/**', (route: any) => route.fulfill({
+  await page.route('**/api/v1/profile/**', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({
@@ -58,35 +58,35 @@ async function setupAuth(page: any) {
     }),
   }));
 
-  await page.route('**/api/v1/profile', (route: any) => route.fulfill({
+  await page.route('**/api/v1/profile', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify(MOCK_PROFILE),
   }));
 
-  await page.route('**/api/v1/resume/upload', (route: any) => route.fulfill({
+  await page.route('**/api/v1/resume/upload', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ message: 'Resume uploaded' }),
   }));
 
   // Mock all profile save endpoints called when clicking Next on each step
-  await page.route('**/api/v1/profile/basic-info', (route: any) => route.fulfill({
+  await page.route('**/api/v1/profile/basic-info', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Saved' }),
   }));
-  await page.route('**/api/v1/profile/work-experience', (route: any) => route.fulfill({
+  await page.route('**/api/v1/profile/work-experience', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Saved' }),
   }));
-  await page.route('**/api/v1/profile/education', (route: any) => route.fulfill({
+  await page.route('**/api/v1/profile/education', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Saved' }),
   }));
-  await page.route('**/api/v1/profile/skills-qualifications', (route: any) => route.fulfill({
+  await page.route('**/api/v1/profile/skills-qualifications', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Saved' }),
   }));
-  await page.route('**/api/v1/profile/career-preferences', (route: any) => route.fulfill({
+  await page.route('**/api/v1/profile/career-preferences', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Saved' }),
   }));
-  await page.route('**/api/v1/profile/complete', (route: any) => route.fulfill({
+  await page.route('**/api/v1/profile/complete', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Profile completed' }),
   }));
 }
@@ -186,7 +186,6 @@ test.describe('B. Step 0 — Resume Upload', () => {
 
   test('clicking "Skip for now" advances to step 1', async ({ page }) => {
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(400);
     await expect(page.locator('#step-1')).toBeVisible({ timeout: 3000 });
     await expect(page.locator('#step-0')).not.toBeVisible({ timeout: 3000 });
   });
@@ -197,7 +196,7 @@ test.describe('B. Step 0 — Resume Upload', () => {
 // ---------------------------------------------------------------------------
 
 /** Fill all required fields on step 1 (Basic Info) */
-async function fillStep1Required(page: any) {
+async function fillStep1Required(page: Page) {
   await page.locator('#city').fill('Tel Aviv');
   await page.locator('#state').fill('Tel Aviv District');
   await page.locator('#country').fill('Israel');
@@ -207,7 +206,7 @@ async function fillStep1Required(page: any) {
 }
 
 /** Check "no experience" and mock API so experience step passes */
-async function fillStep2Required(page: any) {
+async function fillStep2Required(page: Page) {
   const cb = page.locator('#no-experience');
   if (await cb.isVisible({ timeout: 2000 }).catch(() => false)) {
     await cb.check();
@@ -215,7 +214,7 @@ async function fillStep2Required(page: any) {
 }
 
 /** Check "no formal education" so education step passes */
-async function fillStep3Education(page: any) {
+async function fillStep3Education(page: Page) {
   const cb = page.locator('#no-education');
   if (await cb.isVisible({ timeout: 2000 }).catch(() => false)) {
     await cb.check();
@@ -223,12 +222,12 @@ async function fillStep3Education(page: any) {
 }
 
 /** Add one skill tag so skills step passes */
-async function fillStep4Skills(page: any) {
+async function fillStep4Skills(page: Page) {
   const input = page.locator('#skills-input');
   if (await input.isVisible({ timeout: 2000 }).catch(() => false)) {
     await input.fill('JavaScript');
     await input.press('Enter');
-    await page.waitForTimeout(200);
+    await expect(page.locator('.skill-tag').first()).toBeVisible({ timeout: 5000 });
   }
 }
 
@@ -236,13 +235,12 @@ async function fillStep4Skills(page: any) {
 // C. STEP 1 — BASIC INFO
 // ---------------------------------------------------------------------------
 test.describe('C. Step 1 — Basic Info', () => {
-  async function goToStep1(page: any) {
+  async function goToStep1(page: Page) {
     await setupAuth(page);
     await page.goto('/profile/setup');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('#skip-resume-btn').click();
-    await page.waitForSelector('#step-1.active, #step-1:not([style*="display: none"])', { timeout: 5000 }).catch(() => {});
-    await page.waitForTimeout(300);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
   }
 
   test('basic info form is present', async ({ page }) => {
@@ -321,15 +319,15 @@ test.describe('C. Step 1 — Basic Info', () => {
 // D. STEP 2 — EXPERIENCE
 // ---------------------------------------------------------------------------
 test.describe('D. Step 2 — Experience', () => {
-  async function goToStep2(page: any) {
+  async function goToStep2(page: Page) {
     await setupAuth(page);
     await page.goto('/profile/setup');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
     await fillStep1Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(500);
+    await expect(page.locator('#step-2')).toBeVisible({ timeout: 10000 });
   }
 
   test('experience container is present', async ({ page }) => {
@@ -363,18 +361,17 @@ test.describe('D. Step 2 — Experience', () => {
 // E. STEP 3 — EDUCATION
 // ---------------------------------------------------------------------------
 test.describe('E. Step 3 — Education', () => {
-  async function goToStep3Education(page: any) {
+  async function goToStep3Education(page: Page) {
     await setupAuth(page);
     await page.goto('/profile/setup');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
     await fillStep1Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-2')).toBeVisible({ timeout: 10000 });
     await fillStep2Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
     await page.locator('#step-3').waitFor({ state: 'visible', timeout: 5000 });
   }
 
@@ -398,21 +395,20 @@ test.describe('E. Step 3 — Education', () => {
 // F. STEP 4 — SKILLS
 // ---------------------------------------------------------------------------
 test.describe('F. Step 4 — Skills', () => {
-  async function goToStep4Skills(page: any) {
+  async function goToStep4Skills(page: Page) {
     await setupAuth(page);
     await page.goto('/profile/setup');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
     await fillStep1Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-2')).toBeVisible({ timeout: 10000 });
     await fillStep2Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-3')).toBeVisible({ timeout: 10000 });
     await fillStep3Education(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
     await page.locator('#step-4').waitFor({ state: 'visible', timeout: 5000 });
   }
 
@@ -442,24 +438,23 @@ test.describe('F. Step 4 — Skills', () => {
 // G. STEP 5 — PREFERENCES
 // ---------------------------------------------------------------------------
 test.describe('G. Step 5 — Preferences', () => {
-  async function goToStep5Preferences(page: any) {
+  async function goToStep5Preferences(page: Page) {
     await setupAuth(page);
     await page.goto('/profile/setup');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
     await fillStep1Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-2')).toBeVisible({ timeout: 10000 });
     await fillStep2Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-3')).toBeVisible({ timeout: 10000 });
     await fillStep3Education(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-4')).toBeVisible({ timeout: 10000 });
     await fillStep4Skills(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(500);
     await page.locator('#step-5').waitFor({ state: 'visible', timeout: 5000 });
   }
 
@@ -583,30 +578,27 @@ test.describe('H. Navigation Buttons', () => {
 
   test('skipping resume advances to step 1 (Next visible)', async ({ page }) => {
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(400);
     await expect(page.locator('#step-1')).toBeVisible({ timeout: 3000 });
   });
 
   test('clicking Next from step 1 moves to step 2', async ({ page }) => {
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
     await fillStep1Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(500);
     await expect(page.locator('#step-2')).toBeVisible({ timeout: 3000 });
   });
 
   test('clicking Prev from step 2 returns to step 1', async ({ page }) => {
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
     await fillStep1Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(500);
+    await expect(page.locator('#step-2')).toBeVisible({ timeout: 10000 });
     // Now on step 2 — go back
     const prevBtn = page.locator('#prev-btn');
     if (await prevBtn.isVisible()) {
       await prevBtn.click();
-      await page.waitForTimeout(400);
       await expect(page.locator('#step-1')).toBeVisible({ timeout: 3000 });
     } else {
       await expect(prevBtn).toBeAttached();
@@ -615,19 +607,18 @@ test.describe('H. Navigation Buttons', () => {
 
   test('full forward walk: step 0 → 1 → 2 → 3 → 4 → 5', async ({ page }) => {
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
     await fillStep1Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-2')).toBeVisible({ timeout: 10000 });
     await fillStep2Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-3')).toBeVisible({ timeout: 10000 });
     await fillStep3Education(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-4')).toBeVisible({ timeout: 10000 });
     await fillStep4Skills(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(500);
     await expect(page.locator('#step-5')).toBeVisible({ timeout: 5000 });
   });
 });
@@ -670,7 +661,7 @@ test.describe('J. Page Structure Extended', () => {
   test('no JS errors on profile setup page load', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.waitForTimeout(500);
+    await expect(page.locator('form').first()).toBeAttached({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 
@@ -683,12 +674,11 @@ test.describe('J. Page Structure Extended', () => {
 // K. STEP 1 VALIDATION & MOBILE
 // ---------------------------------------------------------------------------
 test.describe('K. Step 1 — Validation & Mobile', () => {
-  async function goToStep1(page: any) {
+  async function goToStep1(page: Page) {
     await setupAuth(page);
     await page.goto('/profile/setup');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(400);
     await page.locator('#step-1').waitFor({ state: 'visible', timeout: 5000 });
   }
 
@@ -723,8 +713,8 @@ test.describe('K. Step 1 — Validation & Mobile', () => {
       localStorage.setItem('access_token', t);
       localStorage.setItem('authToken', t);
       }, token);
-    await p.route('**/api/v1/profile/**', (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user_info: MOCK_PROFILE, profile_data: {} }) }));
-    await p.route('**/api/v1/profile', (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_PROFILE) }));
+    await p.route('**/api/v1/profile/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user_info: MOCK_PROFILE, profile_data: {} }) }));
+    await p.route('**/api/v1/profile', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_PROFILE) }));
     await p.goto('/profile/setup');
     await expect(p.locator('#step-0')).toBeVisible({ timeout: 5000 });
     await ctx.close();
@@ -735,21 +725,20 @@ test.describe('K. Step 1 — Validation & Mobile', () => {
 // L. STEP 4 SKILLS — EXTENDED
 // ---------------------------------------------------------------------------
 test.describe('L. Step 4 — Skills Extended', () => {
-  async function goToStep4SkillsExtended(page: any) {
+  async function goToStep4SkillsExtended(page: Page) {
     await setupAuth(page);
     await page.goto('/profile/setup');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
     await fillStep1Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-2')).toBeVisible({ timeout: 10000 });
     await fillStep2Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-3')).toBeVisible({ timeout: 10000 });
     await fillStep3Education(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
     await page.locator('#step-4.active, #step-4').waitFor({ state: 'visible', timeout: 5000 });
   }
 
@@ -780,19 +769,18 @@ test.describe('M. Completion Flow', () => {
     await page.goto('/profile/setup');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('#skip-resume-btn').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#step-1')).toBeVisible({ timeout: 10000 });
     await fillStep1Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-2')).toBeVisible({ timeout: 10000 });
     await fillStep2Required(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-3')).toBeVisible({ timeout: 10000 });
     await fillStep3Education(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('#step-4')).toBeVisible({ timeout: 10000 });
     await fillStep4Skills(page);
     await page.locator('#next-btn').click();
-    await page.waitForTimeout(500);
     await page.locator('#step-5.active, #step-5').waitFor({ state: 'visible', timeout: 5000 });
     await expect(page.locator('#complete-btn')).toBeAttached();
   });

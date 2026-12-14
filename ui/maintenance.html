@@ -2,6 +2,7 @@
 {% block title %}Maintenance | {{ app_name or "RoleMule" }}{% endblock %}
 {% block description %}Site is under maintenance{% endblock %}
 {% block extra_head %}
+<link rel="stylesheet" href="{{ asset_url('css/landing.css') }}">
 <style nonce="{{ request.state.csp_nonce | default('') }}">
         .maintenance-page {
             min-height: 100vh;

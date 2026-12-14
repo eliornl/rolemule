@@ -83,6 +83,7 @@ def build_mock_client() -> MagicMock:
     }
     client.workflow.history.return_value = {"sessions": [], "total": 0}
     client.workflow.continue_workflow.return_value = {"session_id": "sess-1", "status": "in_progress", "message": "Resumed"}
+    client.workflow.resume_failed_workflow.return_value = {"session_id": "sess-1", "status": "in_progress", "message": "Workflow resumed from the failed step."}
     client.workflow.generate_documents.return_value = {"message": "Generating documents"}
     client.workflow.regenerate_cover_letter.return_value = {"message": "Cover letter regenerated"}
     client.workflow.regenerate_resume.return_value = {"message": "Resume regenerated"}

@@ -141,13 +141,14 @@ class TestDecisionDisambiguation:
             assert await agent._decision_disambiguation("Acme", "ctx", "") is None
 
 
-class TestRunDisambiguationStep:
+class TestDecisionResolution:
     @pytest.mark.asyncio
     async def test_active_mode_accepts_decision_above_threshold(self) -> None:
         client = MagicMock()
         client.generate = AsyncMock()
         agent = _agent(client)
         decision = {
+            "resolved_company_name": "Acme",
             "employer_type": "direct",
             "confidence": "HIGH",
             "_decision_confidence": 0.95,
@@ -159,21 +160,18 @@ class TestRunDisambiguationStep:
                 agent, "_decision_disambiguation", AsyncMock(return_value=decision)
             ),
         ):
-            out = await agent._run_disambiguation_step("Acme", {}, {})
-        assert out is not None
-        assert out["employer_type"] == "direct"
-        assert "_decision_confidence" not in out  # popped on accept
+            resolution, shadow, mode = await agent._decision_resolution("Acme", {}, {})
+        assert mode == "active"
+        assert shadow is None
+        assert resolution is not None
+        assert resolution["employer_type"] == "direct"
+        assert "_decision_confidence" not in resolution  # popped on accept
         client.generate.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_active_mode_below_threshold_falls_through_to_llm(self) -> None:
+    async def test_active_mode_below_threshold_returns_no_resolution(self) -> None:
         client = MagicMock()
-        client.generate = AsyncMock(
-            return_value={
-                "response": json.dumps({"employer_type": "direct", "confidence": "HIGH"}),
-                "filtered": False,
-            }
-        )
+        client.generate = AsyncMock()
         agent = _agent(client)
         decision = {"employer_type": "direct", "_decision_confidence": 0.1}
         with (
@@ -183,18 +181,15 @@ class TestRunDisambiguationStep:
                 agent, "_decision_disambiguation", AsyncMock(return_value=decision)
             ),
         ):
-            out = await agent._run_disambiguation_step("Acme", {}, {})
-        assert out == {"employer_type": "direct", "confidence": "HIGH"}
+            resolution, shadow, mode = await agent._decision_resolution("Acme", {}, {})
+        assert (resolution, shadow) == (None, None)
+        assert mode == "active"
+        client.generate.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_shadow_mode_logs_and_uses_llm_result(self) -> None:
+    async def test_shadow_mode_returns_raw_decision(self) -> None:
         client = MagicMock()
-        client.generate = AsyncMock(
-            return_value={
-                "response": json.dumps({"employer_type": "staffing_agency"}),
-                "filtered": False,
-            }
-        )
+        client.generate = AsyncMock()
         agent = _agent(client)
         decision = {"employer_type": "direct", "_decision_confidence": 0.7}
         with (
@@ -203,9 +198,10 @@ class TestRunDisambiguationStep:
                 agent, "_decision_disambiguation", AsyncMock(return_value=decision)
             ),
         ):
-            out = await agent._run_disambiguation_step("Acme", {}, {})
-        assert out == {"employer_type": "staffing_agency"}
-
+            resolution, shadow, mode = await agent._decision_resolution("Acme", {}, {})
+        assert resolution is None
+        assert shadow is decision
+        assert mode == "shadow"
 
 def _state(job_analysis, job_input_data=None):
     return {
@@ -307,10 +303,17 @@ class TestProcessLockContention:
         assert result["company_research"]["industry"] == "Technology"
 
     @pytest.mark.asyncio
-    async def test_process_prompt_includes_disambiguation_signals(self) -> None:
+    async def test_process_prompt_carries_employer_resolution_static_first(self) -> None:
+        payload = json.loads(RESEARCH_JSON)
+        payload["employer_resolution"] = {
+            "resolved_company_name": "TechCorp",
+            "confidence": "HIGH",
+            "employer_type": "direct",
+            "notes": "workday slug evidence",
+        }
         client = MagicMock()
         client.generate = AsyncMock(
-            return_value={"response": RESEARCH_JSON, "filtered": False}
+            return_value={"response": json.dumps(payload), "filtered": False}
         )
         agent = _agent(client)
         state = _state(
@@ -318,8 +321,6 @@ class TestProcessLockContention:
                 "job_title": "Platform Engineer",
                 "company_name": "TechCorp",
                 "industry": "Technology",
-                # LOW confidence forces the disambiguation step to run
-                # (high-confidence + strong URL signal would skip it).
                 "company_name_confidence": "LOW",
             },
             job_input_data={
@@ -327,12 +328,6 @@ class TestProcessLockContention:
                 "source_url": "https://techcorp.wd5.myworkdayjobs.com/en-US/techcorp/job/1",
             },
         )
-        disambiguation = {
-            "resolved_company_name": "TechCorp",
-            "confidence": "HIGH",
-            "disambiguation_signals": ["workday slug techcorp"],
-            "rejected_matches": [],
-        }
         with (
             patch(
                 "agents.company_research.get_cached_company_research",
@@ -350,18 +345,17 @@ class TestProcessLockContention:
                 "agents.company_research.cache_company_research",
                 AsyncMock(return_value=None),
             ),
-            patch.object(
-                agent,
-                "_run_disambiguation_step",
-                AsyncMock(return_value=disambiguation),
-            ),
         ):
             result = await agent.process(state)
         assert result["company_research"]["industry"] == "Technology"
+        assert result["company_research"]["resolved_company_name"] == "TechCorp"
+        assert result["company_research"]["employer_type"] == "direct"
         prompt = client.generate.await_args.kwargs["prompt"]
-        assert "Signals: workday slug techcorp" in prompt
-        assert "Resolved employer: TechCorp" in prompt
-
+        # Merged design: schema asks for employer_resolution up front,
+        # dynamic JOB CONTEXT comes last, no pre-step resolution block.
+        assert "employer_resolution" in prompt
+        assert "Resolved employer:" not in prompt
+        assert prompt.index("employer_resolution") < prompt.index("### JOB CONTEXT")
 
 class TestRemainingBranches:
     def test_cap_confidence_at_empty_and_cap(self) -> None:
@@ -410,17 +404,14 @@ class TestRemainingBranches:
             assert await agent._decision_disambiguation("Acme", "ctx", "") is None
 
     @pytest.mark.asyncio
-    async def test_step_filtered_and_generate_error_return_none(self) -> None:
+    async def test_decision_resolution_off_short_circuits(self) -> None:
         client = MagicMock()
-        client.generate = AsyncMock(return_value={"response": "", "filtered": True})
+        client.generate = AsyncMock()
         agent = _agent(client)
         with patch("agents.company_research.decision_model_mode", return_value="off"):
-            assert await agent._run_disambiguation_step("Acme", {}, {}) is None
-
-        client.generate = AsyncMock(side_effect=RuntimeError("llm down"))
-        agent2 = _agent(client)
-        with patch("agents.company_research.decision_model_mode", return_value="off"):
-            assert await agent2._run_disambiguation_step("Acme", {}, {}) is None
+            resolution, shadow, mode = await agent._decision_resolution("Acme", {}, {})
+        assert (resolution, shadow, mode) == (None, None, "off")
+        client.generate.assert_not_awaited()
 
     def test_build_research_prompt_with_grounding_hint(self) -> None:
         agent = _agent()
@@ -434,6 +425,8 @@ class TestRemainingBranches:
         )
         assert "EMPLOYER NAME" in prompt
         assert prompt.strip() != ""
+        # Static schema (employer_resolution) precedes dynamic JOB CONTEXT.
+        assert prompt.index("employer_resolution") < prompt.index("### JOB CONTEXT")
 
     @pytest.mark.asyncio
     async def test_research_with_none_job_analysis(self) -> None:

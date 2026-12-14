@@ -4,8 +4,6 @@
 {% block extra_head %}
 <meta charset="UTF-8" />
 
-        <link rel="stylesheet" href="{{ asset_url('vendor/fontawesome/css/all.min.css') }}" />
-
         <style nonce="{{ request.state.csp_nonce | default('') }}">
             body {
                 background: var(--bg-primary);
@@ -5294,7 +5292,7 @@
 {% block page_scripts %}
 <script src="{{ asset_url('js/profile-completion-sync.js') }}"></script>
 <script src="{{ asset_url('js/application-detail.js') }}"></script>
-<script src="{{ asset_url('js/cv-optimizer.js') }}"></script>
-<script src="{{ asset_url('js/mock-interview.js') }}"></script>
-<script src="{{ asset_url('js/hiring-outreach.js') }}"></script>
+<script data-bundle-src="{{ asset_url('js/cv-optimizer.js') }}"></script>
+<script data-bundle-src="{{ asset_url('js/mock-interview.js') }}"></script>
+<script data-bundle-src="{{ asset_url('js/hiring-outreach.js') }}"></script>
 {% endblock %}

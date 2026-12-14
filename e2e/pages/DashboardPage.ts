@@ -80,7 +80,6 @@ export class DashboardPage extends BasePage {
         // Click through all steps
         for (let i = 0; i < 6; i++) {
           await this.onboardingNextButton.click();
-          await this.page.waitForTimeout(500);
         }
         await this.onboardingOverlay.waitFor({ state: 'hidden', timeout: 3000 });
       }

@@ -865,31 +865,27 @@ test.describe('13. Anchor Navigation', () => {
 
   test('clicking "Why RoleMule" scrolls to #problem section', async ({ page }) => {
     await page.locator('a[href="#problem"]').first().click();
-    await page.waitForTimeout(800); // allow scroll animation
+    // Smooth scroll animates — poll until the section arrives in view
     const section = page.locator('#problem');
-    const isInView = await section.evaluate(el => {
+    await expect.poll(async () => section.evaluate(el => {
       const rect = el.getBoundingClientRect();
       return rect.top < window.innerHeight && rect.bottom > 0;
-    });
-    expect(isInView).toBeTruthy();
+    }), { timeout: 10000 }).toBe(true);
   });
 
   test('clicking "Workflow" scrolls to #features section', async ({ page }) => {
     await page.locator('a[href="#features"]').first().click();
-    await page.waitForTimeout(800);
     const section = page.locator('#features');
-    const isInView = await section.evaluate(el => {
+    await expect.poll(async () => section.evaluate(el => {
       const rect = el.getBoundingClientRect();
       return rect.top < window.innerHeight + 200 && rect.bottom > -200;
-    });
-    expect(isInView).toBeTruthy();
+    }), { timeout: 10000 }).toBe(true);
   });
 
   test('direct URL with #pricing hash scrolls to pricing', async ({ page }) => {
     await page.goto('/#pricing');
     await page.waitForLoadState('domcontentloaded');
-    // Longer page (After Apply + CLI) — wait for hash scroll / force into view if needed
-    await page.waitForTimeout(1200);
+    // Longer page (After Apply + CLI) — scrollIntoViewIfNeeded below handles positioning
     const section = page.locator('#pricing');
     await section.scrollIntoViewIfNeeded();
     await expect(section).toBeVisible();
@@ -1246,9 +1242,8 @@ test.describe('22. Navbar Details', () => {
     await p.waitForLoadState('domcontentloaded');
     const toggler = p.locator('.navbar-toggler, button[data-bs-toggle="collapse"]').first();
     await toggler.click();
-    await p.waitForTimeout(500);
     const nav = p.locator('.navbar-collapse.show, .navbar-nav').first();
-    await expect(nav).toBeAttached();
+    await expect(nav).toBeVisible({ timeout: 10000 });
     await ctx.close();
   });
 });
@@ -1302,7 +1297,6 @@ test.describe('25. Scroll Behaviour', () => {
     const anchor = page.locator('a[href="#features"], a[href*="features"]').first();
     if (await anchor.count() > 0) {
       await anchor.click();
-      await page.waitForTimeout(800);
       const section = page.locator('#features').first();
       await expect(section).toBeVisible();
     }

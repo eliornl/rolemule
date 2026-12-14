@@ -1043,6 +1043,23 @@
                     </div>
                 </div>
 
+                <!-- LLM usage counters for this server run -->
+                <div id="llmUsageCard" class="account-card ai-setup-card mt-3 is-hidden">
+                    <div class="d-flex align-items-center gap-3 ai-setup-card-header">
+                        <div class="account-icon account-icon--cyan">
+                            <i class="fas fa-chart-bar"></i>
+                        </div>
+                        <div class="flex-1">
+                            <div class="account-title">LLM Usage (this server run)</div>
+                            <div class="account-subtitle">Provider-reported token usage since the server started.</div>
+                        </div>
+                    </div>
+                    <div class="ai-setup-card-controls">
+                        <div id="llmUsageBody">Loading…</div>
+                        <p class="text-muted-xs mt-2 mb-0">Counters reset when the server restarts. Token counts are provider-reported actuals.</p>
+                    </div>
+                </div>
+
                 <!-- Hidden elements for backwards compatibility -->
                 <div id="apiKeyBadge" class="is-hidden"></div>
                 <div id="apiKeyValidationResult" class="is-hidden"></div>

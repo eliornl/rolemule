@@ -186,6 +186,65 @@ def safe_float(value: Any, default: float = 0.0) -> float:
         return default
 
 
+# Conservative job-posting boilerplate markers (whole-line, anchored).
+# Deliberately narrow: only lines that are never substantive posting content.
+_BOILERPLATE_LINE_PATTERNS = (
+    re.compile(r"^(we use cookies|this (website|site) uses cookies|accept all cookies|cookie preferences|manage cookies)\b", re.I),
+    re.compile(r"^(privacy policy|terms of (use|service)|all rights reserved)\s*\.?\s*$", re.I),
+    re.compile(r"^copyright\s*(©|\(c\)|&copy;|©)", re.I),
+    re.compile(r"^(sign in|log in|create (an )?account|join now)\s*\.?\s*$", re.I),
+    re.compile(r"^(subscribe|follow us|share this job|get job alerts?|create job alerts?)\b", re.I),
+)
+
+_REPEATED_LINE_MIN_OCCURRENCES = 4
+_REPEATED_LINE_MAX_CHARS = 80
+
+
+def strip_job_boilerplate(text: str) -> str:
+    """
+    Remove obvious page boilerplate from a raw job posting before analysis.
+
+    Conservative by design: drops only whole lines that match nav/footer/
+    cookie markers, plus short lines repeated at least
+    ``_REPEATED_LINE_MIN_OCCURRENCES`` times (site navigation repeats).
+    Substantive lines are never reordered or truncated here; blank-line
+    runs are collapsed. Applied to the raw text before ``clean_text``
+    flattens whitespace.
+
+    Args:
+        text: Raw posting text (may be empty)
+
+    Returns:
+        Text with boilerplate lines removed
+    """
+    if not text:
+        return text
+
+    lines = text.splitlines()
+    counts: Dict[str, int] = {}
+    for line in lines:
+        stripped = line.strip().lower()
+        if stripped:
+            counts[stripped] = counts.get(stripped, 0) + 1
+
+    kept: List[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped:
+            lowered = stripped.lower()
+            if any(pattern.match(lowered) for pattern in _BOILERPLATE_LINE_PATTERNS):
+                continue
+            if (
+                len(stripped) <= _REPEATED_LINE_MAX_CHARS
+                and counts.get(lowered, 0) >= _REPEATED_LINE_MIN_OCCURRENCES
+            ):
+                continue
+        kept.append(line)
+
+    collapsed = re.sub(r"\n{4,}", "\n\n\n", "\n".join(kept))
+    return collapsed.strip()
+
+
 def text_or(value: Any, default: str = "") -> str:
     """
     Coerce a scalar to text, using default for None/empty.

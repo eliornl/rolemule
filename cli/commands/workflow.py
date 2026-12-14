@@ -324,6 +324,26 @@ def workflow_continue(
     emit(cli_ctx, data, human=data.get("message", "Workflow resumed."))
 
 
+@workflow_app.command("resume")
+def workflow_resume_failed(
+    ctx: typer.Context,
+    session_id: str,
+    confirm: bool = typer.Option(False, "--confirm", help="Skip confirmation prompt"),
+) -> None:
+    """Resume a failed workflow from the failed step."""
+    cli_ctx: CliContext = ctx.obj
+    if cli_ctx.output_format == "human" and not confirm:
+        if not typer.confirm(f"Resume failed workflow {session_id} from the failed step?"):
+            raise typer.Exit(code=int(ExitCode.ERROR))
+
+    client = require_client(cli_ctx)
+    try:
+        data = client.workflow.resume_failed_workflow(session_id)
+    except ApiClientError as exc:
+        emit_workflow_error(cli_ctx, exc)
+    emit(cli_ctx, data, human=data.get("message", "Workflow resumed from the failed step."))
+
+
 @workflow_app.command("generate-documents")
 def workflow_generate_documents(ctx: typer.Context, session_id: str) -> None:
     """Generate cover letter and resume recommendations."""

@@ -8,6 +8,8 @@ defaults, and their thinking/temperature/web-search quirks.
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import logging
 from time import perf_counter
@@ -22,12 +24,34 @@ from utils.llm.constants import (
     DEFAULT_TIMEOUT,
     HTTP_CONNECT_TIMEOUT,
 )
-from utils.llm.errors import LLMError
+from utils.llm.errors import LLMError, parse_retry_after_header
 from utils.llm.types import as_generate_result
 from utils.logging_config import get_structured_logger, sanitize_log_value
 
 logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
+
+
+def _usage_kwargs(data: Any) -> Dict[str, Any]:
+    """Extract token usage from an OpenAI-shaped Chat Completions payload."""
+    usage = data.get("usage") if isinstance(data, dict) else None
+    if not isinstance(usage, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for src, dst in (
+        ("prompt_tokens", "input_tokens"),
+        ("completion_tokens", "output_tokens"),
+        ("total_tokens", "total_tokens"),
+    ):
+        value = usage.get(src)
+        if isinstance(value, int) and not isinstance(value, bool):
+            out[dst] = value
+    details = usage.get("prompt_tokens_details")
+    if isinstance(details, dict):
+        cached = details.get("cached_tokens")
+        if isinstance(cached, int) and not isinstance(cached, bool):
+            out["cached_tokens"] = cached
+    return out
 
 
 class _OpenAICompatibleProvider:
@@ -55,6 +79,43 @@ class _OpenAICompatibleProvider:
             sanitize_log_value(self._label),
             sanitize_log_value("set" if self.api_key else "missing"),
         )
+        self._shared_http_client: Any = None
+        self._shared_http_client_key: Any = None
+
+    async def _get_http_client(self, timeout_value: Optional[float] = None) -> Any:
+        """Lazy per-instance shared AsyncClient (connection reuse).
+
+        Cached keyed by (running loop, httpx.AsyncClient class, timeout) so
+        test patches that swap the AsyncClient class get a fresh client.
+        """
+        effective_timeout = (
+            timeout_value if timeout_value is not None else getattr(self, "timeout", DEFAULT_TIMEOUT)
+        )
+        try:
+            loop_id = id(asyncio.get_running_loop())
+        except RuntimeError:
+            loop_id = 0
+        key = (loop_id, id(httpx.AsyncClient), effective_timeout)
+        client = getattr(self, "_shared_http_client", None)
+        if client is not None and getattr(self, "_shared_http_client_key", None) == key:
+            return client
+        if client is not None:
+            try:
+                aclose = getattr(client, "aclose", None)
+                if aclose is not None:
+                    pending = aclose()
+                    if inspect.isawaitable(pending):
+                        await pending
+            except Exception:
+                pass
+        timeout = httpx.Timeout(effective_timeout, connect=HTTP_CONNECT_TIMEOUT)
+        new_client = httpx.AsyncClient(
+            timeout=timeout,
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        )
+        self._shared_http_client = new_client
+        self._shared_http_client_key = key
+        return new_client
 
     # -- provider-specific hooks -------------------------------------------------
     def _extra_params(self, model: str) -> Dict[str, Any]:
@@ -90,6 +151,7 @@ class _OpenAICompatibleProvider:
         temperature: float,
         max_tokens: int,
         grounded: bool,
+        json_mode: bool = False,
     ) -> Dict[str, Any]:
         messages: List[Dict[str, str]] = []
         if system:
@@ -104,6 +166,10 @@ class _OpenAICompatibleProvider:
         effective_temperature = self._temperature(temperature)
         if effective_temperature is not None:
             payload["temperature"] = effective_temperature
+        # JSON mode via response_format — Hugging Face router rejects/ignores
+        # it, so it is deliberately not sent there.
+        if json_mode and self.name != "huggingface":
+            payload["response_format"] = {"type": "json_object"}
         if grounded:
             tools = self._web_search_tools()
             if tools:
@@ -148,6 +214,7 @@ class _OpenAICompatibleProvider:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         user_api_key: Optional[str] = None,
         use_google_search_grounding: bool = False,
+        json_mode: bool = False,
     ) -> Dict[str, Any]:
         """Call Chat Completions (with web-search tool when grounded)."""
         key = self._key(user_api_key)
@@ -164,6 +231,7 @@ class _OpenAICompatibleProvider:
             temperature=temperature,
             max_tokens=max_tokens,
             grounded=use_google_search_grounding,
+            json_mode=json_mode,
         )
         logger.info(
             "[LLM] %s  model=%s  prompt=%s chars  temp=%s  grounding=%s",
@@ -176,17 +244,19 @@ class _OpenAICompatibleProvider:
         operation = "chat.completions.web_search" if "tools" in payload else "chat.completions"
         api_start = perf_counter()
         try:
-            timeout = httpx.Timeout(self.timeout, connect=HTTP_CONNECT_TIMEOUT)
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(
-                    self._chat_url, json=payload, headers=self._headers(key)
-                )
+            client = await self._get_http_client()
+            response = await client.post(
+                self._chat_url, json=payload, headers=self._headers(key)
+            )
             if response.status_code >= 400:
                 raise LLMError(
                     f"{self._label} generate failed ({response.status_code}): "
                     f"{response.text[:500]}",
                     status_code=response.status_code,
                     provider=self.name,
+                    retry_after=parse_retry_after_header(
+                        getattr(response, "headers", None)
+                    ),
                 )
             data = response.json()
             choices = data.get("choices") or []
@@ -207,7 +277,9 @@ class _OpenAICompatibleProvider:
                 duration_ms=(perf_counter() - api_start) * 1000,
                 success=True,
             )
-            return as_generate_result(response=text, model=model_to_use)
+            return as_generate_result(
+                response=text, model=model_to_use, **_usage_kwargs(data)
+            )
         except LLMError:
             raise
         except Exception as e:
@@ -223,6 +295,7 @@ class _OpenAICompatibleProvider:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         user_api_key: Optional[str] = None,
         use_google_search_grounding: bool = False,
+        json_mode: bool = False,
     ) -> AsyncIterator[str]:
         """Stream Chat Completions deltas (SSE ``data:`` lines)."""
         if use_google_search_grounding:
@@ -235,6 +308,7 @@ class _OpenAICompatibleProvider:
                 max_tokens=max_tokens,
                 user_api_key=user_api_key,
                 use_google_search_grounding=True,
+                json_mode=json_mode,
             )
             text = full.get("response") or ""
             if text:
@@ -250,6 +324,7 @@ class _OpenAICompatibleProvider:
             temperature=temperature,
             max_tokens=max_tokens,
             grounded=False,
+            json_mode=json_mode,
         )
         payload["stream"] = True
         logger.info(
@@ -261,43 +336,45 @@ class _OpenAICompatibleProvider:
         api_start = perf_counter()
         total_chars = 0
         try:
-            timeout = httpx.Timeout(self.timeout, connect=HTTP_CONNECT_TIMEOUT)
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                async with client.stream(
-                    "POST", self._chat_url, json=payload, headers=self._headers(key)
-                ) as response:
-                    if response.status_code >= 400:
-                        body = (await response.aread()).decode(
-                            "utf-8", errors="replace"
-                        )[:500]
-                        raise LLMError(
-                            f"{self._label} stream failed ({response.status_code}): {body}",
-                            status_code=response.status_code,
-                            provider=self.name,
+            client = await self._get_http_client()
+            async with client.stream(
+                "POST", self._chat_url, json=payload, headers=self._headers(key)
+            ) as response:
+                if response.status_code >= 400:
+                    body = (await response.aread()).decode(
+                        "utf-8", errors="replace"
+                    )[:500]
+                    raise LLMError(
+                        f"{self._label} stream failed ({response.status_code}): {body}",
+                        status_code=response.status_code,
+                        provider=self.name,
+                        retry_after=parse_retry_after_header(
+                            getattr(response, "headers", None)
+                        ),
+                    )
+                async for line in response.aiter_lines():
+                    if not line or not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        data = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        logger.debug(
+                            "%s stream skip bad JSON: %s",
+                            sanitize_log_value(self._label),
+                            sanitize_log_value(data_str[:80]),
                         )
-                    async for line in response.aiter_lines():
-                        if not line or not line.startswith("data:"):
-                            continue
-                        data_str = line[5:].strip()
-                        if data_str == "[DONE]":
-                            break
-                        try:
-                            data = json.loads(data_str)
-                        except json.JSONDecodeError:
-                            logger.debug(
-                                "%s stream skip bad JSON: %s",
-                                sanitize_log_value(self._label),
-                                sanitize_log_value(data_str[:80]),
-                            )
-                            continue
-                        choices = data.get("choices") or []
-                        if not choices:
-                            continue
-                        # reasoning_content (thinking) is deliberately ignored.
-                        delta = (choices[0].get("delta") or {}).get("content") or ""
-                        if delta:
-                            total_chars += len(delta)
-                            yield delta
+                        continue
+                    choices = data.get("choices") or []
+                    if not choices:
+                        continue
+                    # reasoning_content (thinking) is deliberately ignored.
+                    delta = (choices[0].get("delta") or {}).get("content") or ""
+                    if delta:
+                        total_chars += len(delta)
+                        yield delta
             logger.info(
                 "[LLM] Done stream  %sms  response=%s chars",
                 sanitize_log_value((perf_counter() - api_start) * 1000),
@@ -319,11 +396,10 @@ class _OpenAICompatibleProvider:
         if not self.api_key:
             return True
         try:
-            timeout = httpx.Timeout(10.0, connect=HTTP_CONNECT_TIMEOUT)
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.get(
-                    self._models_url, headers=self._headers(self.api_key)
-                )
+            client = await self._get_http_client(timeout_value=10.0)
+            response = await client.get(
+                self._models_url, headers=self._headers(self.api_key)
+            )
             if response.status_code == 429:
                 logger.info("%s health check: rate limited but reachable", self._label)
                 return True

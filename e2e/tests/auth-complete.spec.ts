@@ -57,6 +57,20 @@ test.describe('Complete Authentication (Mocked)', () => {
             completion_status: { profile_completed: true },
           }),
         }));
+      // ...and applications must not 401 either (dashboard loadApplications
+      // 401 → logout() clears the token we are about to assert).
+      await page.route('**/api/v1/applications/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ applications: [], total: 0, page: 1, per_page: 10, pages: 0 }),
+        }));
+      await page.route('**/api/v1/applications/stats/overview', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ total: 0, applied: 0, interviews: 0, response_rate: 0 }),
+        }));
       await page.goto('/dashboard?code=mock-oauth-code');
       await expect.poll(() => exchangeBody, { timeout: 10000 }).toEqual({ code: 'mock-oauth-code' });
       await expect.poll(async () => page.evaluate(() => localStorage.getItem('access_token')), { timeout: 15000 }).toBe('mock-google-access-token');
@@ -378,7 +392,6 @@ test.describe('Auth — Registration Flows (Mocked)', () => {
     await page.locator('#password').fill('StrongPass123!');
     await page.locator('#confirm-password').fill('StrongPass123!');
     await page.locator('#terms-agreement').check();
-    await page.waitForTimeout(400);
     await page.locator('#register-btn').click();
     await page.waitForURL(/dashboard|profile\/setup|verify-email|login/, { timeout: 15000 });
     expect(page.url()).not.toContain('/auth/register');
@@ -396,7 +409,6 @@ test.describe('Auth — Registration Flows (Mocked)', () => {
     await page.locator('#password').fill('StrongPass123!');
     await page.locator('#confirm-password').fill('StrongPass123!');
     await page.locator('#terms-agreement').check();
-    await page.waitForTimeout(400);
     await page.locator('#register-btn').click();
     await expect(page.locator('#error-alert, .alert-danger').first()).toBeVisible({ timeout: 5000 });
   });
@@ -460,7 +472,7 @@ test.describe('Auth — Token Management (Mocked)', () => {
     }));
     await page.goto('/dashboard');
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(1000);
+    await expect(page.locator('body')).toBeVisible({ timeout: 10000 });
     // If redirected to login, auth check failed (expected for mocked token)
     const url = page.url();
     expect(typeof url).toBe('string');

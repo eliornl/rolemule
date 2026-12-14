@@ -106,6 +106,21 @@ def test_continue_with_confirm(invoke, write_credentials) -> None:
     mock_client.workflow.continue_workflow.assert_called_once_with("sess-gate")
 
 
+def test_resume_failed_with_confirm(invoke, write_credentials) -> None:
+    write_credentials()
+    mock_client = MagicMock()
+    mock_client.workflow.resume_failed_workflow.return_value = {
+        "session_id": "sess-failed",
+        "status": "in_progress",
+        "message": "Workflow resumed from the failed step.",
+    }
+
+    with patch("cli.commands.workflow.require_client", return_value=mock_client):
+        result = invoke("workflow", "resume", "sess-failed", "--confirm")
+    assert result.exit_code == 0
+    mock_client.workflow.resume_failed_workflow.assert_called_once_with("sess-failed")
+
+
 def test_analyze_requires_input(invoke, write_credentials) -> None:
     write_credentials()
     with patch("cli.commands.workflow.require_client", return_value=MagicMock()):

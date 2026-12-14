@@ -42,7 +42,11 @@ test.describe('File Upload', () => {
     test.beforeEach(async ({ page }) => {
       await setupAuth(page);
       await setupAllMocks(page, { mockGetProfileCompleted: false });
-      await page.route('**/api/v1/profile/parse-resume', (route) =>
+      await page.route('**/api/v1/profile/**', (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ user_info: {}, profile_data: {} }),
+    }));
+    await page.route('**/api/v1/profile/parse-resume', (route) =>
         route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -69,10 +73,9 @@ test.describe('File Upload', () => {
       if (await fileInput.isVisible({ timeout: 5000 }).catch(() => false)) {
         if (fs.existsSync(resumeTxtPath)) {
           await fileInput.setInputFiles(resumeTxtPath);
-          await page.waitForTimeout(2000);
           // Should show success or auto-populate form
           const successIndicator = page.locator('.success, .parsed, text=parsed, text=filled');
-          await expect(successIndicator.first()).toBeVisible({ timeout: 10000 }).catch(() => {});
+          await expect(successIndicator.first()).toBeVisible({ timeout: 10000 });
         }
       }
     });
@@ -127,10 +130,8 @@ test.describe('File Upload', () => {
       if (await fileInput.isVisible({ timeout: 5000 }).catch(() => false)) {
         if (fs.existsSync(jobTxtPath)) {
           await fileInput.setInputFiles(jobTxtPath);
-          await page.waitForTimeout(2000);
-          
           const fileName = page.locator('text=sample-job.txt, .file-name, [class*="filename"]');
-          await expect(fileName.first()).toBeVisible({ timeout: 5000 }).catch(() => {});
+          await expect(fileName.first()).toBeVisible({ timeout: 10000 });
         }
       }
     });
@@ -178,10 +179,9 @@ test.describe('File Upload', () => {
       if (await fileInput.isVisible({ timeout: 5000 }).catch(() => false)) {
         if (fs.existsSync(jobTxtPath)) {
           await fileInput.setInputFiles(jobTxtPath);
-          await page.waitForTimeout(500);
-          // Upload replacement
+          // Upload replacement (second selection auto-waits the input)
           await fileInput.setInputFiles(jobTxtPath);
-          await page.waitForTimeout(500);
+          await expect(page.locator('text=sample-job.txt, .file-name, [class*="filename"]').first()).toBeVisible({ timeout: 10000 });
         }
       }
     });
@@ -194,12 +194,12 @@ test.describe('File Upload', () => {
       if (await fileInput.isVisible({ timeout: 5000 }).catch(() => false)) {
         if (fs.existsSync(jobTxtPath)) {
           await fileInput.setInputFiles(jobTxtPath);
-          await page.waitForTimeout(500);
-          
+          await expect(page.locator('text=sample-job.txt, .file-name, [class*="filename"]').first()).toBeVisible({ timeout: 10000 });
+
           const clearBtn = page.locator('button:has-text("Clear"), button:has-text("Remove"), .clear-btn, .remove-btn');
           if (await clearBtn.first().isVisible({ timeout: 3000 }).catch(() => false)) {
             await clearBtn.first().click();
-            await page.waitForTimeout(500);
+            await expect(fileInput).toBeVisible({ timeout: 10000 });
           }
         }
       }
@@ -223,16 +223,14 @@ test.describe('Upload API Integration (Mocked)', () => {
   });
 
   test('resume parse API called on file selection', async ({ page }) => {
-    await page.route('**/api/v1/resume/upload', (route: any) => {
+    let parseApiCalled = false;
+    await page.route('**/api/v1/profile/parse-resume', (route) => {
+      parseApiCalled = true;
       route.fulfill({
         status: 200, contentType: 'application/json',
         body: JSON.stringify({ success: true, confidence: 'HIGH', data: {} }),
       });
     });
-    await page.route('**/api/v1/profile/**', (route: any) => route.fulfill({
-      status: 200, contentType: 'application/json',
-      body: JSON.stringify({ user_info: {}, profile_data: {} }),
-    }));
 
     await page.goto('/profile/setup');
     await page.waitForLoadState('domcontentloaded');
@@ -240,21 +238,23 @@ test.describe('Upload API Integration (Mocked)', () => {
     const fileInput = page.locator('input[type="file"]');
     if (await fileInput.count() > 0 && fs.existsSync(resumeTxtPath)) {
       await fileInput.first().setInputFiles(resumeTxtPath);
-      await page.waitForTimeout(2000);
-      // parseApiCalled may or may not be true depending on auto-submit behaviour
-      await expect(page.locator('body')).toBeVisible();
+      await expect.poll(() => parseApiCalled, { timeout: 10000 }).toBe(true);
     }
   });
 
   test('resume upload API 422 error is handled gracefully', async ({ page }) => {
-    await page.route('**/api/v1/resume/upload', (route: any) => route.fulfill({
-      status: 422, contentType: 'application/json',
-      body: JSON.stringify({ detail: 'Unsupported file type' }),
-    }));
-    await page.route('**/api/v1/profile/**', (route: any) => route.fulfill({
+    let parseCalled = false;
+    await page.route('**/api/v1/profile/**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ user_info: {}, profile_data: {} }),
     }));
+    await page.route('**/api/v1/profile/parse-resume', (route) => {
+      parseCalled = true;
+      return route.fulfill({
+        status: 422, contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Unsupported file type' }),
+      });
+    });
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/profile/setup');
@@ -262,24 +262,33 @@ test.describe('Upload API Integration (Mocked)', () => {
     const fileInput = page.locator('input[type="file"]');
     if (await fileInput.count() > 0 && fs.existsSync(resumeTxtPath)) {
       await fileInput.first().setInputFiles(resumeTxtPath);
-      await page.waitForTimeout(2000);
+      await expect.poll(() => parseCalled, { timeout: 10000 }).toBe(true);
     }
     expect(errors.length).toBe(0);
   });
 
   test('resume upload API 500 error does not crash page', async ({ page }) => {
-    await page.route('**/api/v1/resume/upload', (route: any) => route.fulfill({
-      status: 500, contentType: 'application/json',
-      body: JSON.stringify({ detail: 'Internal server error' }),
-    }));
-    await page.route('**/api/v1/profile/**', (route: any) => route.fulfill({
+    let parseCalled500 = false;
+    await page.route('**/api/v1/profile/**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ user_info: {}, profile_data: {} }),
     }));
+    await page.route('**/api/v1/profile/parse-resume', (route) => {
+      parseCalled500 = true;
+      return route.fulfill({
+        status: 500, contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Internal server error' }),
+      });
+    });
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/profile/setup');
-    await page.waitForTimeout(2000);
+    await page.waitForLoadState('domcontentloaded');
+    const fileInput = page.locator('input[type="file"]');
+    if (await fileInput.count() > 0 && fs.existsSync(resumeTxtPath)) {
+      await fileInput.first().setInputFiles(resumeTxtPath);
+      await expect.poll(() => parseCalled500, { timeout: 10000 }).toBe(true);
+    }
     expect(errors.length).toBe(0);
   });
 
@@ -305,7 +314,7 @@ test.describe('File Input Attributes', () => {
   });
 
   test('profile setup file input has accept attribute', async ({ page }) => {
-    await page.route('**/api/v1/profile/**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile/**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ user_info: {}, profile_data: {} }),
     }));
@@ -331,19 +340,19 @@ test.describe('File Input Attributes', () => {
   });
 
   test('profile setup page does not throw JS errors', async ({ page }) => {
-    await page.route('**/api/v1/profile/**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile/**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ user_info: {}, profile_data: {} }),
     }));
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/profile/setup');
-    await page.waitForTimeout(2000);
+    await expect(page.locator('form').first()).toBeAttached({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 
   test('profile setup file upload area has proper label or aria', async ({ page }) => {
-    await page.route('**/api/v1/profile/**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile/**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ user_info: {}, profile_data: {} }),
     }));

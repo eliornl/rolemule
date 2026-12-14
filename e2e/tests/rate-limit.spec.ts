@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import { setupAuth } from '../utils/api-mocks';
 
 /**
@@ -10,13 +10,13 @@ import { setupAuth } from '../utils/api-mocks';
  * All tests are Tier 1 (CI-safe, fully mocked).
  */
 
-async function setupDashboardAuth(page: any) {
+async function setupDashboardAuth(page: Page) {
   await setupAuth(page);
-  await page.route('**/api/v1/applications/stats/overview', (route: any) => route.fulfill({
+  await page.route('**/api/v1/applications/stats/overview', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ total: 0, applied: 0, interviews: 0, offers: 0, response_rate: 0 }),
   }));
-  await page.route('**/api/v1/applications**', (route: any) => route.fulfill({
+  await page.route('**/api/v1/applications**', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ applications: [], total: 0 }),
   }));
@@ -32,7 +32,7 @@ test.describe('A. Login Rate Limiting', () => {
   });
 
   test('429 from login API does not crash the page', async ({ page }) => {
-    await page.route('**/api/v1/auth/login', (route: any) => route.fulfill({
+    await page.route('**/api/v1/auth/login', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '60' },
@@ -44,13 +44,13 @@ test.describe('A. Login Rate Limiting', () => {
     await page.locator('input[type="email"]').fill('user@example.com');
     await page.locator('input[type="password"]').fill('password123');
     await page.locator('button[type="submit"], #login-btn').first().click();
-    await page.waitForTimeout(1500);
+    await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
     await expect(page).toHaveURL(/login/);
   });
 
   test('429 response shows error feedback to user', async ({ page }) => {
-    await page.route('**/api/v1/auth/login', (route: any) => route.fulfill({
+    await page.route('**/api/v1/auth/login', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '60' },
@@ -60,13 +60,13 @@ test.describe('A. Login Rate Limiting', () => {
     await page.locator('input[type="email"]').fill('user@example.com');
     await page.locator('input[type="password"]').fill('password123');
     await page.locator('button[type="submit"], #login-btn').first().click();
-    await page.waitForTimeout(1500);
+    await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
     // User should remain on login page
     await expect(page).toHaveURL(/login/);
   });
 
   test('account locked 429 response shows lockout indicator', async ({ page }) => {
-    await page.route('**/api/v1/auth/login', (route: any) => route.fulfill({
+    await page.route('**/api/v1/auth/login', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '900' },
@@ -78,7 +78,9 @@ test.describe('A. Login Rate Limiting', () => {
     await page.locator('input[type="email"]').fill('locked@example.com');
     await page.locator('input[type="password"]').fill('password123');
     await page.locator('button[type="submit"], #login-btn').first().click();
-    await page.waitForTimeout(1500);
+    // Login UI collapses the 429 detail into the generic credential error —
+    // what matters here is that feedback is shown (and no crash).
+    await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 });
@@ -93,7 +95,7 @@ test.describe('B. Registration Rate Limiting', () => {
   });
 
   test('429 from register API does not crash the page', async ({ page }) => {
-    await page.route('**/api/v1/auth/register', (route: any) => route.fulfill({
+    await page.route('**/api/v1/auth/register', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '3600' },
@@ -108,7 +110,7 @@ test.describe('B. Registration Rate Limiting', () => {
     await page.locator('#confirm-password').fill('Password123!');
     await page.locator('#terms-agreement').check();
     await page.locator('#register-btn').click();
-    await page.waitForTimeout(1500);
+    await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
     expect(page.url()).toMatch(/register|verify|auth/);
   });
@@ -123,7 +125,7 @@ test.describe('C. Career Tools Rate Limiting', () => {
   });
 
   test('429 from thank-you API does not crash the page', async ({ page }) => {
-    await page.route('**/api/v1/tools/thank-you**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/tools/thank-you**', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '3600' },
@@ -132,17 +134,18 @@ test.describe('C. Career Tools Rate Limiting', () => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/dashboard/tools');
-    await page.waitForTimeout(2000);
-    const submitBtn = page.locator('#thankYouSubmit, #generateThankYou').first();
-    if (await submitBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await submitBtn.click();
-      await page.waitForTimeout(1500);
-    }
+    await expect(page.locator('#thankYouSubmit')).toBeVisible({ timeout: 10000 });
+    await page.locator('#interviewerName').fill('Jane Smith');
+    await page.locator('#companyName').fill('TechCorp Inc');
+    await page.locator('#jobTitle').fill('Senior Engineer');
+    await page.locator('#interviewType').selectOption({ index: 1 });
+    await page.locator('#thankYouSubmit').click();
+    await expect(page.locator('#alertContainer .alert-warning').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 
   test('429 from salary API does not crash the page', async ({ page }) => {
-    await page.route('**/api/v1/tools/salary-coach**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/tools/salary-coach**', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '3600' },
@@ -159,13 +162,17 @@ test.describe('C. Career Tools Rate Limiting', () => {
     }).toPass({ timeout: 10000 });
     const submitBtn = page.locator('#salarySection button[type="submit"]').first();
     await expect(submitBtn).toBeVisible({ timeout: 5000 });
+    // Required fields must be filled or HTML5 validation blocks the submit
+    await page.locator('#offeredSalary').fill('145000');
+    await page.locator('#salaryCompany').fill('TechCorp Inc');
+    await page.locator('#salaryJobTitle').fill('Senior Software Engineer');
     await submitBtn.click();
-    await page.waitForTimeout(1500);
+    await expect(page.locator('#alertContainer .alert-warning').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 
   test('429 from rejection API does not crash the page', async ({ page }) => {
-    await page.route('**/api/v1/tools/rejection-analysis**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/tools/rejection-analysis**', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '3600' },
@@ -174,12 +181,18 @@ test.describe('C. Career Tools Rate Limiting', () => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/dashboard/tools');
-    await page.waitForTimeout(2000);
+    await expect(async () => {
+      await page.locator('[data-tool="rejection"]').click();
+      await expect(page.locator('#rejectionSection')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
+    await page.locator('#rejectionEmail').fill('Unfortunately we will not be moving forward with your application at this time.');
+    await page.locator('#rejectionSubmit').click();
+    await expect(page.locator('#alertContainer .alert-warning').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 
   test('429 from follow-up API does not crash the page', async ({ page }) => {
-    await page.route('**/api/v1/tools/followup**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/tools/followup**', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '3600' },
@@ -188,7 +201,16 @@ test.describe('C. Career Tools Rate Limiting', () => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/dashboard/tools');
-    await page.waitForTimeout(2000);
+    await expect(async () => {
+      await page.locator('[data-tool="followup"]').click();
+      await expect(page.locator('#followupSection')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
+    await page.locator('#followupCompany').fill('TechCorp Inc');
+    await page.locator('#followupJobTitle').fill('Senior Engineer');
+    await expect.poll(async () => page.locator('#followupStage option').count(), { timeout: 10000 }).toBeGreaterThan(1);
+    await page.locator('#followupStage').selectOption('after_application');
+    await page.locator('#followupSection button[type="submit"]').first().click();
+    await expect(page.locator('#alertContainer .alert-warning').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 });
@@ -202,7 +224,7 @@ test.describe('D. Workflow Rate Limiting', () => {
   });
 
   test('429 from workflow/start does not crash the page', async ({ page }) => {
-    await page.route('**/api/v1/workflow/start', (route: any) => route.fulfill({
+    await page.route('**/api/v1/workflow/start', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '3600' },
@@ -215,21 +237,23 @@ test.describe('D. Workflow Rate Limiting', () => {
     const jobText = 'Senior Software Engineer role with Python, FastAPI, and distributed systems. '.repeat(3);
     await page.locator('#jobDescription').fill(jobText);
     await page.locator('[data-action="process-application"]').click();
-    await page.waitForTimeout(1500);
+    await expect.poll(async () =>
+      page.locator('.alert-danger, #alertContainer .alert, .toast').first().isVisible().catch(() => false),
+    { timeout: 10000 }).toBe(true);
     expect(errors.length).toBe(0);
   });
 
   test('429 from interview-prep generate does not crash', async ({ page }) => {
     const SESSION = 'rate-limit-session';
-    await page.route(`**/api/v1/interview-prep/${SESSION}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/interview-prep/${SESSION}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_interview_prep: false }),
     }));
-    await page.route(`**/api/v1/workflow/results/${SESSION}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/results/${SESSION}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ job_analysis: { job_title: 'Dev', company_name: 'Corp' } }),
     }));
-    await page.route(`**/api/v1/interview-prep/${SESSION}/generate**`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/interview-prep/${SESSION}/generate**`, (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '3600' },
@@ -238,12 +262,11 @@ test.describe('D. Workflow Rate Limiting', () => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(`/dashboard/interview-prep/${SESSION}`);
-    await page.waitForTimeout(3000);
     const genBtn = page.locator('#generateBtn, button:has-text("Generate"), button:has-text("Prepare")').first();
-    if (await genBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await genBtn.click();
-      await page.waitForTimeout(1500);
-    }
+    await expect(genBtn).toBeVisible({ timeout: 10000 });
+    await genBtn.click();
+    // Generate failure renders as inline error text, not an alert component
+    await expect(page.locator('body')).toContainText('Failed to generate: Rate limit exceeded.', { timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 });
@@ -258,7 +281,7 @@ test.describe('E. Forgot Password Rate Limiting', () => {
   });
 
   test('429 from forgot-password API does not crash', async ({ page }) => {
-    await page.route('**/api/v1/auth/forgot-password**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/auth/forgot-password**', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '3600' },
@@ -272,13 +295,13 @@ test.describe('E. Forgot Password Rate Limiting', () => {
       await emailInput.fill('test@example.com');
       const submitBtn = page.locator('#forgotBtn, button[type="submit"]').first();
       await submitBtn.click();
-      await page.waitForTimeout(1500);
+      await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
     }
     expect(errors.length).toBe(0);
   });
 
   test('429 from resend-verification API does not crash', async ({ page }) => {
-    await page.route('**/api/v1/auth/resend-verification**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/auth/resend-verification**', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '600' },
@@ -287,11 +310,12 @@ test.describe('E. Forgot Password Rate Limiting', () => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/auth/verify-email');
-    await page.waitForTimeout(1000);
     const resendBtn = page.locator('button:has-text("Resend"), a:has-text("Resend")').first();
     if (await resendBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
       await resendBtn.click();
-      await page.waitForTimeout(1500);
+      await expect.poll(async () =>
+        page.locator('.alert-danger, .alert-warning, #alertContainer .alert').first().isVisible().catch(() => false),
+      { timeout: 10000 }).toBe(true);
     }
     expect(errors.length).toBe(0);
   });

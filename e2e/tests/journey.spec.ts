@@ -74,14 +74,14 @@ test.describe('Journey 1 — New Application via Paste', () => {
 
   test('submitting pasted description triggers workflow API call', async ({ page }) => {
     let workflowStarted = false;
-    await page.route('**/api/v1/workflow/start', (route: any) => {
+    await page.route('**/api/v1/workflow/start', (route) => {
       workflowStarted = true;
       route.fulfill({
         status: 200, contentType: 'application/json',
         body: JSON.stringify({ session_id: MOCK_SESSION_ID, status: 'processing' }),
       });
     });
-    await page.route(`**/api/v1/workflow/status/${MOCK_SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${MOCK_SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'completed' }),
     }));
@@ -89,38 +89,40 @@ test.describe('Journey 1 — New Application via Paste', () => {
     await page.goto('/dashboard/new-application');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('#jobDescription').fill(LONG_JOB_DESCRIPTION);
-    await page.locator('[data-action="process-application"]').click();
-    await expect.poll(() => workflowStarted, { timeout: 15000 }).toBe(true);
+    // Retry-click: a click landing before page delegation is wired is a no-op
+    await expect(async () => {
+      await page.locator('[data-action="process-application"]').click();
+      expect(workflowStarted).toBe(true);
+    }).toPass({ timeout: 30000 });
   });
 
   test('application detail page renders after workflow completes', async ({ page }) => {
-    await page.route(`**/api/v1/workflow/status/${MOCK_SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${MOCK_SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'completed' }),
     }));
-    await page.route(`**/api/v1/workflow/results/${MOCK_SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/results/${MOCK_SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify(MOCK_WORKFLOW_RESULTS),
     }));
 
     await page.goto(`/dashboard/application/${MOCK_SESSION_ID}`);
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(3000);
     await expect(page.locator('body')).toBeVisible();
   });
 
   test('job title is visible on application detail page', async ({ page }) => {
-    await page.route(`**/api/v1/workflow/status/${MOCK_SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${MOCK_SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'completed' }),
     }));
-    await page.route(`**/api/v1/workflow/results/${MOCK_SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/results/${MOCK_SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify(MOCK_WORKFLOW_RESULTS),
     }));
 
     await page.goto(`/dashboard/application/${MOCK_SESSION_ID}`);
-    await page.waitForTimeout(4000);
+    await expect(page.locator('#jobTitle, .job-title, h1, h2').first()).toBeVisible({ timeout: 10000 });
     const jobTitle = page.locator('#jobTitle, .job-title, h1, h2').first();
     const text = await jobTitle.textContent({ timeout: 5000 });
     expect(text).toBeTruthy();
@@ -154,7 +156,7 @@ test.describe('Journey 2 — Thank You Note', () => {
 
   test('thank you generate button triggers API call', async ({ page }) => {
     let apiCalled = false;
-    await page.route('**/api/v1/tools/thank-you**', (route: any) => {
+    await page.route('**/api/v1/tools/thank-you**', (route) => {
       apiCalled = true;
       route.fulfill({
         status: 200, contentType: 'application/json',
@@ -175,12 +177,11 @@ test.describe('Journey 2 — Thank You Note', () => {
     const submitBtn = page.locator('#thankYouSubmit').first();
     await expect(submitBtn).toBeVisible({ timeout: 5000 });
     await submitBtn.click();
-    await page.waitForTimeout(1500);
-    expect(apiCalled).toBe(true);
+    await expect.poll(() => apiCalled, { timeout: 10000 }).toBe(true);
   });
 
   test('thank you output section renders after API response', async ({ page }) => {
-    await page.route('**/api/v1/tools/thank-you**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/tools/thank-you**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({
         thank_you_note: 'Dear Jane, Thank you for the interview opportunity.',
@@ -198,8 +199,7 @@ test.describe('Journey 2 — Thank You Note', () => {
     const submitBtn = page.locator('#thankYouSubmit').first();
     await expect(submitBtn).toBeVisible({ timeout: 5000 });
     await submitBtn.click();
-    await page.waitForTimeout(2000);
-    await expect(page.locator('#thankYouOutput')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('#thankYouOutput')).toBeVisible({ timeout: 10000 });
   });
 });
 
@@ -227,7 +227,7 @@ test.describe('Journey 3 — Settings AI Setup', () => {
 
   test('selecting a provider PATCHes only preferred_provider (debounced autosave)', async ({ page }) => {
     let patchBody: unknown = null;
-    await page.route('**/api/v1/profile/preferences', async (route: any) => {
+    await page.route('**/api/v1/profile/preferences', async (route) => {
       if (route.request().method() === 'PATCH') {
         patchBody = route.request().postDataJSON();
       }
@@ -237,8 +237,12 @@ test.describe('Journey 3 — Settings AI Setup', () => {
         body: JSON.stringify({ preferred_provider: 'deepseek' }),
       });
     });
-    await page.locator('#preferredProviderSelect').selectOption('deepseek');
-    await expect.poll(() => patchBody, { timeout: 10000 }).toEqual({ preferred_provider: 'deepseek' });
+    // Retry-select: change listener attaches after async settings init;
+    // re-selecting dispatches change again once wired (400ms debounce → PATCH).
+    await expect(async () => {
+      await page.locator('#preferredProviderSelect').selectOption('deepseek');
+      expect(patchBody).toEqual({ preferred_provider: 'deepseek' });
+    }).toPass({ timeout: 20000 });
   });
 
   test('gemini key input is visible and fillable for the gemini provider', async ({ page }) => {
@@ -347,8 +351,7 @@ test.describe('Journey 5 — Auth Redirect', () => {
       localStorage.removeItem('authToken');
       });
     await page.goto('/dashboard');
-    await page.waitForTimeout(3000);
-    await expect(page).toHaveURL(/login|auth/i);
+    await expect(page).toHaveURL(/login|auth/i, { timeout: 10000 });
   });
 
   test('login page has email and password fields', async ({ page }) => {
@@ -369,7 +372,7 @@ test.describe('Journey 5 — Auth Redirect', () => {
   test('successful login redirects to dashboard', async ({ page }) => {
     await page.addInitScript(() => {
       });
-    await page.route('**/api/v1/auth/login', (route: any) => route.fulfill({
+    await page.route('**/api/v1/auth/login', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({
         access_token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMTIzIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
@@ -378,7 +381,7 @@ test.describe('Journey 5 — Auth Redirect', () => {
         user: { name: 'Test User', email: 'user@example.com', profile_completed: true },
       }),
     }));
-    await page.route('**/api/v1/profile**', async (route: any) => {
+    await page.route('**/api/v1/profile**', async (route) => {
       if (route.request().method() !== 'GET') {
         await route.continue();
         return;
@@ -408,7 +411,7 @@ test.describe('Journey 5 — Auth Redirect', () => {
   test('invalid credentials shows error message', async ({ page }) => {
     await page.addInitScript(() => {
       });
-    await page.route('**/api/v1/auth/login', (route: any) => route.fulfill({
+    await page.route('**/api/v1/auth/login', (route) => route.fulfill({
       status: 401, contentType: 'application/json',
       body: JSON.stringify({ detail: 'Invalid email or password' }),
     }));
@@ -418,7 +421,7 @@ test.describe('Journey 5 — Auth Redirect', () => {
     await page.locator('input[type="email"]').fill('wrong@example.com');
     await page.locator('input[type="password"]').fill('wrongpassword');
     await page.locator('button[type="submit"], #login-btn').first().click();
-    await page.waitForTimeout(1500);
+    await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
     // Should remain on login page
     await expect(page).toHaveURL(/login/);
   });
@@ -431,11 +434,11 @@ test.describe('Journey 5 — Auth Redirect', () => {
 test.describe('Journey 6 — Dashboard Application List', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuth(page);
-    await page.route('**/api/v1/profile', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ name: 'Test User', email: 'test@example.com' }),
     }));
-    await page.route('**/api/v1/applications**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/applications**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({
         applications: [
@@ -464,7 +467,7 @@ test.describe('Journey 6 — Dashboard Application List', () => {
 
   test('dashboard does not redirect authenticated users to login', async ({ page }) => {
     await page.goto('/dashboard');
-    await page.waitForTimeout(2000);
+    await expect(page.locator('nav.navbar').first()).toBeVisible({ timeout: 10000 });
     await expect(page).not.toHaveURL(/login/);
   });
 });
@@ -475,19 +478,19 @@ test.describe('Journey 6 — Dashboard Application List', () => {
 test.describe('Journey 7 — Interview Prep', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuth(page);
-    await page.route('**/api/v1/workflow/results/journey-prep-session', (route: any) => route.fulfill({
+    await page.route('**/api/v1/workflow/results/journey-prep-session', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ job_analysis: { job_title: 'Engineer', company_name: 'Corp' } }),
     }));
-    await page.route('**/api/v1/interview-prep/journey-prep-session', (route: any) => route.fulfill({
+    await page.route('**/api/v1/interview-prep/journey-prep-session', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_interview_prep: false }),
     }));
-    await page.route('**/api/v1/interview-prep/journey-prep-session/generate**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/interview-prep/journey-prep-session/generate**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ task_id: 'task-xyz' }),
     }));
-    await page.route('**/api/v1/interview-prep/journey-prep-session/status', (route: any) => route.fulfill({
+    await page.route('**/api/v1/interview-prep/journey-prep-session/status', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'processing' }),
     }));
@@ -501,7 +504,11 @@ test.describe('Journey 7 — Interview Prep', () => {
 
   test('interview prep page does not redirect to login', async ({ page }) => {
     await page.goto('/dashboard/interview-prep/journey-prep-session');
-    await page.waitForTimeout(2000);
+    // has_interview_prep=false → generate state (mainContent stays hidden);
+    // assert any UI state rendered via the .is-hidden toggles, then no redirect.
+    await expect.poll(async () => page.evaluate(() =>
+      document.querySelectorAll('#mainContent:not(.is-hidden), #generateState:not(.is-hidden), #loadingState:not(.is-hidden)').length > 0,
+    ), { timeout: 10000 }).toBe(true);
     await expect(page).not.toHaveURL(/auth\/login/);
   });
 });

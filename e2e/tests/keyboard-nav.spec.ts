@@ -38,8 +38,7 @@ test.describe('A. Landing Page Keyboard Navigation', () => {
     const loginLink = page.locator('a[href="/auth/login"]').first();
     await loginLink.focus();
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(1000);
-    await expect(page).toHaveURL(/login/);
+    await expect(page).toHaveURL(/login/, { timeout: 10000 });
   });
 
   test('Space key on focused button triggers click', async ({ page }) => {
@@ -88,7 +87,7 @@ test.describe('B. Login Page Keyboard Navigation', () => {
   });
 
   test('Enter submits login form', async ({ page }) => {
-    await page.route('**/api/v1/auth/login', (route: any) => route.fulfill({
+    await page.route('**/api/v1/auth/login', (route) => route.fulfill({
       status: 401, contentType: 'application/json',
       body: JSON.stringify({ detail: 'Invalid credentials' }),
     }));
@@ -97,7 +96,7 @@ test.describe('B. Login Page Keyboard Navigation', () => {
     await page.locator('input[type="email"]').fill('test@example.com');
     await page.locator('input[type="password"]').fill('password123');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(1500);
+    await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
     // Should stay on login (credentials are wrong)
     await expect(page).toHaveURL(/login/);
   });
@@ -157,8 +156,7 @@ test.describe('C. Register Page Keyboard Navigation', () => {
     if (await loginLink.count() > 0) {
       await loginLink.focus();
       await page.keyboard.press('Enter');
-      await page.waitForTimeout(500);
-      await expect(page).toHaveURL(/login/);
+      await expect(page).toHaveURL(/login/, { timeout: 10000 });
     }
   });
 });
@@ -287,19 +285,19 @@ test.describe('F. Onboarding Keyboard Navigation', () => {
       localStorage.setItem('authToken', t);
       localStorage.removeItem('onboarding_completed');
       }, token);
-    await page.route('**/api/v1/profile**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify(buildMockGetProfileResponse()),
     }));
-    await page.route('**/api/v1/applications**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/applications**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ applications: [], total: 0 }),
     }));
-    await page.route('**/api/v1/applications/stats/overview', (route: any) => route.fulfill({
+    await page.route('**/api/v1/applications/stats/overview', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ total: 0, applied: 0, interviews: 0, offers: 0, response_rate: 0 }),
     }));
-    await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile/api-key/status', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_user_key: false }),
     }));
@@ -321,15 +319,15 @@ test.describe('F. Onboarding Keyboard Navigation', () => {
       localStorage.setItem('access_token', t);
       localStorage.setItem('authToken', t);
       }, token);
-    await page.route('**/api/v1/profile', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ name: 'User', email: 'u@example.com' }),
     }));
-    await page.route('**/api/v1/applications**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/applications**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ applications: [], total: 0 }),
     }));
-    await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile/api-key/status', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_user_key: false }),
     }));
@@ -340,9 +338,7 @@ test.describe('F. Onboarding Keyboard Navigation', () => {
       const nextBtn = page.locator('[data-action="onboarding-next"]');
       await nextBtn.focus();
       await page.keyboard.press('Enter');
-      await page.waitForTimeout(300);
-      const titleAfter = await page.locator('#onboarding-title').textContent();
-      expect(titleAfter).not.toBe(titleBefore);
+      await expect.poll(() => page.locator('#onboarding-title').textContent(), { timeout: 5000 }).not.toBe(titleBefore);
     }
   });
 });
@@ -368,7 +364,6 @@ test.describe('G. Focus Trap & Modal Behaviour', () => {
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('[data-section="apiKeys"]').click();
-    await page.waitForTimeout(300);
     await page.selectOption('#preferredProviderSelect', 'gemini');
     const apiKeyInput = page.locator('#geminiApiKey');
     await expect(apiKeyInput).toBeVisible({ timeout: 5000 });

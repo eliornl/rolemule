@@ -99,6 +99,10 @@ export function showProcessing(currentAgent: string | null = null): void {
             </div>
         `;
 
+  scheduleProcessingRefresh();
+}
+
+function scheduleProcessingRefresh(): void {
   if (getProcessingRefreshTimer() !== null) {
     clearTimeout(getProcessingRefreshTimer()!);
   }
@@ -140,10 +144,37 @@ export function renderApplication(): void {
   renderInterviewPrep(company, job);
 }
 
+let loadInFlight = false;
+let loadPending = false;
+
 export async function loadApplicationData(): Promise<void> {
+  if (loadInFlight) {
+    loadPending = true;
+    return;
+  }
+  loadInFlight = true;
+  try {
+    await loadApplicationDataOnce();
+  } finally {
+    loadInFlight = false;
+    if (loadPending) {
+      loadPending = false;
+      void loadApplicationData();
+    }
+  }
+}
+
+async function loadApplicationDataOnce(): Promise<void> {
   const sessionId = getCurrentSessionId();
   if (!sessionId) {
     showError('No application ID provided');
+    return;
+  }
+
+  // Hidden tab: skip the fetch but keep the processing poll re-armed so it
+  // resumes on its own once the tab is visible again.
+  if (document.hidden) {
+    scheduleProcessingRefresh();
     return;
   }
 

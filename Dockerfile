@@ -24,7 +24,7 @@ COPY ui/scripts ./scripts
 COPY ui/tsconfig.json ./
 COPY ui/vite.config.ts ./
 COPY ui/vite.entries.json ./
-RUN npm run build
+RUN npm run build && rm -f static/dist/js/*.map
 
 # -----------------------------------------------------------------------------
 # STAGE 1: Python dependency builder

@@ -67,7 +67,9 @@ def test_is_llm_quota_from_wrapped_anthropic_overloaded() -> None:
 
 
 def test_llm_error_retryable_by_status() -> None:
-    assert LLMError("x").retryable is True  # transport / SDK failures
+    assert LLMError("x").retryable is False  # bare wrapped errors: deterministic until classified
+    assert LLMError("x", original_error=ConnectionError("down")).retryable is True  # transient transport
+    assert LLMError("x", original_error=TimeoutError("slow")).retryable is True
     assert LLMError("x", status_code=429).retryable is True
     assert LLMError("x", status_code=503).retryable is True
     assert LLMError("x", status_code=401).retryable is False  # bad/missing key

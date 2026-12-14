@@ -97,6 +97,7 @@ class CareerToolAgent:
         normalize: NormalizeFn,
         filtered_result: FallbackFn,
         parse_error_result: FallbackFn,
+        tier: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Run the single LLM call and shape the result.
@@ -113,6 +114,7 @@ class CareerToolAgent:
                 (without generated_at/version; stamped here).
             filtered_result: Builds the fallback from the filter message.
             parse_error_result: Builds the fallback from the raw response.
+            tier: Optional client tier (e.g. "lite" for structured analysis).
 
         Returns:
             Stamped result dict (success, filtered, or parse-error shape).
@@ -132,6 +134,8 @@ class CareerToolAgent:
                 user_api_key=user_api_key,
                 model=model,
                 provider=llm_provider,
+                tier=tier,
+                json_mode=True,
             )
         except Exception as exc:
             duration_ms = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000

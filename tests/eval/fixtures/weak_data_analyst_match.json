@@ -1,0 +1,42 @@
+{
+  "name": "weak_data_analyst_match",
+  "job_content": "Data Analyst at Juniper Health Technologies\nJuniper Health Technologies is seeking a Data Analyst for our operations team in Chicago, IL (onsite). You will build recurring reports, query operational databases with SQL, create Tableau dashboards for leadership, and use Excel models for monthly planning. Responsibilities include partnering with finance and clinical operations, investigating KPI drops, and presenting findings to non-technical stakeholders. Requirements: 3+ years of analytics experience, advanced SQL, Tableau dashboard experience, strong Excel skills, and clear communication. Python experience is a plus but not required. Bachelor degree in statistics, economics, business, or a related field preferred. Salary range $75,000-$95,000 per year. Full-time position with standard benefits. Please apply via the company careers site.",
+  "user_profile": {
+    "full_name": "Jordan Lee",
+    "email": "jordan.lee@example.com",
+    "city": "Denver",
+    "state": "CO",
+    "country": "United States",
+    "years_experience": 2,
+    "is_student": false,
+    "professional_title": "Marketing Coordinator",
+    "summary": "Marketing coordinator with 2 years of experience in campaign scheduling, social media content, and basic reporting. Looking to move into a more analytical role.",
+    "work_experience": [
+      {
+        "job_title": "Marketing Coordinator",
+        "company": "BrightPath Media",
+        "start_date": "2023-01",
+        "end_date": null,
+        "is_current": true,
+        "description": "Schedule campaigns, draft social content, and pull basic performance reports in spreadsheets for the marketing team."
+      }
+    ],
+    "skills": ["Social Media", "Content Writing", "Campaign Scheduling", "Microsoft Excel"],
+    "desired_salary_range": {"min": 60000, "max": 80000},
+    "desired_company_sizes": ["Small", "Medium"],
+    "job_types": ["Full-time"],
+    "work_arrangements": ["Remote", "Hybrid"],
+    "willing_to_relocate": false,
+    "requires_visa_sponsorship": false,
+    "has_security_clearance": false,
+    "max_travel_preference": "25"
+  },
+  "expected": {
+    "job_title_contains": "Data Analyst",
+    "company_contains": "Juniper",
+    "required_skills_any": ["SQL", "Tableau", "Excel"],
+    "recommendation_in": ["WEAK_MATCH", "MODERATE_MATCH", "NOT_RECOMMENDED"],
+    "score_min": 0.0,
+    "score_max": 0.55
+  }
+}

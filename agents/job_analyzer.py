@@ -9,7 +9,7 @@ import logging
 import re
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
-from utils.text_processing import clean_text
+from utils.text_processing import clean_text, strip_job_boilerplate
 from workflows.state_schema import WorkflowContext, WorkflowState, InputMethod, JobAnalysisResult
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.llm_preferences import resolve_llm_context
@@ -188,9 +188,6 @@ AI_SYSTEM_CONTEXT: str = """You are an expert job posting analyst with 15+ years
 
 JOB_ANALYSIS_PROMPT: str = """Analyze this job posting and extract ALL structured information.
 
-{title_hint_block}=== JOB POSTING CONTENT ===
-{content}
-
 === EXTRACTION INSTRUCTIONS ===
 
 Extract information into this EXACT JSON structure. Output ONLY valid JSON, no explanations.
@@ -283,6 +280,9 @@ Extract information into this EXACT JSON structure. Output ONLY valid JSON, no e
 10. company_name: use the ACTUAL HIRING EMPLOYER named in the posting header, "Company:", or overview — not the ATS vendor (Greenhouse, Lever, Workday), not a job board site name, and not a staffing agency when a client is named. If posted by a staffing agency "on behalf of" a client and the client is unnamed, use null. If both agency and client are named, use the CLIENT. For confidential posts with no legal entity, use null — do not invent a company (the dashboard will show "Unknown").
 11. employer_type: "direct" for the actual hiring company; "staffing_agency" when a recruiter/agency posted on behalf of someone else; "confidential" when the employer is intentionally hidden; null if unclear.
 12. company_name_confidence: HIGH when the legal employer is clearly stated; MEDIUM when plausible but ambiguous; LOW when generic, staffing-only, or conflicting signals in the posting.
+
+{title_hint_block}=== JOB POSTING CONTENT ===
+{content}
 """
 
 
@@ -547,8 +547,8 @@ class JobAnalyzerAgent:
         """
         logger.info("Processing job content using AI")
 
-        # Clean and truncate the content
-        cleaned_content: str = clean_text(content)
+        # Strip page boilerplate (line-based, on raw text), then clean/truncate
+        cleaned_content: str = clean_text(strip_job_boilerplate(content))
         truncated_content = cleaned_content[:MAX_CONTENT_LENGTH_FOR_AI]
 
         try:

@@ -20,7 +20,6 @@ from utils.employer_disambiguation import (
     build_primary_location,
     format_url_signals_block,
     is_generic_company_name,
-    should_skip_disambiguation_step,
 )
 from utils.cache import (
     get_cached_company_research,
@@ -97,26 +96,6 @@ COMPANY_RESEARCH_DISAMBIGUATION_RULES: str = """### DISAMBIGUATION RULES (mandat
 - Do NOT substitute a famous namesake company.
 - Do NOT invent company names, websites, or leadership not supported by JOB CONTEXT or verified knowledge."""
 
-EMPLOYER_DISAMBIGUATION_PROMPT: str = """Identify the correct employer for THIS job posting before detailed research.
-
-EMPLOYER NAME (from job analysis): {company_name}
-
-### JOB CONTEXT
-{job_context}
-
-### POSTING URL SIGNALS
-{url_signals}
-
-Respond with ONLY valid JSON:
-{{
-    "resolved_company_name": "<best employer name for THIS posting or null>",
-    "confidence": "HIGH | MEDIUM | LOW",
-    "employer_type": "direct | staffing_agency | confidential | unknown",
-    "disambiguation_signals": ["<signal used>", "<signal 2>"],
-    "rejected_matches": ["<wrong famous company rejected because...>"],
-    "notes": "<one sentence>"
-}}"""
-
 COMPANY_RESEARCH_PROMPT: str = """Research this company comprehensively for a job applicant.
 
 COMPANY NAME: {company_name}
@@ -126,6 +105,13 @@ Provide detailed, accurate information about this company. If you're not certain
 Respond with ONLY valid JSON in this exact structure:
 
 {{
+    "employer_resolution": {{
+        "resolved_company_name": "<correct employer for THIS posting — or the name above if it is already correct>",
+        "confidence": "HIGH | MEDIUM | LOW",
+        "employer_type": "direct | staffing_agency | confidential | unknown",
+        "notes": "<one sentence: how you identified the correct employer from the job context>"
+    }},
+
     "company_overview": {{
         "company_size": "<employee count range, e.g., '10,000-50,000 employees' or 'Unknown'>",
         "industry": "<primary industry and sub-sector>",
@@ -664,85 +650,42 @@ class CompanyResearchAgent:
             )
             return None
 
-    async def _run_disambiguation_step(
+    async def _decision_resolution(
         self,
         company_name: str,
         job_analysis: Dict[str, Any],
         job_input_data: Dict[str, Any],
-        *,
-        user_api_key: Optional[str] = None,
-        llm_provider: Optional[str] = None,
-        user_model: Optional[str] = None,
-    ) -> Optional[Dict[str, Any]]:
+    ) -> tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], str]:
         """
-        Run lightweight employer disambiguation before full research.
+        Self-hosted decision-model employer classification (off by default).
 
-        Returns:
-            Parsed JSON dict or None on failure
+        Returns ``(accepted_resolution, shadow_decision, mode)``: active
+        mode above the confidence floor yields an accepted resolution dict
+        (``_decision_confidence`` popped); shadow mode keeps the raw
+        decision only for post-hoc agreement logging against the research
+        call's own ``employer_resolution``. The research LLM call always
+        runs — the merged design has no separate disambiguation call.
         """
+        mode = decision_model_mode()
+        if mode not in ("shadow", "active"):
+            return None, None, mode
         job_context = _format_job_context_for_research(job_analysis, job_input_data)
         url_signals = format_url_signals_block(job_input_data)
-
-        # Self-hosted decision model (off by default). Shadow mode only
-        # logs agreement with the LLM result below and changes nothing;
-        # active mode accepts the classification only above the configured
-        # confidence floor, otherwise the LLM step runs unchanged.
-        mode = decision_model_mode()
-        decision = (
-            await self._decision_disambiguation(company_name, job_context, url_signals)
-            if mode in ("shadow", "active")
-            else None
+        decision = await self._decision_disambiguation(
+            company_name, job_context, url_signals
         )
-        if mode == "active" and decision is not None:
+        if decision is None:
+            return None, None, mode
+        if mode == "active":
             if decision.pop("_decision_confidence", 0.0) >= decision_min_confidence():
                 logger.info(
                     "Decision model disambiguation accepted for %s type=%s",
                     sanitize_log_value(company_name),
                     sanitize_log_value(decision.get("employer_type")),
                 )
-                return decision
-            decision = None
-
-        prompt = EMPLOYER_DISAMBIGUATION_PROMPT.format(
-            company_name=company_name,
-            job_context=job_context,
-            url_signals=url_signals,
-        )
-        try:
-            response = await self.gemini_client.generate(
-                prompt=prompt,
-                system=SYSTEM_CONTEXT,
-                temperature=0.1,
-                max_tokens=512,
-                user_api_key=user_api_key,
-                model=user_model,
-                provider=llm_provider,
-                tier="lite",
-                json_mode=True,
-                validate=lambda text: bool(parse_json_from_llm_response(text)),
-            )
-            if response.get("filtered"):
-                return None
-            parsed = parse_json_from_llm_response(response.get("response", ""))
-            if mode == "shadow" and decision is not None and isinstance(parsed, dict):
-                llm_type = str(parsed.get("employer_type") or "").strip().lower()
-                logger.info(
-                    "Decision shadow company=%s decision=%s llm=%s agree=%s conf=%.2f",
-                    sanitize_log_value(company_name),
-                    sanitize_log_value(decision.get("employer_type")),
-                    sanitize_log_value(llm_type or "none"),
-                    decision.get("employer_type") == llm_type,
-                    float(decision.get("_decision_confidence", 0.0)),
-                )
-            return parsed if isinstance(parsed, dict) else None
-        except Exception as e:
-            logger.warning(
-                "Employer disambiguation step failed for %s: %s",
-                sanitize_log_value(company_name),
-                sanitize_log_value(str(e)),
-                exc_info=True,
-            )
-            return None
+                return decision, None, mode
+            return None, None, mode
+        return None, decision, mode
 
     def _build_research_prompt(
         self,
@@ -751,17 +694,17 @@ class CompanyResearchAgent:
         job_input_data: Dict[str, Any],
         *,
         unnamed: bool,
-        disambiguation: Optional[Dict[str, Any]] = None,
         use_grounding: bool = False,
         posting_agency_mode: bool = False,
         llm_provider: Optional[str] = None,
     ) -> str:
-        """Assemble the full research prompt with context and optional disambiguation."""
+        """Assemble the research prompt: static instructions/schema first,
+        dynamic job context last (prefix-cache friendly)."""
         job_context = _format_job_context_for_research(job_analysis, job_input_data)
         url_signals = format_url_signals_block(job_input_data)
 
         if unnamed:
-            prefix = (
+            static_prefix = (
                 "### EMPLOYER NOT NAMED IN POSTING\n"
                 "The listing does not state a company name (common for founding teams, confidential searches, "
                 "staffing posts, or short descriptions).\n"
@@ -770,48 +713,27 @@ class CompanyResearchAgent:
                 "(2) interview and application guidance tailored to THIS role, industry, and stage "
                 "using the job context only.\n\n"
                 f"{COMPANY_RESEARCH_DISAMBIGUATION_RULES}\n\n"
-                f"### JOB CONTEXT\n{job_context}\n\n"
-                f"### POSTING URL SIGNALS\n{url_signals}\n\n---\n\n"
             )
         else:
-            disambig_block = ""
-            if disambiguation:
-                resolved = disambiguation.get("resolved_company_name") or company_name
-                signals = disambiguation.get("disambiguation_signals") or []
-                rejected = disambiguation.get("rejected_matches") or []
-                disambig_block = (
-                    f"### EMPLOYER RESOLUTION (pre-step)\n"
-                    f"Resolved employer: {resolved}\n"
-                    f"Disambiguation confidence: {disambiguation.get('confidence', 'MEDIUM')}\n"
-                )
-                if signals:
-                    disambig_block += "Signals: " + "; ".join(str(s) for s in signals[:5]) + "\n"
-                if rejected:
-                    disambig_block += "Rejected wrong matches: " + "; ".join(
-                        str(r) for r in rejected[:3]
-                    ) + "\n"
-                disambig_block += "\n"
             agency_block = (
                 _POSTING_AGENCY_RESEARCH_PREFIX if posting_agency_mode else ""
             )
-            prefix = (
+            static_prefix = (
                 f"{agency_block}"
                 f"{COMPANY_RESEARCH_DISAMBIGUATION_RULES}\n\n"
                 f"### EMPLOYER NAME (from job analysis)\n{company_name}\n\n"
-                f"{disambig_block}"
-                f"### JOB CONTEXT\n{job_context}\n\n"
-                f"### POSTING URL SIGNALS\n{url_signals}\n\n"
-                "---\n\n"
             )
 
         body = COMPANY_RESEARCH_PROMPT.format(company_name=company_name)
         if use_grounding:
-            body = (
-                _grounding_hint_for_provider(llm_provider)
-                + "\n"
-                + body
-            )
-        return prefix + body
+            body = _grounding_hint_for_provider(llm_provider) + "\n" + body
+
+        return (
+            static_prefix
+            + body
+            + f"\n\n### JOB CONTEXT\n{job_context}\n\n"
+            + f"### POSTING URL SIGNALS\n{url_signals}\n"
+        )
 
     async def _research_company_with_llm(
         self,
@@ -826,7 +748,7 @@ class CompanyResearchAgent:
         user_model: Optional[str] = None,
     ) -> tuple[CompanyResearchResult, bool]:
         """
-        Research company using Gemini LLM with optional disambiguation and grounding.
+        Research company using Gemini LLM with merged employer resolution and optional grounding.
 
         Args:
             company_name: Employer name or placeholder
@@ -848,29 +770,22 @@ class CompanyResearchAgent:
             logger.info("Researching company with Gemini: %s", sanitize_log_value(company_name))
 
         start_time: datetime = datetime.now(timezone.utc)
-        disambiguation: Optional[Dict[str, Any]] = None
-        disambiguation_confidence: Optional[str] = None
+        resolution: Optional[Dict[str, Any]] = None
+        shadow_decision: Optional[Dict[str, Any]] = None
+        decision_mode = "off"
 
         if not unnamed:
-            disambiguators = build_company_research_cache_disambiguators(
-                company_name, job_analysis, job_input_data
-            )
-            if not should_skip_disambiguation_step(company_name, job_analysis, disambiguators):
-                disambiguation = await self._run_disambiguation_step(
-                    company_name,
-                    job_analysis,
-                    job_input_data,
-                    user_api_key=user_api_key,
-                    llm_provider=llm_provider,
-                    user_model=user_model,
+            resolution, shadow_decision, decision_mode = (
+                await self._decision_resolution(
+                    company_name, job_analysis, job_input_data
                 )
-                if disambiguation:
-                    disambiguation_confidence = disambiguation.get("confidence")
+            )
+        resolution_confidence = resolution.get("confidence") if resolution else None
 
         use_grounding = _should_enable_grounding(
             company_name=company_name,
             job_analysis=job_analysis,
-            disambiguation_confidence=disambiguation_confidence,
+            disambiguation_confidence=resolution_confidence,
             llm_provider=llm_provider,
         )
 
@@ -880,7 +795,6 @@ class CompanyResearchAgent:
                 job_analysis,
                 job_input_data,
                 unnamed=unnamed,
-                disambiguation=disambiguation,
                 use_grounding=use_grounding,
                 posting_agency_mode=posting_agency_mode,
                 llm_provider=llm_provider,
@@ -909,7 +823,37 @@ class CompanyResearchAgent:
 
             result = self._map_to_result(research_data)
 
-            if disambiguation_confidence and _normalize_confidence(disambiguation_confidence) == "LOW":
+            # Merged employer resolution: a decision-accepted resolution
+            # wins; otherwise the research call's own employer_resolution
+            # block is authoritative. Shadow decisions only log agreement.
+            research_resolution = research_data.get("employer_resolution")
+            if not isinstance(research_resolution, dict):
+                research_resolution = None
+            if (
+                decision_mode == "shadow"
+                and shadow_decision is not None
+                and research_resolution
+            ):
+                llm_type = str(
+                    research_resolution.get("employer_type") or ""
+                ).strip().lower()
+                logger.info(
+                    "Decision shadow company=%s decision=%s llm=%s agree=%s conf=%.2f",
+                    sanitize_log_value(company_name),
+                    sanitize_log_value(shadow_decision.get("employer_type")),
+                    sanitize_log_value(llm_type or "none"),
+                    shadow_decision.get("employer_type") == llm_type,
+                    float(shadow_decision.get("_decision_confidence", 0.0)),
+                )
+            effective_resolution = resolution or (
+                research_resolution if not unnamed else None
+            )
+            if effective_resolution:
+                resolution_confidence = (
+                    effective_resolution.get("confidence") or resolution_confidence
+                )
+
+            if resolution_confidence and _normalize_confidence(resolution_confidence) == "LOW":
                 result.confidence_assessment = _cap_confidence_at(
                     result.confidence_assessment or {},
                     "LOW",
@@ -918,7 +862,7 @@ class CompanyResearchAgent:
             final_conf = (result.confidence_assessment or {}).get("overall_confidence")
             result.research_quality = _derive_research_quality(
                 unnamed=unnamed,
-                disambiguation_confidence=disambiguation_confidence,
+                disambiguation_confidence=resolution_confidence,
                 final_confidence=final_conf,
             )
             if posting_agency_mode:
@@ -929,11 +873,11 @@ class CompanyResearchAgent:
                     "Research reflects the recruiting agency that posted this role; "
                     "the actual hiring employer was not stated in the posting."
                 )
-            if disambiguation:
-                result.resolved_company_name = disambiguation.get("resolved_company_name")
+            if effective_resolution:
+                result.resolved_company_name = effective_resolution.get("resolved_company_name")
                 if not posting_agency_mode:
-                    result.employer_type = disambiguation.get("employer_type")
-                notes = disambiguation.get("notes")
+                    result.employer_type = effective_resolution.get("employer_type")
+                notes = effective_resolution.get("notes")
                 if notes and not posting_agency_mode:
                     result.disambiguation_notes = str(notes)
 

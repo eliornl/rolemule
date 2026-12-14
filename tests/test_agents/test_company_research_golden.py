@@ -9,6 +9,12 @@ from utils.employer_disambiguation import build_company_research_cache_disambigu
 
 
 RESEARCH_JSON = '''{
+    "employer_resolution": {
+        "resolved_company_name": "Meridian Health",
+        "confidence": "LOW",
+        "employer_type": "direct",
+        "notes": "ambiguous healthcare posting"
+    },
     "company_overview": {"industry": "Healthcare", "company_size": "500-1000"},
     "culture_and_values": {"core_values": []},
     "interview_intelligence": {"typical_process": []},
@@ -18,26 +24,12 @@ RESEARCH_JSON = '''{
     "confidence_assessment": {"overall_confidence": "HIGH"}
 }'''
 
-DISAMBIG_JSON = '''{
-    "resolved_company_name": "Meridian Health",
-    "confidence": "LOW",
-    "employer_type": "direct",
-    "disambiguation_signals": ["healthcare posting"],
-    "rejected_matches": ["Meridian fintech"],
-    "notes": "ambiguous"
-}'''
-
 
 def _mock_client():
     client = AsyncMock()
-
-    async def _generate(**kwargs):
-        prompt = kwargs.get("prompt", "")
-        if "Identify the correct employer" in prompt:
-            return {"response": DISAMBIG_JSON, "filtered": False}
-        return {"response": RESEARCH_JSON, "filtered": False}
-
-    client.generate.side_effect = _generate
+    client.generate = AsyncMock(
+        return_value={"response": RESEARCH_JSON, "filtered": False}
+    )
     return client
 
 

@@ -82,12 +82,14 @@ MODEL_LABELS: Dict[str, str] = {
 # Cheapest/fastest labelled model per provider, used by the LLM client's
 # ``tier="lite"`` downgrade when ``llm_efficiency_mode == "cheap"``.
 # meta / kimi / huggingface intentionally map to their head defaults: no
-# cheaper labelled model exists in their allowlists.
+# cheaper labelled model exists in their allowlists. ollama is intentionally
+# absent: it is already free/local, and forcing a specific local model would
+# break installs that pulled a different one (lite tier falls back to the
+# user's chosen model).
 LITE_MODEL_FOR_PROVIDER: Dict[str, str] = {
     "gemini": "gemini-3.5-flash-lite",
     "openai": "gpt-6-luna",
     "anthropic": "claude-haiku-5-5",
-    "ollama": "gemma4",
     "deepseek": "deepseek-flash",
     "glm": "glm-5.3-flash",
     "meta": "muse-spark-1.3",

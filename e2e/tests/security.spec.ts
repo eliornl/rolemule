@@ -65,7 +65,6 @@ test.describe('Security', () => {
       await page.goto('/auth/login?redirect=javascript:alert("XSS")');
       
       // Login should not execute JavaScript
-      await page.waitForTimeout(2000);
       
       // Page should load normally
       const loginPage = page.locator('input[type="email"]');
@@ -136,8 +135,7 @@ test.describe('Security', () => {
       const loginPage = new LoginPage(page);
       await loginPage.navigate();
       await loginPage.login('test@example.com', 'TestPassword123!');
-      
-      await page.waitForTimeout(2000);
+      await expect.poll(() => requests.length, { timeout: 10000 }).toBeGreaterThan(0);
       
       // Password should be sent, but check it's not in URL
       for (const req of requests) {
@@ -199,8 +197,8 @@ test.describe('Security', () => {
       
       // Attempt multiple failed logins
       for (let i = 0; i < 6; i++) {
+        // login() click auto-waits for the button to re-enable after each 401
         await loginPage.login('lockout@test.com', 'WrongPassword!');
-        await page.waitForTimeout(1000);
       }
       
       // Should show lockout message or rate limit
@@ -229,11 +227,14 @@ test.describe('Security', () => {
         return localStorage.getItem('authToken') || localStorage.getItem('access_token');
       });
       
-      // Logout
-      const logoutBtn = page.locator('button:has-text("Logout"), a:has-text("Logout")');
-      if (await logoutBtn.first().isVisible({ timeout: 5000 }).catch(() => false)) {
-        await logoutBtn.first().click();
-      }
+      // Logout: programmatic click — profile-setup navbar brand overlaps
+      // the Logout link's click point (pointer interception).
+      await expect(async () => {
+        const logoutBtn = page.locator('button:has-text("Logout"), a:has-text("Logout")').first();
+        await expect(logoutBtn).toBeVisible({ timeout: 3000 });
+        await logoutBtn.evaluate((el: HTMLElement) => el.click());
+        await expect(page).toHaveURL(/login/, { timeout: 3000 });
+      }).toPass({ timeout: 20000 });
       
       await page.waitForURL(/login/, { timeout: 10000 });
       
@@ -332,8 +333,7 @@ test.describe('Security', () => {
       
       // SQL injection payload
       await loginPage.login("admin'--", 'password');
-      
-      await page.waitForTimeout(2000);
+      await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
       
       // Should show normal error, not SQL error
       const sqlError = page.locator('text=SQL, text=syntax error, text=database');
@@ -348,8 +348,7 @@ test.describe('Security', () => {
       
       // NoSQL injection payload
       await loginPage.login('{"$gt": ""}', '{"$gt": ""}');
-      
-      await page.waitForTimeout(2000);
+      await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
       
       // Should handle gracefully
       const body = page.locator('body');
@@ -398,8 +397,12 @@ test.describe('Security', () => {
 
       if (await settingsPage.apiKeyInput.isVisible({ timeout: 5000 }).catch(() => false)) {
         await settingsPage.apiKeyInput.fill('e2e-placeholder-key');
+        const saveDone = page.waitForResponse(
+          (r) => r.url().includes('/api-key') && r.request().method() === 'POST',
+          { timeout: 10000 },
+        ).catch(() => null);
         await settingsPage.saveApiKeyButton.click();
-        await page.waitForTimeout(1000);
+        await saveDone;
         await page.reload();
         const apiKeyValue = await settingsPage.apiKeyInput.inputValue();
         expect(apiKeyValue).not.toBe('e2e-placeholder-key');
@@ -415,7 +418,7 @@ test.describe('Security', () => {
 
       await page.goto('/auth/login');
       await page.locator('#password').fill('ConsoleLogTestPassword123!');
-      await page.waitForTimeout(500);
+      await page.waitForLoadState('networkidle').catch(() => {});
 
       for (const log of consoleLogs) {
         expect(log.toLowerCase()).not.toContain('consolelogtestpassword');
@@ -502,7 +505,7 @@ test.describe('Security — Mocked', () => {
       await page.goto('/auth/login');
       await page.locator('#email').fill("test@example.com' OR 1=1--");
       await page.locator('#password').fill("' OR '1'='1");
-      await page.waitForTimeout(500);
+      await page.waitForLoadState('networkidle').catch(() => {});
       expect(dialogTriggered).toBe(false);
     });
   });

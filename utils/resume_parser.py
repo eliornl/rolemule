@@ -7,6 +7,7 @@ This module provides functionality to:
 3. Return data compatible with the UserProfile schema
 """
 
+import asyncio
 import io
 import logging
 from datetime import datetime, timezone
@@ -23,8 +24,8 @@ from utils.logging_config import sanitize_log_value
 logger: logging.Logger = logging.getLogger(__name__)
 
 # LLM Configuration
-LLM_MAX_TOKENS: int = 16000  # Unified agent output cap
-LLM_TEMPERATURE: float = 0.2  # Low temperature for accurate extraction
+LLM_MAX_TOKENS: int = 8192
+LLM_TEMPERATURE: float = 0.1  # Low temperature for accurate extraction
 
 # File processing
 PDF_EXTENSION: str = "pdf"
@@ -331,6 +332,9 @@ async def parse_resume(
             max_tokens=LLM_MAX_TOKENS,
             user_api_key=user_api_key,
             provider=llm_provider,
+            tier="lite",
+            json_mode=True,
+            validate=lambda text: bool(parse_json_from_llm_response(text)),
         )
 
         if response.get("filtered"):
@@ -384,8 +388,8 @@ async def parse_resume_from_file(
     Raises:
         ValueError: If extraction or parsing fails
     """
-    # Step 1: Extract text
-    resume_text = extract_text_from_file(content, filename)
+    # Step 1: Extract text (sync CPU work off the event loop)
+    resume_text = await asyncio.to_thread(extract_text_from_file, content, filename)
 
     if not resume_text or len(resume_text.strip()) < 50:
         raise ValueError(

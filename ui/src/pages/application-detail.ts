@@ -34,6 +34,56 @@ import {
 
 const showToast = showApplicationToast;
 
+type LazyTabInitName =
+  | 'initCvOptimizerTab'
+  | 'initMockInterviewTab'
+  | 'initHiringOutreachTab';
+
+const LAZY_BUNDLE_KEYS: Record<LazyTabInitName, string> = {
+  initCvOptimizerTab: 'cv-optimizer',
+  initMockInterviewTab: 'mock-interview',
+  initHiringOutreachTab: 'hiring-outreach',
+};
+
+const lazyBundlePromises = new Map<LazyTabInitName, Promise<void>>();
+
+/**
+ * Load a lazily-deferred tab bundle (see data-bundle-src placeholders in
+ * dashboard/application.html) the first time its tab is opened.
+ */
+async function ensureBundle(initName: LazyTabInitName): Promise<void> {
+  if (typeof window[initName] === 'function') return;
+  const inFlight = lazyBundlePromises.get(initName);
+  if (inFlight) {
+    // The initiating caller reports load failures; concurrent clicks just wait.
+    await inFlight.catch(() => undefined);
+    return;
+  }
+  const bundleKey = LAZY_BUNDLE_KEYS[initName];
+  const placeholder = document.querySelector<HTMLScriptElement>(
+    `script[data-bundle-src*="${bundleKey}"]`,
+  );
+  const src = placeholder?.dataset.bundleSrc;
+  if (!src) return;
+  const promise = new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error(`Failed to load ${bundleKey} bundle`));
+    document.head.appendChild(script);
+  });
+  lazyBundlePromises.set(initName, promise);
+  try {
+    await promise;
+  } catch {
+    notify('Could not load this tab. Please refresh the page.', 'error');
+  } finally {
+    if (lazyBundlePromises.get(initName) === promise) {
+      lazyBundlePromises.delete(initName);
+    }
+  }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   if (!requireLogin()) return;
   if (
@@ -86,17 +136,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   document.querySelectorAll('.page-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const tabId = (btn as HTMLElement).dataset.tab;
       switchTab(tabId);
-      if (tabId === 'optimize' && typeof window.initCvOptimizerTab === 'function') {
-        window.initCvOptimizerTab(getCurrentSessionId());
+      if (tabId === 'optimize') {
+        await ensureBundle('initCvOptimizerTab');
+        if (typeof window.initCvOptimizerTab === 'function') {
+          window.initCvOptimizerTab(getCurrentSessionId());
+        }
       }
-      if (tabId === 'practice' && typeof window.initMockInterviewTab === 'function') {
-        window.initMockInterviewTab(getCurrentSessionId());
+      if (tabId === 'practice') {
+        await ensureBundle('initMockInterviewTab');
+        if (typeof window.initMockInterviewTab === 'function') {
+          window.initMockInterviewTab(getCurrentSessionId());
+        }
       }
-      if (tabId === 'outreach' && typeof window.initHiringOutreachTab === 'function') {
-        window.initHiringOutreachTab(getCurrentSessionId());
+      if (tabId === 'outreach') {
+        await ensureBundle('initHiringOutreachTab');
+        if (typeof window.initHiringOutreachTab === 'function') {
+          window.initHiringOutreachTab(getCurrentSessionId());
+        }
       }
     });
   });

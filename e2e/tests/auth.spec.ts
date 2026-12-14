@@ -309,7 +309,7 @@ test.describe('Authentication', () => {
       
       // Should show success message or stay on page
       // (actual email won't be sent in test environment)
-      await page.waitForTimeout(2000);
+      await expect(submitButton.first()).toBeVisible({ timeout: 10000 });
     });
   });
   

@@ -1,8 +1,9 @@
 """
 Database utilities for RoleMule.
 
-SQLite is the only supported backend. The engine uses ``NullPool`` and WAL
-mode so a background workflow and the UI can read/write concurrently without
+SQLite is the only supported backend. File-backed URLs use a bounded
+``AsyncAdaptedQueuePool``; in-memory URLs keep ``NullPool``. WAL mode
+lets a background workflow and the UI read/write concurrently without
 "database is locked" errors on a single-user install.
 """
 
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import (
 from pathlib import Path
 
 from sqlalchemy import event, text
+from sqlalchemy.pool import AsyncAdaptedQueuePool
 
 from config.settings import get_settings, get_database_settings
 from utils.logging_config import sanitize_log_value
@@ -171,10 +173,24 @@ async def connect_to_database() -> None:
 
     try:
         _ensure_sqlite_dir(db_settings.async_database_url)
+        # settings.py always reports NullPool; override here (without editing
+        # settings) for file-backed DBs so connections are reused instead of
+        # opened per checkout. In-memory URLs must keep NullPool — each new
+        # connection there is a fresh empty database. AsyncAdaptedQueuePool is
+        # the async-engine counterpart of QueuePool (the async engine rejects
+        # a plain sync QueuePool).
+        pool_params = dict(db_settings.connection_pool_params)
+        if ":memory:" not in db_settings.async_database_url:
+            pool_params.update(
+                poolclass=AsyncAdaptedQueuePool,
+                pool_size=5,
+                max_overflow=5,
+                pool_pre_ping=False,
+            )
         _engine = create_async_engine(
             db_settings.async_database_url,
             echo=False,
-            **db_settings.connection_pool_params,
+            **pool_params,
         )
         event.listen(_engine.sync_engine, "connect", _set_sqlite_pragmas)
 

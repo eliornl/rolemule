@@ -57,7 +57,7 @@ test.describe('Accessibility', () => {
       await loginPage.passwordInput.press('Enter');
       
       // Should attempt submission (may show error, but form should submit)
-      await page.waitForTimeout(1000);
+      await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
     });
     
     test('should support Escape key to close modals', async ({ page }) => {
@@ -294,8 +294,8 @@ test.describe('Accessibility', () => {
       // Submit empty form
       await loginPage.loginButton.click();
       
-      // Wait for validation
-      await page.waitForTimeout(1000);
+      // Wait for validation feedback to render
+      await expect(page.locator('#login-btn, button[type="submit"]').first()).toBeVisible({ timeout: 10000 });
       
       // Check for aria-live regions or role="alert"
       await page.locator('[aria-live], [role="alert"], .alert').count();
@@ -373,8 +373,12 @@ test.describe('Accessibility', () => {
         acceptTerms: false,
       });
       
-      // Wait for validation to occur
-      await page.waitForTimeout(500);
+      // Wait for validation feedback
+      await expect.poll(async () =>
+        await registerPage.registerButton.isDisabled().catch(() => false)
+        || await page.locator('.is-invalid, [aria-invalid="true"], .error, .invalid').count() > 0
+        || await page.locator('#password-requirements li.invalid, .password-requirements .invalid').count() > 0,
+      { timeout: 10000 }).toBe(true);
       
       // Check for validation indicators (disabled button, invalid styling, or password requirements)
       const hasDisabledButton = await registerPage.registerButton.isDisabled();

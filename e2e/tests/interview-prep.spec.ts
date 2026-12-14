@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import { setupAuth as seedAuth, buildMockGetProfileResponse, getE2EAuthToken } from '../utils/api-mocks';
 
 /**
@@ -82,7 +82,7 @@ const MOCK_PREP = {
 // Auth + API helpers
 // ---------------------------------------------------------------------------
 
-async function setupAuth(page: any) {
+async function setupAuth(page: Page) {
   await seedAuth(page);
 }
 
@@ -111,54 +111,54 @@ const MINIMAL_PREP = {
   quick_reference: { key_strengths: ['Python'] },
 };
 
-async function mockExistingPrep(page: any) {
+async function mockExistingPrep(page: Page) {
   // The JS checks data.has_interview_prep && data.interview_prep before showing mainContent
-  await page.route(`**/api/v1/interview-prep/${SESSION_ID}`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/interview-prep/${SESSION_ID}`, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ has_interview_prep: true, interview_prep: MINIMAL_PREP }),
   }));
-  await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({
       job_analysis: { job_title: MOCK_PREP.job_title, company_name: MOCK_PREP.company_name },
     }),
   }));
-  await page.route(`**/api/v1/interview-prep/${SESSION_ID}/generate**`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/interview-prep/${SESSION_ID}/generate**`, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ status: 'started' }),
   }));
-  await page.route(`**/api/v1/interview-prep/${SESSION_ID}/status`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/interview-prep/${SESSION_ID}/status`, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ status: 'completed', data: MOCK_PREP }),
   }));
 }
 
-async function mockNoPrep(page: any) {
+async function mockNoPrep(page: Page) {
   // Return 200 with has_interview_prep: false — this shows the "Generate" button (not an error)
-  await page.route(`**/api/v1/interview-prep/${SESSION_ID}`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/interview-prep/${SESSION_ID}`, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ has_interview_prep: false }),
   }));
-  await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({
       job_analysis: { job_title: 'Senior Software Engineer', company_name: 'TechCorp Inc.' }
     }),
   }));
-  await page.route(`**/api/v1/interview-prep/${SESSION_ID}/generate**`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/interview-prep/${SESSION_ID}/generate**`, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ status: 'started' }),
   }));
 }
 
-async function waitForMainContent(page: any) {
+async function waitForMainContent(page: Page) {
   await page.locator('#mainContent').waitFor({ state: 'visible', timeout: 10000 });
 }
 
@@ -604,7 +604,6 @@ test.describe('J. Regenerate Action', () => {
     await page.locator('[data-action="regenerate-interview-prep"]').click();
     await expect(page.locator('#sharedConfirmModal')).toBeVisible({ timeout: 5000 });
     await page.locator('#sharedConfirmCancel, [data-action="confirm-cancel"]').first().click();
-    await page.waitForTimeout(300);
     await expect(page.locator('#mainContent')).toBeVisible();
   });
 });
@@ -620,10 +619,25 @@ test.describe('K. Access Control', () => {
   });
 
   test('page renders a visible state for authenticated user', async ({ page }) => {
+    test.setTimeout(60_000);
     await setupAuth(page);
     await mockExistingPrep(page);
+    // Keep the page init chain off the real DB (sqlite lock contention under
+    // parallel load can stall the state render past the poll window).
+    await page.route('**/api/v1/profile/**', (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify(buildMockGetProfileResponse()),
+    }));
+    await page.route('**/api/v1/profile/api-key/status**', (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ has_user_key: true, has_api_key: true, has_credentials: true, preferred_provider: 'gemini', key_preview: null, providers: {} }),
+    }));
     await page.goto(PAGE_URL);
-    await page.waitForTimeout(5000);
+    // UI state machine toggles .is-hidden (ui.ts showState) — poll the class,
+    // not layout visibility, which lags under parallel load.
+    await expect.poll(async () => page.evaluate(() =>
+      document.querySelectorAll('#mainContent:not(.is-hidden), #generateState:not(.is-hidden), #loadingState:not(.is-hidden)').length > 0,
+    ), { timeout: 20000 }).toBe(true);
     const mainVisible = await page.locator('#mainContent').isVisible();
     const generateVisible = await page.locator('#generateState').isVisible();
     const loadingVisible = await page.locator('#loadingState').isVisible();
@@ -632,14 +646,18 @@ test.describe('K. Access Control', () => {
 
   test('visiting with wrong session ID shows generate state or error', async ({ page }) => {
     await setupAuth(page);
-    await page.route('**/api/v1/interview-prep/**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/interview-prep/**', (route) => route.fulfill({
       status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'Not found' }),
     }));
-    await page.route('**/api/v1/workflow/results/**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/workflow/results/**', (route) => route.fulfill({
       status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'Not found' }),
     }));
     await page.goto(`/dashboard/interview-prep/nonexistent-id`);
-    await page.waitForTimeout(3000);
+    await expect.poll(async () => {
+      const g = await page.locator('#generateState').isVisible().catch(() => false);
+      const l = await page.locator('#loadingState').isVisible().catch(() => false);
+      return g || l;
+    }, { timeout: 10000 }).toBe(true);
     const generateVisible = await page.locator('#generateState').isVisible();
     const loadingVisible = await page.locator('#loadingState').isVisible();
     expect(generateVisible || loadingVisible).toBe(true);
@@ -718,7 +736,7 @@ test.describe('M. Mobile Layout', () => {
       localStorage.setItem('access_token', t);
       localStorage.setItem('authToken', t);
       }, token);
-    await p.route('**/api/v1/profile**', async (route: any) => {
+    await p.route('**/api/v1/profile**', async (route) => {
       if (route.request().method() !== 'GET') {
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'ok' }) });
         return;
@@ -733,16 +751,16 @@ test.describe('M. Mobile Layout', () => {
         body: JSON.stringify(buildMockGetProfileResponse()),
       });
     });
-    await p.route(`**/api/v1/interview-prep/${SESSION_ID}`, (route: any) => route.fulfill({
+    await p.route(`**/api/v1/interview-prep/${SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_interview_prep: true, interview_prep: MINIMAL_PREP }),
     }));
-    await p.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route: any) => route.fulfill({
+    await p.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ job_analysis: { job_title: 'Engineer', company_name: 'Corp' } }),
     }));
-    await p.route(`**/api/v1/interview-prep/${SESSION_ID}/generate**`, (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'started' }) }));
-    await p.route(`**/api/v1/interview-prep/${SESSION_ID}/status`, (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'completed', data: MINIMAL_PREP }) }));
+    await p.route(`**/api/v1/interview-prep/${SESSION_ID}/generate**`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'started' }) }));
+    await p.route(`**/api/v1/interview-prep/${SESSION_ID}/status`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'completed', data: MINIMAL_PREP }) }));
     await p.goto(PAGE_URL);
     await expect(p.locator('body')).toBeVisible();
     await ctx.close();
@@ -756,7 +774,7 @@ test.describe('M. Mobile Layout', () => {
       localStorage.setItem('access_token', t);
       localStorage.setItem('authToken', t);
       }, token);
-    await p.route('**/api/v1/profile**', async (route: any) => {
+    await p.route('**/api/v1/profile**', async (route) => {
       if (route.request().method() !== 'GET') {
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'ok' }) });
         return;
@@ -771,18 +789,17 @@ test.describe('M. Mobile Layout', () => {
         body: JSON.stringify(buildMockGetProfileResponse()),
       });
     });
-    await p.route(`**/api/v1/interview-prep/${SESSION_ID}`, (route: any) => route.fulfill({
+    await p.route(`**/api/v1/interview-prep/${SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_interview_prep: true, interview_prep: MINIMAL_PREP }),
     }));
-    await p.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route: any) => route.fulfill({
+    await p.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ job_analysis: { job_title: 'Engineer', company_name: 'Corp' } }),
     }));
-    await p.route(`**/api/v1/interview-prep/${SESSION_ID}/generate**`, (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'started' }) }));
-    await p.route(`**/api/v1/interview-prep/${SESSION_ID}/status`, (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'completed', data: MINIMAL_PREP }) }));
+    await p.route(`**/api/v1/interview-prep/${SESSION_ID}/generate**`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'started' }) }));
+    await p.route(`**/api/v1/interview-prep/${SESSION_ID}/status`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'completed', data: MINIMAL_PREP }) }));
     await p.goto(PAGE_URL);
-    await p.waitForTimeout(4000);
     const tabs = p.locator('#prepTabs').first();
     await expect(tabs).toBeAttached();
     await ctx.close();
@@ -809,7 +826,7 @@ test.describe('N. Page Structure Extras', () => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(PAGE_URL);
-    await page.waitForTimeout(3000);
+    await expect(page.locator('#mainContent')).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 
@@ -827,11 +844,11 @@ test.describe('N. Page Structure Extras', () => {
 test.describe('O. Generate Form Fields', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuth(page);
-    await page.route(`**/api/v1/interview-prep/${SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/interview-prep/${SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_interview_prep: false }),
     }));
-    await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ job_analysis: { job_title: 'Engineer', company_name: 'Corp' } }),
     }));
@@ -839,7 +856,6 @@ test.describe('O. Generate Form Fields', () => {
 
   test('generate form or button is visible in generate state', async ({ page }) => {
     await page.goto(PAGE_URL);
-    await page.waitForTimeout(3000);
     const genState = page.locator('#generateState');
     if (await genState.isVisible({ timeout: 3000 }).catch(() => false)) {
       await expect(genState).toBeVisible();
@@ -847,14 +863,13 @@ test.describe('O. Generate Form Fields', () => {
   });
 
   test('generate button is clickable', async ({ page }) => {
-    await page.route(`**/api/v1/interview-prep/${SESSION_ID}/generate**`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/interview-prep/${SESSION_ID}/generate**`, (route) => route.fulfill({
       status: 200, contentType: 'application/json', body: JSON.stringify({ task_id: 'task-123' }),
     }));
-    await page.route(`**/api/v1/interview-prep/${SESSION_ID}/status`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/interview-prep/${SESSION_ID}/status`, (route) => route.fulfill({
       status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'processing' }),
     }));
     await page.goto(PAGE_URL);
-    await page.waitForTimeout(3000);
     const btn = page.locator('#generateBtn, button:has-text("Generate"), button:has-text("Prepare")').first();
     if (await btn.isVisible({ timeout: 3000 }).catch(() => false)) {
       await expect(btn).toBeEnabled();
@@ -910,7 +925,8 @@ test.describe('P. Tab Switching Validation', () => {
       if (await tab.isVisible({ timeout: 2000 }).catch(() => false)) {
         await tab.focus();
         await tab.press('Enter');
-        await page.waitForTimeout(300);
+        const panelSel = tabSel.replace('-tab', '');
+        await expect(page.locator(panelSel)).toBeVisible({ timeout: 5000 }).catch(() => {});
       }
     }
     await expect(page.locator('body')).toBeVisible();

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import { setupAuth as seedAuth } from '../utils/api-mocks';
 
 /**
@@ -70,35 +70,35 @@ const MOCK_RESULTS = {
 // Auth + API mocking helpers
 // ---------------------------------------------------------------------------
 
-async function setupAuth(page: any) {
+async function setupAuth(page: Page) {
   await seedAuth(page);
 }
 
-async function mockCompletedApp(page: any) {
-  await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route: any) => route.fulfill({
+async function mockCompletedApp(page: Page) {
+  await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify(MOCK_STATUS_COMPLETE),
   }));
-  await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify(MOCK_RESULTS),
   }));
   // Regen endpoints
-  await page.route(`**/api/v1/workflow/regenerate-cover-letter/${SESSION_ID}`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/workflow/regenerate-cover-letter/${SESSION_ID}`, (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ cover_letter: { letter: 'Regenerated cover letter content.' } }),
   }));
-  await page.route(`**/api/v1/workflow/regenerate-resume/${SESSION_ID}`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/workflow/regenerate-resume/${SESSION_ID}`, (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ resume_recommendations: MOCK_RESULTS.resume_recommendations }),
   }));
-  await page.route(`**/api/v1/workflow/generate-interview-prep/${SESSION_ID}`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/workflow/generate-interview-prep/${SESSION_ID}`, (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ company_research: MOCK_RESULTS.company_research }),
   }));
-  await page.route(`**/api/v1/applications/**`, (route: any) => route.fulfill({
+  await page.route(`**/api/v1/applications/**`, (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ updated: true }),
   }));
 }
@@ -114,7 +114,7 @@ test.describe('A. Page Structure & Loading State', () => {
       await new Promise(r => setTimeout(r, 2000));
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_STATUS_COMPLETE) });
     });
-    await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_RESULTS),
     }));
   });
@@ -166,7 +166,7 @@ test.describe('A. Page Structure & Loading State', () => {
 test.describe('B. Error States', () => {
   test('shows error when session returns 404', async ({ page }) => {
     await setupAuth(page);
-    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route) => route.fulfill({
       status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'Not found' }),
     }));
     await page.goto(PAGE_URL);
@@ -177,7 +177,7 @@ test.describe('B. Error States', () => {
 
   test('error message text is visible on 404', async ({ page }) => {
     await setupAuth(page);
-    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route) => route.fulfill({
       status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'Not found' }),
     }));
     await page.goto(PAGE_URL);
@@ -187,7 +187,7 @@ test.describe('B. Error States', () => {
 
   test('shows error when session returns 500', async ({ page }) => {
     await setupAuth(page);
-    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route) => route.fulfill({
       status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'Server error' }),
     }));
     await page.goto(PAGE_URL);
@@ -199,7 +199,8 @@ test.describe('B. Error States', () => {
     await setupAuth(page);
     await page.goto('/dashboard/application/');
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(1000);
+    // Empty session id: the route 404s with a JSON body (no app template/#errorState)
+    await expect(page.locator('body')).toContainText('Not Found', { timeout: 10000 });
     const es = page.locator('#errorState');
     const isVisible = await es.isVisible().catch(() => false);
     expect(typeof isVisible).toBe('boolean');
@@ -212,26 +213,26 @@ test.describe('B. Error States', () => {
 test.describe('C. Processing State', () => {
   test('shows processing message when status is in_progress', async ({ page }) => {
     await setupAuth(page);
-    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'in_progress', session_id: SESSION_ID }),
     }));
     await page.goto(PAGE_URL);
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(1500);
+    await expect(page.locator('#loadingState')).toBeVisible({ timeout: 10000 });
     const loadingText = await page.locator('#loadingState').textContent({ timeout: 5000 });
     expect(loadingText).toMatch(/AI Agents|Working|loading|processing|progress|refresh|automatically/i);
   });
 
   test('shows processing message when status is pending', async ({ page }) => {
     await setupAuth(page);
-    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'pending', session_id: SESSION_ID }),
     }));
     await page.goto(PAGE_URL);
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(1500);
+    await expect(page.locator('#loadingState')).toBeVisible({ timeout: 10000 });
     const text = await page.locator('#loadingState').textContent({ timeout: 5000 });
     expect(text).toBeTruthy();
   });
@@ -572,14 +573,14 @@ test.describe('I. Access Control', () => {
 
   test('401 from workflow status API causes navigation away from application page', async ({ page }) => {
     await setupAuth(page);
-    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route) => route.fulfill({
       status: 401, contentType: 'application/json', body: JSON.stringify({ detail: 'Unauthorized' }),
     }));
     await page.goto(PAGE_URL);
     // The JS does window.location.href = '/auth/login' on 401.
     // The login page may then bounce back to /dashboard if a token is still present.
     // Either way the page should navigate away from the application detail URL.
-    await page.waitForTimeout(4000);
+    await page.waitForURL(/\/auth\/login|\/dashboard(?!\/application)/, { timeout: 10000 }).catch(() => {});
     const finalUrl = page.url();
     // Accept: login page, dashboard, or any page that is NOT stuck on the application detail
     // (The only unacceptable outcome is staying on the detail page with no visible result)
@@ -593,7 +594,7 @@ test.describe('I. Access Control', () => {
     await setupAuth(page);
     await mockCompletedApp(page);
     await page.goto(PAGE_URL);
-    await page.waitForTimeout(5000);
+    await expect(page.locator('#mainContent')).toBeVisible({ timeout: 10000 });
     const mainVisible = await page.locator('#mainContent').isVisible();
     const errorVisible = await page.locator('#errorState').isVisible();
     expect(mainVisible || errorVisible).toBe(true);
@@ -699,8 +700,8 @@ test.describe('L. Mobile Layout', () => {
     const ctx = await browser.newContext({ viewport: { width: 375, height: 667 } });
     const p = await ctx.newPage();
     await seedAuth(p);
-    await p.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_STATUS_COMPLETE) }));
-    await p.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_RESULTS) }));
+    await p.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_STATUS_COMPLETE) }));
+    await p.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_RESULTS) }));
     await p.goto(PAGE_URL);
     await expect(p.locator('body')).toBeVisible();
     await ctx.close();
@@ -710,8 +711,8 @@ test.describe('L. Mobile Layout', () => {
     const ctx = await browser.newContext({ viewport: { width: 375, height: 667 } });
     const p = await ctx.newPage();
     await seedAuth(p);
-    await p.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_STATUS_COMPLETE) }));
-    await p.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_RESULTS) }));
+    await p.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_STATUS_COMPLETE) }));
+    await p.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_RESULTS) }));
     await p.goto(PAGE_URL);
     await p.waitForLoadState('domcontentloaded');
     const tabs = p.locator('.page-tabs').first();

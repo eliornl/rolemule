@@ -428,7 +428,7 @@ test.describe('Performance', () => {
       
       for (const url of urls) {
         await page.goto(url);
-        await page.waitForTimeout(100); // Minimal wait
+        await page.waitForLoadState('domcontentloaded');
       }
       
       // Should end up on last page

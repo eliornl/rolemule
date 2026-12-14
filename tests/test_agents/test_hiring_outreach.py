@@ -142,7 +142,8 @@ class TestHiringOutreachHappyPath:
         assert result["contacts"][0]["confidence"] == "high"
         assert result["contacts"][0]["role_type"] == "hiring_manager"
         assert result["fallback"]["used"] is False
-        assert result["grounding_used"] is True
+        # Grounding now defaults OFF (settings.hiring_outreach_grounding_enabled).
+        assert result["grounding_used"] is False
         datetime.fromisoformat(result["generated_at"].replace("Z", "+00:00"))
 
     @pytest.mark.asyncio

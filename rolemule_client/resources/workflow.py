@@ -85,6 +85,9 @@ class WorkflowResource:
     def continue_workflow(self, session_id: str) -> Dict[str, Any]:
         return self._client.post_json(f"{self._prefix}/continue/{session_id}", json={})
 
+    def resume_failed_workflow(self, session_id: str) -> Dict[str, Any]:
+        return self._client.post_json(f"{self._prefix}/resume-failed/{session_id}", json={})
+
     def generate_documents(self, session_id: str) -> Dict[str, Any]:
         return self._client.post_json(f"{self._prefix}/generate-documents/{session_id}", json={})
 

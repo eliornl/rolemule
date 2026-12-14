@@ -89,6 +89,8 @@ site/
 
 # Frontend build tooling — node_modules rebuilt inside Docker; source files needed by multi-stage build
 ui/node_modules/
+# Built frontend (hashed assets + sourcemaps) — stage 0 rebuilds it inside Docker
+ui/static/dist
 
 # AI tooling / editor rules (no place in a production image)
 .cursor/

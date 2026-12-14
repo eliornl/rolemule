@@ -170,7 +170,10 @@ class TestRoutingFunctions:
         wf = JobApplicationWorkflow()
         ok = _base_state(agent_status={"job_analyzer": AgentStatus.COMPLETED})
         bad = _base_state(agent_status={"job_analyzer": AgentStatus.FAILED})
-        assert wf._route_after_job_analysis(ok) == "success"
+        assert wf._route_after_job_analysis(ok) == [
+            "pair_profile_matching",
+            "pair_company_research",
+        ]
         assert wf._route_after_job_analysis(bad) == "error"
 
     def test_route_after_profile_matching(self):
@@ -183,7 +186,12 @@ class TestRoutingFunctions:
         wf = JobApplicationWorkflow()
         gated = _base_state(workflow_status=WorkflowStatus.AWAITING_CONFIRMATION)
         assert wf._route_gate_decision(gated) == "await_confirmation"
-        assert wf._route_gate_decision(_base_state()) == "continue"
+        # Legacy seeded pauses (research not yet run) route to research first.
+        assert wf._route_gate_decision(_base_state()) == "research"
+        ready = _base_state(
+            agent_status={Agent.COMPANY_RESEARCH.value: AgentStatus.COMPLETED}
+        )
+        assert wf._route_gate_decision(ready) == "offer_documents"
 
     def test_route_after_company_research(self):
         wf = JobApplicationWorkflow()
@@ -225,7 +233,10 @@ class TestGatePauseNode:
         wf, _db = workflow_with_db
         state = _base_state(profile_matching=_good_matching(0.1, "WEAK_MATCH"))
         update = await wf._gate_pause_node(state)
-        assert update == {"workflow_status": WorkflowStatus.AWAITING_CONFIRMATION}
+        assert update == {
+            "workflow_status": WorkflowStatus.AWAITING_CONFIRMATION,
+            "gate_decision_made": True,
+        }
 
     @pytest.mark.asyncio
     async def test_gate_triggers_on_recommendation_despite_score(self, workflow_with_db, mock_ws):
@@ -870,8 +881,9 @@ class TestRealGraphIntegration:
         )
         assert paused["workflow_status"] == "awaiting_confirmation"
         assert paused["job_analysis"] and paused["profile_matching"]
-        assert paused["company_research"] is None
-        assert agents["company_research"].calls == 0
+        # Research runs in parallel with matching, before the gate pauses.
+        assert paused["company_research"]
+        assert agents["company_research"].calls == 1
 
         resumed = await wf.continue_workflow_after_gate(session_id, user_api_key="KEY")
         assert resumed["workflow_status"] == "completed"
@@ -893,7 +905,8 @@ class TestRealGraphIntegration:
 
         second = await graph.ainvoke(Command(resume=False), config, context=WorkflowContext(user_api_key="K"))
         assert second["workflow_status"] == WorkflowStatus.AWAITING_CONFIRMATION
-        assert agents["company_research"].calls == 0
+        # Research already ran in parallel before the pause; resume=False adds no calls.
+        assert agents["company_research"].calls == 1
 
     @pytest.mark.asyncio
     async def test_deferred_documents_pause_then_generate(self, stub_wf, mock_ws):
@@ -999,6 +1012,61 @@ class TestRealGraphIntegration:
             await stub_wf.continue_workflow_after_gate(str(uuid.uuid4()))
 
     @pytest.mark.asyncio
+    async def test_resume_failed_after_research_failure_completes(self, mock_ws):
+        wf = JobApplicationWorkflow(checkpointer=InMemorySaver())
+        agents = _stub_agents(fail_key="company_research")
+        _wire_stub_agents(wf, agents)
+        session_id = str(uuid.uuid4())
+
+        failed = await wf.run_initial_workflow(
+            session_id, str(uuid.uuid4()), "manual", LONG_JOB, _auto_user_data(), user_api_key="KEY"
+        )
+        assert failed["workflow_status"] == "failed"
+        for key in ("job_analysis", "profile_matching", "company_research", "resume_recommendations", "cover_letter"):
+            assert failed[key] is None, key
+        assert agents["job_analyzer"].calls == 1
+        assert agents["company_research"].calls == 1
+
+        # Flip the failing agent back on and resume from the checkpoint
+        # taken before the profile_matching/company_research super-step.
+        agents["company_research"].fail = False
+        resumed = await wf.resume_failed_workflow(session_id, user_api_key="KEY")
+        assert resumed["workflow_status"] == "completed"
+        # Analyzer completed in an earlier super-step: not re-run.
+        assert agents["job_analyzer"].calls == 1
+        # Research failed in the parallel super-step, so it (and its
+        # sibling matcher) re-run on resume.
+        assert agents["company_research"].calls == 2
+        for key in ("job_analysis", "profile_matching", "company_research", "resume_recommendations", "cover_letter"):
+            assert resumed[key], key
+
+    @pytest.mark.asyncio
+    async def test_resume_failed_still_failing_returns_failed(self, mock_ws):
+        wf = JobApplicationWorkflow(checkpointer=InMemorySaver())
+        agents = _stub_agents(fail_key="company_research")
+        _wire_stub_agents(wf, agents)
+        session_id = str(uuid.uuid4())
+
+        failed = await wf.run_initial_workflow(
+            session_id, str(uuid.uuid4()), "manual", LONG_JOB, _auto_user_data(), user_api_key="KEY"
+        )
+        assert failed["workflow_status"] == "failed"
+
+        resumed = await wf.resume_failed_workflow(session_id, user_api_key="KEY")
+        assert resumed["workflow_status"] == "failed"
+        for key in ("job_analysis", "profile_matching", "company_research", "resume_recommendations", "cover_letter"):
+            assert resumed[key] is None, key
+        assert agents["job_analyzer"].calls == 1
+        assert agents["company_research"].calls == 2
+
+    @pytest.mark.asyncio
+    async def test_resume_failed_no_checkpoint_raises(self, mock_ws):
+        wf = JobApplicationWorkflow(checkpointer=InMemorySaver())
+        _wire_stub_agents(wf, _stub_agents())
+        with pytest.raises(ValueError, match="No resumable checkpoint"):
+            await wf.resume_failed_workflow(str(uuid.uuid4()))
+
+    @pytest.mark.asyncio
     async def test_legacy_gate_session_seeded_from_db(self, mock_ws):
         uid = uuid.uuid4()
         session_id = str(uuid.uuid4())
@@ -1099,6 +1167,14 @@ class TestWorkflowBranchCoverage:
             saver2, "sess-2", {"workflow_status": WorkflowStatus.IN_PROGRESS}
         )
         saver2.adelete_thread.assert_not_awaited()
+
+        # FAILED threads are retained so resume_failed_workflow can replay
+        # from the last pre-failure checkpoint.
+        saver3 = AsyncMock()
+        await wf._cleanup_thread_if_terminal(
+            saver3, "sess-3", {"workflow_status": WorkflowStatus.FAILED}
+        )
+        saver3.adelete_thread.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_execute_agent_node_flush_failure_non_fatal(

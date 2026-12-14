@@ -49,6 +49,7 @@ class GeminiProvider:
         settings = get_settings()
         self.timeout = DEFAULT_TIMEOUT
         self.api_key = getattr(settings, "gemini_api_key", None)
+        self._genai_client_cache: Dict[str, Any] = {}
 
         logger.info(
             "[LLM] Ready  model=%s  backend=Google AI Studio  BYOK=%s",
@@ -57,6 +58,23 @@ class GeminiProvider:
                 "enabled (server key set)" if self.api_key else "user-key only"
             ),
         )
+
+    def _get_genai_client(self, api_key: str) -> Any:
+        """Cached google-genai Client per API key (bounded FIFO, 16 entries)."""
+        cache = getattr(self, "_genai_client_cache", None)
+        if cache is None:
+            cache = {}
+            self._genai_client_cache = cache
+        cached = cache.get(api_key)
+        if cached is not None:
+            return cached
+        from google import genai as google_genai
+
+        client = google_genai.Client(api_key=api_key)
+        cache[api_key] = client
+        while len(cache) > 16:
+            cache.pop(next(iter(cache)))
+        return client
 
     async def generate(
         self,
@@ -68,6 +86,7 @@ class GeminiProvider:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         user_api_key: Optional[str] = None,
         use_google_search_grounding: bool = False,
+        json_mode: bool = False,
     ) -> Dict[str, Any]:
         """Generate via Google AI Studio."""
         return await self._generate_with_google_ai(
@@ -78,6 +97,7 @@ class GeminiProvider:
             max_tokens=max_tokens,
             user_api_key=user_api_key,
             use_google_search_grounding=use_google_search_grounding,
+            json_mode=json_mode,
         )
 
     async def generate_stream(
@@ -90,6 +110,7 @@ class GeminiProvider:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         user_api_key: Optional[str] = None,
         use_google_search_grounding: bool = False,
+        json_mode: bool = False,
     ) -> AsyncIterator[str]:
         """Yield text deltas via generate_content_stream (Google AI Studio)."""
         if use_google_search_grounding:
@@ -103,6 +124,7 @@ class GeminiProvider:
             temperature=temperature,
             max_tokens=max_tokens,
             user_api_key=user_api_key,
+            json_mode=json_mode,
         ):
             yield delta
 
@@ -195,9 +217,8 @@ class GeminiProvider:
         temperature: float,
         max_tokens: int,
         user_api_key: Optional[str],
+        json_mode: bool = False,
     ) -> AsyncIterator[str]:
-        from google import genai as google_genai
-
         current_settings = get_settings()
         effective_api_key = user_api_key or self.api_key
         if not effective_api_key:
@@ -206,7 +227,7 @@ class GeminiProvider:
                 status_code=401,
                 provider="gemini",
             )
-        client = google_genai.Client(api_key=effective_api_key)
+        client = self._get_genai_client(effective_api_key)
         model_to_use = model or current_settings.gemini_model
         config = self._build_generate_config(
             temperature=temperature,
@@ -214,6 +235,7 @@ class GeminiProvider:
             use_google_search_grounding=False,
             model=model_to_use,
             system=system,
+            json_mode=json_mode,
         )
         logger.info(
             "[LLM] Google AI Studio stream  model=%s  prompt=%s chars",
@@ -243,6 +265,7 @@ class GeminiProvider:
         use_google_search_grounding: bool,
         model: Optional[str] = None,
         system: Optional[str] = None,
+        json_mode: bool = False,
     ) -> Any:
         """GenerateContentConfig with thinking minimized and optional Search.
 
@@ -268,7 +291,10 @@ class GeminiProvider:
         }
         if system:
             config_kwargs["system_instruction"] = system
+        if json_mode:
+            config_kwargs["response_mime_type"] = "application/json"
         if use_google_search_grounding:
+            # GoogleSearch tool: no result-count knob upstream (uncapped).
             config_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
         return types.GenerateContentConfig(**config_kwargs)
 
@@ -281,11 +307,10 @@ class GeminiProvider:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         user_api_key: Optional[str] = None,
         use_google_search_grounding: bool = False,
+        json_mode: bool = False,
     ) -> Dict[str, Any]:
         """Generate using Google AI Studio (BYOK / server key)."""
         try:
-            from google import genai as google_genai
-
             current_settings = get_settings()
             effective_api_key = user_api_key or self.api_key
             if not effective_api_key:
@@ -295,7 +320,7 @@ class GeminiProvider:
                     provider="gemini",
                 )
 
-            client = google_genai.Client(api_key=effective_api_key)
+            client = self._get_genai_client(effective_api_key)
             model_to_use = model or current_settings.gemini_model
             config = self._build_generate_config(
                 temperature=temperature,
@@ -303,6 +328,7 @@ class GeminiProvider:
                 use_google_search_grounding=use_google_search_grounding,
                 model=model_to_use,
                 system=system,
+                json_mode=json_mode,
             )
             prompt_chars = len(prompt) + len(system or "")
             byok_label = "  byok=user-key" if user_api_key else ""
@@ -341,6 +367,19 @@ class GeminiProvider:
                     "Error retrieving response from Gemini API. Please try again."
                 )
 
+            usage_kwargs: Dict[str, Any] = {}
+            usage_metadata = getattr(response, "usage_metadata", None)
+            if usage_metadata is not None:
+                for attr, key in (
+                    ("prompt_token_count", "input_tokens"),
+                    ("candidates_token_count", "output_tokens"),
+                    ("total_token_count", "total_tokens"),
+                    ("cached_content_token_count", "cached_tokens"),
+                ):
+                    token_value = getattr(usage_metadata, attr, None)
+                    if isinstance(token_value, int) and not isinstance(token_value, bool):
+                        usage_kwargs[key] = token_value
+
             filtered = False
             if hasattr(response, "candidates") and response.candidates:
                 finish_reason = getattr(response.candidates[0], "finish_reason", None)
@@ -376,9 +415,12 @@ class GeminiProvider:
                     ),
                     model=model_to_use,
                     filtered=True,
+                    **usage_kwargs,
                 )
 
-            return as_generate_result(response=response_text, model=model_to_use)
+            return as_generate_result(
+                response=response_text, model=model_to_use, **usage_kwargs
+            )
 
         except LLMError:
             raise
@@ -407,9 +449,7 @@ class GeminiProvider:
         try:
             if not self.api_key:
                 return True
-            from google import genai as google_genai
-
-            _hc_client = google_genai.Client(api_key=self.api_key)
+            _hc_client = self._get_genai_client(self.api_key)
             await asyncio.wait_for(
                 asyncio.get_event_loop().run_in_executor(
                     None, lambda: list(_hc_client.models.list())

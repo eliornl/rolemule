@@ -2,6 +2,7 @@ import {
   deleteApiKey,
   handleApiKeySave,
   loadApiKeyStatus,
+  loadLlmUsage,
   scheduleProviderSave,
   toggleApiKeyVisibility,
 } from './api-keys';
@@ -142,6 +143,7 @@ export function attachEventListeners(): void {
 
 export async function initSettingsPage(): Promise<void> {
   void loadApiKeyStatus();
+  void loadLlmUsage();
   void loadGoogleAccountStatus();
   void loadWorkflowPreferences();
 }

@@ -19,7 +19,7 @@ from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
 # =============================================================================
 
 # LLM Configuration
-LLM_TEMPERATURE = 0.7
+LLM_TEMPERATURE = 0.3
 LLM_MAX_TOKENS = 3072  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 
 # =============================================================================
@@ -137,6 +137,7 @@ class RejectionAnalyzerAgent(CareerToolAgent):
             model=model,
             llm_provider=llm_provider,
             max_tokens=LLM_MAX_TOKENS,
+            tier="lite",
             normalize=lambda parsed: {
                 "analysis_summary": str_field(
                     parsed, "analysis_summary", "Unable to generate detailed analysis."

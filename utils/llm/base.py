@@ -26,6 +26,7 @@ class LLMProvider(Protocol):
         max_tokens: int = 16000,
         user_api_key: Optional[str] = None,
         use_google_search_grounding: bool = False,
+        json_mode: bool = False,
     ) -> Dict[str, Any]:
         """Generate text from the underlying model API."""
 
@@ -39,6 +40,7 @@ class LLMProvider(Protocol):
         max_tokens: int = 16000,
         user_api_key: Optional[str] = None,
         use_google_search_grounding: bool = False,
+        json_mode: bool = False,
     ) -> AsyncIterator[str]:
         """Yield text deltas as the model generates (no Redis cache)."""
 

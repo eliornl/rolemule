@@ -1,0 +1,50 @@
+{
+  "name": "strong_backend_match",
+  "job_content": "Senior Backend Engineer at Harborline Systems\nHarborline Systems is hiring a Senior Backend Engineer to join our logistics platform team in Austin, TX (hybrid, 2 days in office). You will design and build high-throughput APIs that track shipments for thousands of customers. Responsibilities include building services with Python and FastAPI, modeling data in PostgreSQL, adding Redis caching, and deploying with Docker on our cloud stack. You will review designs, mentor engineers, and work with product on roadmap items. Requirements: 4+ years of backend experience, strong Python, production PostgreSQL experience, REST API design, and familiarity with Redis or a similar cache. Nice to have: FastAPI, Docker, message queues, and observability tooling. Salary range $140,000-$180,000 per year. Full-time role with health benefits and flexible PTO. Apply through our careers page with your resume.",
+  "user_profile": {
+    "full_name": "Alex Morgan",
+    "email": "alex.morgan@example.com",
+    "city": "Austin",
+    "state": "TX",
+    "country": "United States",
+    "years_experience": 6,
+    "is_student": false,
+    "professional_title": "Backend Engineer",
+    "summary": "Backend engineer with 6 years building Python APIs and data services for logistics and SaaS products. Own services end to end from schema design to deployment.",
+    "work_experience": [
+      {
+        "job_title": "Backend Engineer",
+        "company": "FreightPath Labs",
+        "start_date": "2021-03",
+        "end_date": null,
+        "is_current": true,
+        "description": "Build FastAPI services backed by PostgreSQL and Redis for shipment tracking. Own Docker deployments and on-call for high-throughput endpoints."
+      },
+      {
+        "job_title": "Software Engineer",
+        "company": "DataNest Inc",
+        "start_date": "2019-06",
+        "end_date": "2021-02",
+        "is_current": false,
+        "description": "Python services, REST APIs, and PostgreSQL schema work for internal analytics tools."
+      }
+    ],
+    "skills": ["Python", "FastAPI", "PostgreSQL", "Redis", "Docker", "REST APIs", "SQL"],
+    "desired_salary_range": {"min": 130000, "max": 185000},
+    "desired_company_sizes": ["Medium", "Large"],
+    "job_types": ["Full-time"],
+    "work_arrangements": ["Hybrid", "Remote"],
+    "willing_to_relocate": false,
+    "requires_visa_sponsorship": false,
+    "has_security_clearance": false,
+    "max_travel_preference": "25"
+  },
+  "expected": {
+    "job_title_contains": "Backend Engineer",
+    "company_contains": "Harborline",
+    "required_skills_any": ["Python", "PostgreSQL", "FastAPI", "Redis"],
+    "recommendation_in": ["STRONG_MATCH", "GOOD_MATCH"],
+    "score_min": 0.65,
+    "score_max": 1.0
+  }
+}

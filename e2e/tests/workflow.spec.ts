@@ -162,16 +162,25 @@ test.describe('Job Analysis Workflow', () => {
       // Complete Step 1 first
       await newAppPage.completeStep1('Data Scientist', 'DataCorp');
       
-      // Start workflow
+      // Start workflow (mocked start/status — the live seeded user has no
+      // BYOK key, so a real start is rejected API-key-required before agents run)
+      await page.route('**/api/v1/workflow/start', (route) => route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ session_id: 'progress-session', status: 'processing' }),
+      }));
+      await page.route('**/api/v1/workflow/status/progress-session', (route) => route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ status: 'processing', progress: 30, current_agent: 'job_analyst' }),
+      }));
       await newAppPage.selectTextInput().catch(() => {});
       await newAppPage.textInput.fill(testJobPostings.simple);
       await newAppPage.analyzeButton.first().click();
-      
+
       // Check for agent status indicators
       const agentIndicators = page.locator('[class*="agent"], [class*="step"], .workflow-step');
-      
-      // Wait a bit for agents to start
-      await page.waitForTimeout(3000);
+
+      // Start success toasts + navigates to /dashboard (dashboard-new-application.ts)
+      await expect(page).toHaveURL(/\/dashboard$/, { timeout: 10000 });
       
       // Should show some agent/step indicators
       await agentIndicators.count();
@@ -340,7 +349,6 @@ test.describe('API Key Configuration', () => {
     // Click on API Keys tab
     const apiKeysTab = page.locator('a[data-section="apiKeys"], .settings-nav a:has-text("AI Setup")');
     await apiKeysTab.click();
-    await page.waitForTimeout(500);
     
     // BYOK form appears only after a cloud provider is selected.
     await page.selectOption('#preferredProviderSelect', 'gemini');

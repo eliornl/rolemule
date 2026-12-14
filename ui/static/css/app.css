@@ -2,6 +2,31 @@
    Dashboard & App Styles (Non-Landing Pages)
    ========================================================================== */
 
+/* Ambient background glows (base.html renders these on every page;
+   the landing copies in landing.css are identical duplicates) */
+.bg-glow {
+    position: fixed;
+    width: 600px;
+    height: 600px;
+    border-radius: 50%;
+    filter: blur(150px);
+    opacity: 0.15;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.bg-glow-1 {
+    top: -200px;
+    right: -100px;
+    background: var(--accent-primary);
+}
+
+.bg-glow-2 {
+    bottom: -200px;
+    left: -100px;
+    background: var(--accent-secondary);
+}
+
 /* Shared page container — matches dashboard width exactly */
 .page-container {
     max-width: 1200px;

@@ -273,7 +273,8 @@ def should_skip_disambiguation_step(
         disambiguators: Cache disambiguator dict
 
     Returns:
-        True for HIGH-confidence specific employers with strong URL signal
+        True for HIGH/MEDIUM-confidence employers (rule-based resolution is
+        enough; LOW and missing-confidence-without-URL still run the LLM step)
     """
     employer_type = (job_analysis.get("employer_type") or "").lower()
     if employer_type in ("staffing_agency", "confidential"):
@@ -284,7 +285,7 @@ def should_skip_disambiguation_step(
     if confidence == "LOW":
         return False
     if confidence == "MEDIUM":
-        return False
+        return True
     if confidence == "HIGH":
         return True
     # Missing confidence: skip only when specific name + URL domain present

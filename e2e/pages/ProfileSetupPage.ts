@@ -180,7 +180,7 @@ export class ProfileSetupPage extends BasePage {
       await this.skillsInput.fill(skill);
       // Press Enter to add the skill
       await this.skillsInput.press('Enter');
-      await this.page.waitForTimeout(300);
+      await expect(this.page.locator('.skill-tag').filter({ hasText: skill }).first()).toBeVisible({ timeout: 5000 });
     }
   }
   
@@ -188,8 +188,8 @@ export class ProfileSetupPage extends BasePage {
    * Go to next step
    */
   async nextStep() {
+    // Callers auto-wait on the next step's fields (or use waitForStep()).
     await this.nextButton.click();
-    await this.page.waitForTimeout(500);
   }
   
   /**

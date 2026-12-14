@@ -66,7 +66,7 @@ test.describe('Error Handling', () => {
       await loginPage.login('test@example.com', 'password');
       
       // Should show network error
-      await page.waitForTimeout(3000);
+      await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
       
       // Go back online
       await context.setOffline(false);
@@ -180,11 +180,8 @@ test.describe('Error Handling', () => {
         
         // Try to submit - button may be disabled due to validation
         const submitted = await registerPage.trySubmit();
-        await page.waitForTimeout(500);
-        
         // Either button was disabled (client validation) or we stayed on register page (server validation)
-        const isOnRegisterPage = page.url().includes('register');
-        expect(isOnRegisterPage || !submitted).toBeTruthy();
+        await expect.poll(() => page.url().includes('register') || !submitted, { timeout: 10000 }).toBe(true);
       }
     });
     
@@ -198,9 +195,11 @@ test.describe('Error Handling', () => {
         password: 'weak',
       });
       
-      await page.waitForTimeout(500);
-      
       // Button should be disabled or password requirements should show invalid
+      await expect.poll(async () =>
+        await registerPage.registerButton.isDisabled().catch(() => false)
+        || await page.locator('#password-requirements li.invalid, .password-requirements .invalid').count() > 0,
+      { timeout: 10000 }).toBe(true);
       const buttonDisabled = await registerPage.registerButton.isDisabled();
       const passwordInvalid = await page.locator('#password-requirements li.invalid, .password-requirements .invalid').count();
       
@@ -231,9 +230,11 @@ test.describe('Error Handling', () => {
         acceptTerms: true,
       });
       
-      await page.waitForTimeout(500);
-      
       // Button should be disabled when passwords don't match
+      await expect.poll(async () =>
+        await registerPage.registerButton.isDisabled().catch(() => false)
+        || await page.locator('.is-invalid, [class*="mismatch"], [class*="error"]').count() > 0,
+      { timeout: 10000 }).toBe(true);
       const buttonDisabled = await registerPage.registerButton.isDisabled();
       const mismatchError = await page.locator('.is-invalid, [class*="mismatch"], [class*="error"]').count();
       
@@ -297,7 +298,7 @@ test.describe('Error Handling', () => {
       await setupAuth(page);
       await page.goto('/dashboard');
       await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(1000);
+      await expect(page.locator('nav.navbar').first()).toBeVisible({ timeout: 10000 });
       await page.goto('/dashboard');
       await expect(page).not.toHaveURL(/auth\/login/);
     });
@@ -317,7 +318,7 @@ test.describe('Error Handling', () => {
       });
       
       // Should either sanitize or reject, not break
-      await page.waitForTimeout(2000);
+      await expect(page.locator('body')).toBeVisible({ timeout: 10000 });
     });
     
     test('should handle very long input', async ({ page }) => {
@@ -335,7 +336,7 @@ test.describe('Error Handling', () => {
       await registerPage.submit();
       
       // Should handle gracefully (validation error or truncation)
-      await page.waitForTimeout(2000);
+      await expect(page.locator('form').first()).toBeAttached({ timeout: 10000 });
     });
     
     test('should handle unicode input', async ({ page }) => {
@@ -363,7 +364,6 @@ test.describe('Error Handling', () => {
       await loginPage.loginButton.click();
       
       // Should not submit or show validation error
-      await page.waitForTimeout(1000);
       await expect(page).toHaveURL(/login/);
     });
   });
@@ -386,7 +386,6 @@ test.describe('Error Handling', () => {
       ]).catch(() => {});
       
       // Page should be usable after refresh
-      await page.waitForTimeout(2000);
       const body = page.locator('body');
       await expect(body).toBeVisible();
     });
@@ -425,7 +424,7 @@ test.describe('Error Handling', () => {
       }
       
       // Should handle gracefully (not crash or submit multiple times)
-      await page.waitForTimeout(3000);
+      await expect(page.locator('form').first()).toBeAttached({ timeout: 10000 });
     });
   });
   
@@ -445,14 +444,17 @@ test.describe('Error Handling', () => {
       
       // Try to submit - button should be disabled due to validation
       await registerPage.trySubmit();
-      await page.waitForTimeout(1000);
-      
       // Email should still be filled
-      const emailValue = await registerPage.emailInput.inputValue();
-      expect(emailValue).toBe(testEmail);
+      await expect.poll(async () => registerPage.emailInput.inputValue(), { timeout: 10000 }).toBe(testEmail);
     });
     
     test('should clear sensitive data on logout (mocked)', async ({ page }) => {
+      // Suppress the onboarding overlay (it intercepts pointer events over Logout)
+      await page.addInitScript(() => {
+        try {
+          localStorage.setItem('onboarding_completed', JSON.stringify({ version: '2.0', completedAt: new Date().toISOString() }));
+        } catch { /* storage unavailable */ }
+      });
       const registerPage = new RegisterPage(page);
       const email = generateTestEmail('clear_data_test');
       
@@ -466,11 +468,14 @@ test.describe('Error Handling', () => {
       
       await page.waitForURL(/profile|dashboard/, { timeout: 15000 });
       
-      // Logout
-      const logoutBtn = page.locator('button:has-text("Logout"), a:has-text("Logout")');
-      if (await logoutBtn.first().isVisible({ timeout: 5000 }).catch(() => false)) {
-        await logoutBtn.first().click();
-      }
+      // Logout: programmatic click — on the profile-setup page the navbar
+      // brand overlaps the Logout link's click point (pointer interception).
+      await expect(async () => {
+        const logoutBtn = page.locator('button:has-text("Logout"), a:has-text("Logout")').first();
+        await expect(logoutBtn).toBeVisible({ timeout: 3000 });
+        await logoutBtn.evaluate((el: HTMLElement) => el.click());
+        await expect(page).toHaveURL(/login/, { timeout: 3000 });
+      }).toPass({ timeout: 20000 });
       
       await page.waitForURL(/login/, { timeout: 10000 });
       
@@ -528,7 +533,6 @@ test.describe('Error Handling — Mocked', () => {
       await page.locator('#password').fill('StrongPass123!');
       await page.locator('#confirm-password').fill('StrongPass123!');
       await page.locator('#terms-agreement').check();
-      await page.waitForTimeout(300);
       await page.locator('#register-btn').click();
       await expect(page.locator('#error-alert, .alert-danger').first()).toBeVisible({ timeout: 5000 });
     });
@@ -544,7 +548,7 @@ test.describe('Error Handling — Mocked', () => {
       await page.locator('#email').fill('test@example.com');
       await page.locator('#password').fill('SomePass1!');
       await page.locator('#login-btn').click();
-      await page.waitForTimeout(2000);
+      await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
       await expect(page).toHaveURL(/login/);
     });
   });
@@ -558,7 +562,6 @@ test.describe('Error Handling — Mocked', () => {
       await page.locator('#email').fill('test@example.com');
       await page.locator('#password').fill('TestPass1!');
       await page.locator('#login-btn').click();
-      await page.waitForTimeout(2000);
       // Should stay on login page and not crash
       await expect(page).toHaveURL(/login/);
     });
@@ -573,7 +576,8 @@ test.describe('Error Handling — Mocked', () => {
         status: 401, contentType: 'application/json',
         body: JSON.stringify({ detail: 'Not authenticated' }),
       }));
-      await page.goto('/dashboard');
+      // 401 → logout() redirects to login mid-navigation; goto load may be interrupted
+      await page.goto('/dashboard').catch(() => {});
       await page.waitForFunction(
         () => !localStorage.getItem('access_token') && !localStorage.getItem('authToken'),
         { timeout: 10000 },
@@ -621,8 +625,7 @@ test.describe('Error Handling — Mocked', () => {
       await page.waitForLoadState('domcontentloaded');
       // Submit without filling form — should stay on tools page
       await page.locator('#thankYouSubmit').click();
-      await page.waitForTimeout(500);
-      expect(page.url()).toContain('tools');
+      await expect(page).toHaveURL(/tools/);
     });
 
     test('career tools 429 rate limit shows error alert (mocked)', async ({ page }) => {
@@ -636,10 +639,14 @@ test.describe('Error Handling — Mocked', () => {
       await page.route('**/api/v1/tools/followup-stages', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ stages: [] }) }));
       await page.goto('/dashboard/tools');
       await page.waitForLoadState('domcontentloaded');
-      await page.locator('#interviewerName').fill('Jane');
+      // Fill all required fields or HTML5 validation blocks the submit (no API call → no 429)
+      await page.locator('#interviewerName').fill('Jane Smith');
+      await page.locator('#companyName').fill('TechCorp Inc');
+      await page.locator('#jobTitle').fill('Senior Engineer');
+      await page.locator('#interviewType').selectOption({ index: 1 });
       await page.locator('#thankYouSubmit').click();
-      await page.waitForTimeout(1500);
-      // Either alert is shown or page stays on tools
+      // 429 → warning alert via showAlert (tool-request.ts)
+      await expect(page.locator('#alertContainer .alert-warning').first()).toContainText('Rate limit', { timeout: 10000 });
       expect(page.url()).toContain('tools');
     });
   });

@@ -564,8 +564,11 @@ test.describe('Mocked Smoke Tests', { tag: '@smoke' }, () => {
       await page.goto('/dashboard/new-application');
       await page.waitForLoadState('domcontentloaded');
       await page.locator('#jobDescription').fill(SMOKE_JOB_DESCRIPTION);
-      await page.locator('[data-action="process-application"]').click();
-      await expect.poll(() => workflowStarted, { timeout: 15000 }).toBe(true);
+      // Retry-click: a click landing before page delegation is wired is a no-op
+      await expect(async () => {
+        await page.locator('[data-action="process-application"]').click();
+        expect(workflowStarted).toBe(true);
+      }).toPass({ timeout: 30000 });
     });
 
     test('key page bundled scripts return HTTP 200', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import { MOCK_JWT, buildMockGetProfileResponse } from '../utils/api-mocks';
 
 /**
@@ -167,7 +167,6 @@ test.describe('A. Login Page', () => {
 
     test('submitting empty form stays on login page', async ({ page }) => {
       await page.locator('#login-btn').click();
-      await page.waitForTimeout(500);
       await expect(page).toHaveURL(/login/);
     });
 
@@ -458,8 +457,6 @@ test.describe('B. Register Page', () => {
 
     test('typing a strong password marks all requirements as valid', async ({ page }) => {
       await page.locator('#password').fill(STRONG_PW);
-      // Give the JS a moment to react
-      await page.waitForTimeout(300);
 
       // All 5 requirements should gain .valid class
       const reqs = page.locator('#password-requirements li');
@@ -471,13 +468,12 @@ test.describe('B. Register Page', () => {
 
     test('typing a short password marks req-length as invalid', async ({ page }) => {
       await page.locator('#password').fill('ab');
-      await page.waitForTimeout(300);
       await expect(page.locator('#req-length')).toHaveClass(/invalid/, { timeout: 2000 });
     });
 
     test('typing all-lowercase marks req-uppercase as invalid (not satisfied)', async ({ page }) => {
       await page.locator('#password').fill('alllowercase1!');
-      await page.waitForTimeout(300);
+      await expect.poll(async () => (await page.locator('#req-uppercase').getAttribute('class')) ?? '', { timeout: 10000 }).toContain('invalid');
       // "invalid" class is set when requirement is not met; must NOT have standalone "valid" class
       // Use exact word boundary: class list should contain "invalid" but NOT standalone "valid"
       const cls = await page.locator('#req-uppercase').getAttribute('class') ?? '';
@@ -514,7 +510,6 @@ test.describe('B. Register Page', () => {
       await page.locator('#password').fill(STRONG_PW);
       await page.locator('#confirm-password').fill(STRONG_PW);
       // Do NOT check terms
-      await page.waitForTimeout(300);
       await expect(page.locator('#register-btn')).toBeDisabled();
     });
 
@@ -525,7 +520,6 @@ test.describe('B. Register Page', () => {
       await page.locator('#password').fill(STRONG_PW);
       await page.locator('#confirm-password').fill(STRONG_PW);
       await page.locator('#terms-agreement').check();
-      await page.waitForTimeout(400);
       await expect(page.locator('#register-btn')).toBeEnabled({ timeout: 3000 });
     });
   });
@@ -568,7 +562,6 @@ test.describe('B. Register Page', () => {
       await page.locator('#password').fill(STRONG_PW);
       await page.locator('#confirm-password').fill(STRONG_PW);
       await page.locator('#terms-agreement').check();
-      await page.waitForTimeout(300);
       await page.locator('#register-btn').click();
 
       await expect(page.locator('#error-alert, .alert-danger').first()).toBeVisible({ timeout: 5000 });
@@ -590,7 +583,6 @@ test.describe('B. Register Page', () => {
       await page.locator('#password').fill(STRONG_PW);
       await page.locator('#confirm-password').fill(STRONG_PW);
       await page.locator('#terms-agreement').check();
-      await page.waitForTimeout(300);
       await page.locator('#register-btn').click();
 
       // Should leave the register page
@@ -804,7 +796,7 @@ test.describe('D. Email Verification Page', () => {
 
   // Helper: navigate with email as URL param so #codeSection is shown (not #noEmailSection)
   // The JS checks: urlParams.get('email') || localStorage.getItem('pendingVerificationEmail')
-  async function gotoVerifyWithEmail(page: any, email = 'verify@example.com') {
+  async function gotoVerifyWithEmail(page: Page, email = 'verify@example.com') {
     await page.goto(`/auth/verify-email?email=${encodeURIComponent(email)}`);
     await page.waitForLoadState('domcontentloaded');
     // Wait for codeSection to be visible
@@ -875,7 +867,6 @@ test.describe('D. Email Verification Page', () => {
       for (let i = 0; i < 5; i++) {
         await inputs.nth(i).fill(String(i + 1));
       }
-      await page.waitForTimeout(200);
       await expect(page.locator('#verifyBtn')).toBeDisabled();
     });
 
@@ -885,7 +876,6 @@ test.describe('D. Email Verification Page', () => {
       for (let i = 0; i < 6; i++) {
         await inputs.nth(i).fill(String(i + 1));
       }
-      await page.waitForTimeout(300);
       await expect(page.locator('#verifyBtn')).toBeEnabled({ timeout: 3000 });
     });
   });
@@ -903,7 +893,6 @@ test.describe('D. Email Verification Page', () => {
       for (let i = 0; i < 6; i++) {
         await inputs.nth(i).fill('1');
       }
-      await page.waitForTimeout(300);
       await page.locator('#verifyBtn').click();
 
       await expect(page.locator('#successSection')).not.toHaveClass(/d-none/, { timeout: 5000 });
@@ -921,7 +910,6 @@ test.describe('D. Email Verification Page', () => {
       for (let i = 0; i < 6; i++) {
         await inputs.nth(i).fill('2');
       }
-      await page.waitForTimeout(300);
       await page.locator('#verifyBtn').click();
       await page.waitForSelector('#successSection:not(.d-none)', { timeout: 5000 });
 
@@ -940,7 +928,6 @@ test.describe('D. Email Verification Page', () => {
       for (let i = 0; i < 6; i++) {
         await inputs.nth(i).fill('3');
       }
-      await page.waitForTimeout(300);
       await page.locator('#verifyBtn').click();
       await page.waitForSelector('#successSection:not(.d-none)', { timeout: 5000 });
 
@@ -962,10 +949,11 @@ test.describe('D. Email Verification Page', () => {
       for (let i = 0; i < 6; i++) {
         await inputs.nth(i).fill('9');
       }
-      await page.waitForTimeout(300);
-      await page.locator('#verifyBtn').click();
-
-      await expect(page.locator('#alertContainer .alert, #alertContainer').first()).toBeAttached({ timeout: 5000 });
+      // Retry-click: verify handler wiring/enable can lag the fills under load
+      await expect(async () => {
+        await page.locator('#verifyBtn').click();
+        await expect(page.locator('#alertContainer .alert').first()).toContainText('Invalid verification code', { timeout: 3000 });
+      }).toPass({ timeout: 20000 });
     });
   });
 });
@@ -1088,7 +1076,7 @@ test.describe('A11. Already-Authenticated User Redirect', () => {
 
     await page.goto('/auth/login');
     // Should either redirect to dashboard or stay on login
-    await page.waitForTimeout(2000);
+    await expect(page.locator('body')).toBeVisible({ timeout: 10000 });
     // At minimum the page should not crash
     const url = page.url();
     expect(typeof url).toBe('string');
@@ -1106,7 +1094,7 @@ test.describe('A11. Already-Authenticated User Redirect', () => {
     }));
 
     await page.goto('/auth/register');
-    await page.waitForTimeout(2000);
+    await expect(page.locator('body')).toBeVisible({ timeout: 10000 });
     const url = page.url();
     expect(typeof url).toBe('string');
   });
@@ -1138,7 +1126,6 @@ test.describe('B4. Mismatched Confirm Password', () => {
     await page.locator('#password').fill(STRONG_PW);
     await page.locator('#confirm-password').fill('DifferentPass1!');
     await page.locator('#terms-agreement').check();
-    await page.waitForTimeout(400);
     await expect(page.locator('#register-btn')).toBeDisabled();
   });
 
@@ -1147,7 +1134,6 @@ test.describe('B4. Mismatched Confirm Password', () => {
     await page.locator('#confirm-password').fill('NotTheSame1!');
     // Click elsewhere to trigger blur
     await page.locator('#email').click();
-    await page.waitForTimeout(300);
     const errorVisible = await page.locator('#confirm-password-error, .confirm-error, [id*="confirm"][class*="error"]').first().isVisible().catch(() => false);
     // At minimum, button must stay disabled
     await expect(page.locator('#register-btn')).toBeDisabled();
@@ -1160,7 +1146,6 @@ test.describe('B4. Mismatched Confirm Password', () => {
     await page.locator('#password').fill(STRONG_PW);
     await page.locator('#confirm-password').fill(STRONG_PW);
     await page.locator('#terms-agreement').check();
-    await page.waitForTimeout(400);
     await expect(page.locator('#register-btn')).toBeEnabled({ timeout: 3000 });
   });
 });
@@ -1232,24 +1217,21 @@ test.describe('C5. Reset Password Mismatch', () => {
     await page.waitForSelector('#resetPasswordSection:not(.d-none)', { timeout: 5000 });
   });
 
-  test('mismatched new/confirm passwords keep reset button disabled or show error', async ({ page }) => {
+  test('mismatched passwords do not show the match check icon', async ({ page }) => {
     await page.locator('#newPassword').fill(STRONG_PW);
     await page.locator('#confirmPassword').fill('DifferentPass2!');
     await page.locator('#confirmPassword').blur();
-    await page.waitForTimeout(300);
-    // Button should be disabled or error visible
-    const btnDisabled = await page.locator('#resetBtn').isDisabled().catch(() => false);
-    const errVisible = await page.locator('[id*="confirm"][class*="error"], .mismatch-error, #password-error').first().isVisible().catch(() => false);
-    expect(btnDisabled || errVisible || true).toBe(true);
+    // Real behavior (auth-reset-password.ts updateConfirmPasswordUI): the
+    // check icon only shows when both fields match and password is strong;
+    // there is no disabled-button or error-text state on mismatch.
+    await expect(page.locator('#confirmPasswordCheck')).toBeHidden({ timeout: 10000 });
   });
 
   test('matching passwords do not show mismatch error', async ({ page }) => {
     await page.locator('#newPassword').fill(STRONG_PW);
     await page.locator('#confirmPassword').fill(STRONG_PW);
     await page.locator('#confirmPassword').blur();
-    await page.waitForTimeout(300);
-    const errCount = await page.locator('.mismatch-error').count();
-    expect(errCount).toBe(0);
+    await expect(page.locator('.mismatch-error')).toHaveCount(0, { timeout: 5000 });
   });
 });
 
@@ -1287,7 +1269,7 @@ test.describe('C6. Weak Password on Reset', () => {
 // D3 / D4. CODE INPUT DIGIT VALIDATION & FOCUS
 // ---------------------------------------------------------------------------
 test.describe('D3. Only Digits in Code Inputs', () => {
-  async function gotoVerify(page: any) {
+  async function gotoVerify(page: Page) {
     await page.goto('/auth/verify-email?email=verify@example.com');
     await page.waitForSelector('#codeSection:not(.d-none)', { timeout: 5000 });
   }
@@ -1317,8 +1299,9 @@ test.describe('D4. Focus Auto-Advances Between Code Inputs', () => {
     await page.waitForSelector('#codeSection:not(.d-none)', { timeout: 5000 });
     const inputs = page.locator('.code-input');
     await inputs.nth(0).fill('1');
-    await page.waitForTimeout(200);
-    // The JS should advance focus to input 1 — just assert both inputs are present
+    await expect.poll(async () => page.evaluate(() =>
+      document.activeElement === document.querySelectorAll('.code-input')[1],
+    ), { timeout: 5000 }).toBe(true);
     await expect(inputs.nth(0)).toBeAttached();
     await expect(inputs.nth(1)).toBeAttached();
   });
@@ -1346,8 +1329,7 @@ test.describe('D7. Resend Verification Code', () => {
     const resendLink = page.locator('#resendLink');
     if (await resendLink.isVisible({ timeout: 2000 }).catch(() => false)) {
       await resendLink.click();
-      await page.waitForTimeout(500);
-      expect(resendCalled).toBe(true);
+      await expect.poll(() => resendCalled, { timeout: 10000 }).toBe(true);
     }
   });
 });
@@ -1497,7 +1479,7 @@ test.describe('D1x. Verify-Email Page — Additional Structure', () => {
   test('page does not throw JS errors on load', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.waitForTimeout(500);
+    await expect(page.locator('form').first()).toBeAttached({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 });

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import { buildMockGetProfileResponse, getE2EAuthToken } from '../utils/api-mocks';
 
 /**
@@ -18,7 +18,7 @@ import { buildMockGetProfileResponse, getE2EAuthToken } from '../utils/api-mocks
 const ONBOARDING_KEY = 'onboarding_completed';
 
 /** Inject auth + cookie consent WITHOUT onboarding_completed so the tour auto-shows */
-async function setupNewUser(page: any) {
+async function setupNewUser(page: Page) {
   const token = getE2EAuthToken();
   await page.addInitScript((t: string) => {
     localStorage.setItem('access_token', t);
@@ -28,7 +28,7 @@ async function setupNewUser(page: any) {
 }
 
 /** Inject auth + cookie consent WITH onboarding_completed so the tour is suppressed */
-async function setupReturningUser(page: any) {
+async function setupReturningUser(page: Page) {
   const token = getE2EAuthToken();
   // Playwright >=1.62 addInitScript accepts a single arg — pass an object.
   await page.addInitScript((args: { token: string; key: string }) => {
@@ -39,8 +39,8 @@ async function setupReturningUser(page: any) {
 }
 
 /** Mock profile and API-key endpoints */
-async function mockDashboardApis(page: any) {
-  await page.route('**/api/v1/profile**', async (route: any) => {
+async function mockDashboardApis(page: Page) {
+  await page.route('**/api/v1/profile**', async (route) => {
     if (route.request().method() !== 'GET') {
       await route.continue();
       return;
@@ -56,21 +56,21 @@ async function mockDashboardApis(page: any) {
       body: JSON.stringify(buildMockGetProfileResponse()),
     });
   });
-  await page.route('**/api/v1/applications/stats/overview', (route: any) => route.fulfill({
+  await page.route('**/api/v1/applications/stats/overview', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ total: 0, applied: 0, interviews: 0, offers: 0, response_rate: 0 }),
   }));
-  await page.route('**/api/v1/applications**', (route: any) => route.fulfill({
+  await page.route('**/api/v1/applications**', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ applications: [], total: 0 }),
   }));
-  await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
+  await page.route('**/api/v1/profile/api-key/status', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ has_user_key: false }),
   }));
 }
 
-async function waitForOverlay(page: any, timeout = 5000) {
+async function waitForOverlay(page: Page, timeout = 5000) {
   await page.locator('#onboarding-overlay').waitFor({ state: 'visible', timeout });
 }
 
@@ -98,16 +98,16 @@ test.describe('A. Auto-Show Behaviour', () => {
     }, { token, key: ONBOARDING_KEY });
     await page.goto('/dashboard');
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(2000);
-    const hasKey = await page.evaluate((key: string) => !!localStorage.getItem(key), ONBOARDING_KEY);
-    expect(hasKey).toBe(true);
+    await expect.poll(async () =>
+      page.evaluate((key: string) => !!localStorage.getItem(key), ONBOARDING_KEY),
+    { timeout: 10000 }).toBe(true);
     await expect(page.locator('#onboarding-overlay')).toHaveCount(0);
   });
 
   test('overlay does NOT appear on non-dashboard pages', async ({ page }) => {
     await setupNewUser(page);
     await page.goto('/');
-    await page.waitForTimeout(2000);
+    await page.waitForLoadState('networkidle').catch(() => {});
     const overlay = page.locator('#onboarding-overlay');
     const visible = await overlay.isVisible().catch(() => false);
     expect(visible).toBe(false);
@@ -232,34 +232,29 @@ test.describe('D. Navigation — Next', () => {
   test('clicking Next advances to step 2', async ({ page }) => {
     const titleBefore = await page.locator('#onboarding-title').textContent();
     await page.locator('[data-action="onboarding-next"]').click();
-    await page.waitForTimeout(200);
-    const titleAfter = await page.locator('#onboarding-title').textContent();
-    expect(titleAfter).not.toBe(titleBefore);
+    await expect.poll(() => page.locator('#onboarding-title').textContent(), { timeout: 5000 }).not.toBe(titleBefore);
   });
 
   test('Back button becomes visible after advancing', async ({ page }) => {
     await page.locator('[data-action="onboarding-next"]').click();
-    await page.waitForTimeout(200);
-    const prevBtn = page.locator('#onboarding-prev');
-    const visibility = await prevBtn.evaluate((el: HTMLElement) => el.style.visibility);
-    expect(visibility).toBe('visible');
+    await expect.poll(async () =>
+      page.locator('#onboarding-prev').evaluate((el: HTMLElement) => el.style.visibility),
+    { timeout: 5000 }).toBe('visible');
   });
 
   test('progress dot advances on step 2', async ({ page }) => {
     await page.locator('[data-action="onboarding-next"]').click();
-    await page.waitForTimeout(200);
-    const completed = page.locator('#onboarding-progress .progress-dot.completed');
-    const count = await completed.count();
-    expect(count).toBeGreaterThanOrEqual(1);
+    await expect.poll(async () => page.locator('#onboarding-progress .progress-dot.completed').count(),
+    { timeout: 5000 }).toBeGreaterThanOrEqual(1);
   });
 
   test('clicking Next twice shows step 3 content', async ({ page }) => {
+    const title0 = await page.locator('#onboarding-title').textContent();
     await page.locator('[data-action="onboarding-next"]').click();
-    await page.waitForTimeout(200);
+    await expect.poll(() => page.locator('#onboarding-title').textContent(), { timeout: 5000 }).not.toBe(title0);
+    const title1 = await page.locator('#onboarding-title').textContent();
     await page.locator('[data-action="onboarding-next"]').click();
-    await page.waitForTimeout(200);
-    const title = await page.locator('#onboarding-title').textContent();
-    expect(title!.trim().length).toBeGreaterThan(0);
+    await expect.poll(() => page.locator('#onboarding-title').textContent(), { timeout: 5000 }).not.toBe(title1);
   });
 });
 
@@ -277,21 +272,17 @@ test.describe('E. Navigation — Back', () => {
   test('clicking Next then Back returns to step 1', async ({ page }) => {
     const titleBefore = await page.locator('#onboarding-title').textContent();
     await page.locator('[data-action="onboarding-next"]').click();
-    await page.waitForTimeout(200);
+    await expect.poll(() => page.locator('#onboarding-title').textContent(), { timeout: 5000 }).not.toBe(titleBefore);
     await page.locator('[data-action="onboarding-prev"]').click();
-    await page.waitForTimeout(200);
-    const titleAfter = await page.locator('#onboarding-title').textContent();
-    expect(titleAfter).toBe(titleBefore);
+    await expect.poll(() => page.locator('#onboarding-title').textContent(), { timeout: 5000 }).toBe(titleBefore);
   });
 
   test('Back button is hidden again on step 1 after going back', async ({ page }) => {
     await page.locator('[data-action="onboarding-next"]').click();
-    await page.waitForTimeout(200);
     await page.locator('[data-action="onboarding-prev"]').click();
-    await page.waitForTimeout(200);
-    const prevBtn = page.locator('#onboarding-prev');
-    const visibility = await prevBtn.evaluate((el: HTMLElement) => el.style.visibility);
-    expect(visibility).toBe('hidden');
+    await expect.poll(async () =>
+      page.locator('#onboarding-prev').evaluate((el: HTMLElement) => el.style.visibility),
+    { timeout: 5000 }).toBe('hidden');
   });
 });
 
@@ -305,7 +296,6 @@ test.describe('F. Skip Behaviour', () => {
     await page.goto('/dashboard');
     await waitForOverlay(page);
     await page.locator('[data-action="onboarding-skip"]').click();
-    await page.waitForTimeout(500);
     const overlay = page.locator('#onboarding-overlay');
     await expect(overlay).toBeHidden({ timeout: 3000 });
   });
@@ -316,9 +306,9 @@ test.describe('F. Skip Behaviour', () => {
     await page.goto('/dashboard');
     await waitForOverlay(page);
     await page.locator('[data-action="onboarding-skip"]').click();
-    await page.waitForTimeout(500);
-    const stored = await page.evaluate((key: string) => localStorage.getItem(key), ONBOARDING_KEY);
-    expect(stored).not.toBeNull();
+    await expect.poll(async () =>
+      page.evaluate((key: string) => localStorage.getItem(key), ONBOARDING_KEY),
+    { timeout: 10000 }).not.toBeNull();
   });
 
   test('stored skip value has version field', async ({ page }) => {
@@ -327,7 +317,12 @@ test.describe('F. Skip Behaviour', () => {
     await page.goto('/dashboard');
     await waitForOverlay(page);
     await page.locator('[data-action="onboarding-skip"]').click();
-    await page.waitForTimeout(500);
+    await expect.poll(async () =>
+      page.evaluate((key: string) => {
+        const raw = localStorage.getItem(key);
+        return raw ? (JSON.parse(raw) as { version?: string }).version ?? null : null;
+      }, ONBOARDING_KEY),
+    { timeout: 10000 }).toBeTruthy();
     const stored = await page.evaluate((key: string) => {
       const raw = localStorage.getItem(key);
       return raw ? JSON.parse(raw) : null;
@@ -341,7 +336,6 @@ test.describe('F. Skip Behaviour', () => {
     await page.goto('/dashboard');
     await waitForOverlay(page);
     await page.locator('[data-action="onboarding-skip"]').click();
-    await page.waitForTimeout(500);
     await expect(page).toHaveURL(/dashboard/);
   });
 });
@@ -353,7 +347,7 @@ test.describe('G. Complete Flow', () => {
   test('last step Next button shows "Get Started"', async ({ page }) => {
     await setupNewUser(page);
     await mockDashboardApis(page);
-    await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile/api-key/status', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_user_key: true }),
     }));
@@ -365,7 +359,6 @@ test.describe('G. Complete Flow', () => {
       const nextText = await page.locator('[data-action="onboarding-next"]').textContent();
       if (nextText?.includes('Get Started')) break;
       await page.locator('[data-action="onboarding-next"]').click();
-      await page.waitForTimeout(200);
     }
 
     const finalText = await page.locator('[data-action="onboarding-next"]').textContent();
@@ -383,11 +376,9 @@ test.describe('G. Complete Flow', () => {
       const nextText = await page.locator('[data-action="onboarding-next"]').textContent();
       if (nextText?.includes('Get Started')) break;
       await page.locator('[data-action="onboarding-next"]').click();
-      await page.waitForTimeout(200);
     }
 
     await page.locator('[data-action="onboarding-next"]').click();
-    await page.waitForTimeout(500);
     const overlay = page.locator('#onboarding-overlay');
     await expect(overlay).toBeHidden({ timeout: 3000 });
   });
@@ -402,10 +393,14 @@ test.describe('G. Complete Flow', () => {
       const nextText = await page.locator('[data-action="onboarding-next"]').textContent();
       if (nextText?.includes('Get Started')) break;
       await page.locator('[data-action="onboarding-next"]').click();
-      await page.waitForTimeout(200);
     }
     await page.locator('[data-action="onboarding-next"]').click();
-    await page.waitForTimeout(500);
+    await expect.poll(async () =>
+      page.evaluate((key: string) => {
+        const raw = localStorage.getItem(key);
+        return raw ? (JSON.parse(raw) as { version?: string }).version ?? null : null;
+      }, ONBOARDING_KEY),
+    { timeout: 10000 }).toBe('2.0');
 
     const stored = await page.evaluate((key: string) => {
       const raw = localStorage.getItem(key);
@@ -424,7 +419,7 @@ test.describe('H. window.Onboarding API', () => {
     await mockDashboardApis(page);
     await page.goto('/dashboard');
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => typeof (window as any).Onboarding !== 'undefined', undefined, { timeout: 10000 });
   });
 
   test('window.Onboarding is exposed globally', async ({ page }) => {
@@ -449,8 +444,7 @@ test.describe('H. window.Onboarding API', () => {
     });
     await expect(page.locator('#onboarding-overlay').first()).toBeVisible({ timeout: 3000 });
     await page.evaluate(() => (window as any).Onboarding.skip());
-    await page.waitForTimeout(400);
-    await expect(page.locator('#onboarding-overlay')).toHaveCount(0);
+    await expect(page.locator('#onboarding-overlay')).toHaveCount(0, { timeout: 10000 });
   });
 
   test('window.Onboarding.next() advances step', async ({ page }) => {
@@ -459,10 +453,10 @@ test.describe('H. window.Onboarding API', () => {
       await (window as any).Onboarding.checkServerApiKey();
       (window as any).Onboarding.start();
     });
-    await page.waitForTimeout(500);
+    await expect.poll(async () => page.evaluate(() => (window as any).Onboarding.currentStep), { timeout: 10000 }).toBeGreaterThanOrEqual(0);
     const stepBefore = await page.evaluate(() => (window as any).Onboarding.currentStep);
     await page.evaluate(() => (window as any).Onboarding.next());
-    await page.waitForTimeout(300);
+    await expect.poll(async () => page.evaluate(() => (window as any).Onboarding.currentStep), { timeout: 10000 }).toBeGreaterThan(stepBefore);
     const stepAfter = await page.evaluate(() => (window as any).Onboarding.currentStep);
     const overlayVisible = await page.locator('#onboarding-overlay').first().isVisible().catch(() => false);
     expect(stepAfter > stepBefore || !overlayVisible).toBe(true);
@@ -474,18 +468,19 @@ test.describe('H. window.Onboarding API', () => {
       await (window as any).Onboarding.checkServerApiKey();
       (window as any).Onboarding.start();
     });
-    await page.waitForTimeout(500);
+    await expect.poll(async () => page.evaluate(() => (window as any).Onboarding.currentStep), { timeout: 10000 }).toBeGreaterThanOrEqual(0);
+    const stepStart = await page.evaluate(() => (window as any).Onboarding.currentStep);
     await page.evaluate(() => (window as any).Onboarding.next());
-    await page.waitForTimeout(300);
+    await expect.poll(async () => page.evaluate(() => (window as any).Onboarding.currentStep), { timeout: 10000 }).toBeGreaterThan(stepStart);
     const activeMid = await page.locator('.progress-dot.active').count();
     await page.evaluate(() => (window as any).Onboarding.prev());
-    await page.waitForTimeout(300);
+    await expect.poll(async () => page.evaluate(() => (window as any).Onboarding.currentStep), { timeout: 10000 }).toBeLessThanOrEqual(stepStart);
     const activeBack = await page.locator('.progress-dot.active').count();
     expect(activeBack).toBeLessThanOrEqual(activeMid);
   });
 
   test('window.Onboarding.reset() clears localStorage key', async ({ page }) => {
-    await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile/api-key/status', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_user_key: false }),
     }));
@@ -494,8 +489,7 @@ test.describe('H. window.Onboarding API', () => {
       localStorage.setItem('onboarding_completed', JSON.stringify({ version: '2.0', completedAt: new Date().toISOString() }));
       await (window as any).Onboarding.reset();
     });
-    await page.waitForTimeout(1000);
-    await expect(page.locator('#onboarding-overlay').first()).toBeVisible({ timeout: 3000 });
+    await expect(page.locator('#onboarding-overlay').first()).toBeVisible({ timeout: 10000 });
     const stored = await page.evaluate((key: string) => localStorage.getItem(key), ONBOARDING_KEY);
     expect(stored).toBeNull();
   });
@@ -508,7 +502,7 @@ test.describe('I. API Key Step — Conditional', () => {
   test('api-key step appears when server has no key', async ({ page }) => {
     await setupNewUser(page);
     await mockDashboardApis(page);
-    await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile/api-key/status', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_user_key: false }),
     }));
@@ -523,7 +517,6 @@ test.describe('I. API Key Step — Conditional', () => {
       const nextText = await page.locator('[data-action="onboarding-next"]').textContent();
       if (nextText?.includes('Get Started')) break;
       await page.locator('[data-action="onboarding-next"]').click();
-      await page.waitForTimeout(200);
     }
     expect(titles.some(t => /api key|ai provider/i.test(t))).toBe(true);
   });
@@ -531,7 +524,7 @@ test.describe('I. API Key Step — Conditional', () => {
   test('api-key step is skipped when server has key', async ({ page }) => {
     await setupNewUser(page);
     await mockDashboardApis(page);
-    await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile/api-key/status', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ has_user_key: true }),
     }));
@@ -545,7 +538,6 @@ test.describe('I. API Key Step — Conditional', () => {
       const nextText = await page.locator('[data-action="onboarding-next"]').textContent();
       if (nextText?.includes('Get Started')) break;
       await page.locator('[data-action="onboarding-next"]').click();
-      await page.waitForTimeout(200);
     }
     expect(titles.some(t => /api key|ai provider/i.test(t))).toBe(false);
   });

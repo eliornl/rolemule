@@ -3,7 +3,7 @@ import { getApiBase, getAuthToken, getLoginUrl } from '../shared/auth';
 import { el, inputEl } from './dom';
 import { loadModelPreference, populateModelSelect } from './preferences';
 import { showAlert } from './notify';
-import type { ApiKeyStatusResponse, ApiKeyValidateResponse } from './types';
+import type { ApiKeyStatusResponse, ApiKeyValidateResponse, LlmUsageResponse } from './types';
 
 const PROVIDER_KEY_LINKS: Record<string, { label: string; href: string; subtitle: string }> = {
   gemini: {
@@ -69,6 +69,37 @@ export async function loadApiKeyStatus(): Promise<void> {
     console.error('Error loading API key status:', error);
     const statusEl = el('apiKeyStatusText');
     if (statusEl) statusEl.textContent = 'Error loading status';
+  }
+}
+
+export async function loadLlmUsage(): Promise<void> {
+  const card = el('llmUsageCard');
+  const body = el('llmUsageBody');
+  if (!card || !body) return;
+  try {
+    const response = await fetch(`${getApiBase()}/profile/llm-usage`, {
+      headers: { Authorization: `Bearer ${getAuthToken()}` },
+    });
+    if (!response.ok) return;
+    const data = (await response.json()) as LlmUsageResponse;
+    const fmt = (n: number | undefined): string => (n ?? 0).toLocaleString();
+    const rows = Object.entries(data.by_model ?? {})
+      .map(
+        ([model, entry]) =>
+          `<div class="d-flex justify-content-between gap-3">` +
+          `<span>${escapeHtml(model)}</span>` +
+          `<span class="text-muted">${fmt(entry.calls)} calls · ${fmt(entry.input_tokens)} in · ${fmt(entry.output_tokens)} out</span>` +
+          `</div>`,
+      )
+      .join('');
+    body.innerHTML =
+      `<div class="mb-2"><strong>${fmt(data.total_calls)}</strong> calls · ` +
+      `<strong>${fmt(data.total_input_tokens)}</strong> input tokens · ` +
+      `<strong>${fmt(data.total_output_tokens)}</strong> output tokens</div>` +
+      (rows || '<div class="text-muted">No LLM calls recorded yet.</div>');
+    card.classList.remove('is-hidden');
+  } catch {
+    card.classList.add('is-hidden');
   }
 }
 

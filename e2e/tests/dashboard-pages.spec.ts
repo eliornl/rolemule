@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import { setupAuth as seedBaseAuth, setupWebSocketMock, setupToolsMocks, buildMockGetProfileResponse, isMockedE2E } from '../utils/api-mocks';
 
 /**
@@ -109,28 +109,28 @@ const MOCK_APPS_RESPONSE = {
 /**
  * Seed auth + network isolation, then override applications endpoints with richer dashboard test data.
  */
-async function setupAuth(page: any) {
+async function setupAuth(page: Page) {
   if (isMockedE2E) {
     await setupWebSocketMock(page);
   }
   await seedBaseAuth(page);
 
   // Mock profile endpoint (syncProfileCompletionFromApi reads completion_status)
-  await page.route('**/api/v1/profile**', (route: any) => route.fulfill({
+  await page.route('**/api/v1/profile**', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify(buildMockGetProfileResponse()),
   }));
 
   // Mock applications list
-  await page.route('**/api/v1/applications**', (route: any) => route.fulfill({
+  await page.route('**/api/v1/applications**', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify(MOCK_APPS_RESPONSE),
   }));
 
   // Mock stats endpoint if called
-  await page.route('**/api/v1/applications/stats**', (route: any) => route.fulfill({
+  await page.route('**/api/v1/applications/stats**', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ total: 5, applied: 3, interviews: 1, response_rate: 33 }),
@@ -347,7 +347,7 @@ test.describe('1. Dashboard Home', () => {
       } else {
         await seedBaseAuth(page);
       }
-      await page.route('**/api/v1/applications**', (route: any) => route.fulfill({
+      await page.route('**/api/v1/applications**', (route) => route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ applications: [], total: 0, page: 1, per_page: 10, pages: 0 }),
@@ -356,7 +356,7 @@ test.describe('1. Dashboard Home', () => {
 
       await page.goto('/dashboard');
       // Wait for applications list to settle
-      await page.waitForTimeout(1500);
+      await expect(page.locator('#applicationsList')).toBeAttached({ timeout: 10000 });
       const emptyState = page.locator('.empty-state');
       const count = await emptyState.count();
       // Either an empty-state element or the list is just empty
@@ -528,9 +528,7 @@ test.describe('2. New Application Page', () => {
 
     test('character counter updates as user types', async ({ page }) => {
       await page.locator('#jobDescription').fill('Hello World');
-      await page.waitForTimeout(200);
-      const count = await page.locator('#descriptionCount').textContent();
-      expect(count).toMatch(/1[01]/);
+      await expect.poll(() => page.locator('#descriptionCount').textContent(), { timeout: 5000 }).toMatch(/1[01]/);
     });
 
     test('description error container exists', async ({ page }) => {
@@ -1121,7 +1119,7 @@ test.describe('1J. Application Cards (With Data)', () => {
     await setupAuth(page);
     await page.goto('/dashboard');
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(600);
+    await expect(page.locator('#applicationsList')).toBeAttached({ timeout: 10000 });
   });
 
   test('applicationsList container is attached to DOM', async ({ page }) => {
@@ -1135,7 +1133,7 @@ test.describe('1J. Application Cards (With Data)', () => {
   test('applications list does not show a JS error overlay', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', err => errors.push(err.message));
-    await page.waitForTimeout(500);
+    await expect(page.locator('#applicationsList')).toBeAttached({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 
@@ -1181,7 +1179,7 @@ test.describe('1K. Dashboard Stat Values & Viewport', () => {
     await setupAuth(page);
     await page.goto('/dashboard');
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(400);
+    await expect(page.locator('#totalApplications')).toBeAttached({ timeout: 10000 });
   });
 
   test('totalApplications element is attached', async ({ page }) => {
@@ -1352,7 +1350,7 @@ test.describe('4H. Career Tools — Follow-up Email Form', () => {
     await page.goto('/dashboard/tools');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('[data-tool="followup"]').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#followupSection')).toBeVisible({ timeout: 10000 });
   });
 
   test('#followupSection becomes visible when tab clicked', async ({ page }) => {
@@ -1392,7 +1390,7 @@ test.describe('4I. Career Tools — Salary Coach Form', () => {
     await page.goto('/dashboard/tools');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('[data-tool="salary"]').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('#salarySection')).toBeVisible({ timeout: 10000 });
   });
 
   test('#salarySection becomes visible when tab clicked', async ({ page }) => {
@@ -1453,8 +1451,8 @@ test.describe('4J. Career Tools — Copy Button Pattern', () => {
 test.describe('5A. Dashboard Application List Extended', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuth(page);
-    await page.route('**/api/v1/profile**', (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(buildMockGetProfileResponse()) }));
-    await page.route('**/api/v1/applications**', (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_APPS_RESPONSE) }));
+    await page.route('**/api/v1/profile**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(buildMockGetProfileResponse()) }));
+    await page.route('**/api/v1/applications**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_APPS_RESPONSE) }));
     await page.goto('/dashboard');
     await page.waitForLoadState('domcontentloaded');
   });
@@ -1498,10 +1496,10 @@ test.describe('5A. Dashboard Application List Extended', () => {
 // 1Z. DASHBOARD ACTIONS — status tracking + delete (mocked, stateful)
 // ---------------------------------------------------------------------------
 test.describe('1Z. Dashboard Actions', () => {
-  function statefulApps(page: any, state: { statusBody: unknown; deleted: boolean }) {
+  function statefulApps(page: Page, state: { statusBody: unknown; deleted: boolean }) {
     const app: Record<string, unknown> = { ...MOCK_APP };
     let alive = true;
-    return page.route('**/api/v1/applications/**', async (route: any) => {
+    return page.route('**/api/v1/applications/**', async (route) => {
       const url = route.request().url();
       const method = route.request().method();
       const fulfill = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -1522,7 +1520,7 @@ test.describe('1Z. Dashboard Actions', () => {
     });
   }
 
-  async function dismissOnboarding(page: any) {
+  async function dismissOnboarding(page: Page) {
     // Suppress before page scripts run — removing the overlay afterwards
     // races the onboarding manager re-rendering it.
     await page.addInitScript(() => {
@@ -1575,7 +1573,7 @@ test.describe('4Z. Career Tools — Submit Renders Output', () => {
     await page.waitForLoadState('domcontentloaded');
   });
 
-  async function openTool(page: any, tool: string, section: string) {
+  async function openTool(page: Page, tool: string, section: string) {
     await expect(async () => {
       await page.locator(`[data-tool="${tool}"]`).click();
       await expect(page.locator(`#${section}`)).toBeVisible({ timeout: 1000 });

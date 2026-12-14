@@ -105,9 +105,10 @@ def test_format_url_signals_block_job_board() -> None:
     assert "job board" in block.lower()
 
 
-def test_should_skip_medium_confidence_returns_false() -> None:
+def test_should_skip_medium_confidence_returns_true() -> None:
+    # MEDIUM now skips the extra disambiguation LLM call (rule-based resolution is used).
     job_analysis = {"company_name_confidence": "MEDIUM", "employer_type": "direct"}
-    assert should_skip_disambiguation_step("Datadog", job_analysis, {"url_domain": "lever:dd"}) is False
+    assert should_skip_disambiguation_step("Datadog", job_analysis, {"url_domain": "lever:dd"}) is True
 
 
 def test_should_skip_staffing_agency_returns_false() -> None:

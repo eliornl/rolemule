@@ -51,9 +51,7 @@ test.describe('WebSocket Communication', () => {
       await page.waitForLoadState('networkidle');
 
       await page.context().setOffline(true);
-      await page.waitForTimeout(1000);
       await page.context().setOffline(false);
-      await page.waitForTimeout(1000);
 
       const body = page.locator('body');
       await expect(body).toBeVisible();
@@ -125,10 +123,19 @@ test.describe('WebSocket Communication', () => {
       await page2.goto('/dashboard').catch(() => {});
       await page2.waitForLoadState('domcontentloaded').catch(() => {});
 
-      await page1.evaluate(() => {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('authToken');
-      });
+      // Page 1 may still be self-navigating from the dashboard load chain —
+      // retry the removal until an evaluate survives and confirms it's gone.
+      await expect.poll(async () => {
+        try {
+          return await page1.evaluate(() => {
+            localStorage.removeItem('access_token');
+            localStorage.removeItem('authToken');
+            return localStorage.getItem('access_token') === null;
+          });
+        } catch {
+          return false;
+        }
+      }, { timeout: 15000 }).toBe(true);
 
       await page1.goto('/dashboard').catch(() => {});
       await page1.waitForURL(/login/, { timeout: 15000 });
@@ -185,7 +192,7 @@ test.describe('WebSocket Connection Behaviour', () => {
   });
 
   test('workflow page does not redirect to login with valid token', async ({ page }) => {
-    await page.route('**/api/v1/workflow/status/**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/workflow/status/**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'processing', progress: 30 }),
     }));
@@ -202,13 +209,13 @@ test.describe('WebSocket Connection Behaviour', () => {
 
   test('workflow processing state shows loading indicator', async ({ page }) => {
     const SESSION = 'ws-test-session-1';
-    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'processing', progress: 50, current_agent: 'job_analyst' }),
     }));
     await page.goto(`/dashboard/application/${SESSION}`);
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(2000);
+    await expect(page.locator('#mainContent')).toBeVisible({ timeout: 10000 });
     // Processing state should show a progress or loading element
     const loader = page.locator('.progress, [class*="loading"], [class*="processing"], #loadingState').first();
     await expect(loader).toBeAttached();
@@ -216,11 +223,11 @@ test.describe('WebSocket Connection Behaviour', () => {
 
   test('workflow completed state hides loading and shows content', async ({ page }) => {
     const SESSION = 'ws-test-session-2';
-    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'completed' }),
     }));
-    await page.route(`**/api/v1/workflow/results/${SESSION}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/results/${SESSION}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({
         job_analysis: { job_title: 'Engineer', company_name: 'Corp', required_skills: [], nice_to_have_skills: [] },
@@ -232,20 +239,20 @@ test.describe('WebSocket Connection Behaviour', () => {
       }),
     }));
     await page.goto(`/dashboard/application/${SESSION}`);
-    await page.waitForTimeout(4000);
+    await expect(page.locator('#mainContent')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('body')).toBeVisible();
   });
 
   test('workflow failed state does not crash the page', async ({ page }) => {
     const SESSION = 'ws-test-session-3';
-    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'failed', error: 'Workflow error' }),
     }));
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(`/dashboard/application/${SESSION}`);
-    await page.waitForTimeout(3000);
+    await expect(page.locator('#mainContent')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('body')).toBeVisible();
     expect(errors.length).toBe(0);
   });
@@ -261,26 +268,26 @@ test.describe('Progress Polling (Mocked)', () => {
 
   test('workflow 0% progress is rendered without errors', async ({ page }) => {
     const SESSION = 'poll-session-0';
-    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'processing', progress: 0 }),
     }));
     await page.goto(`/dashboard/application/${SESSION}`);
-    await page.waitForTimeout(2000);
+    await expect(page.locator('#mainContent')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('body')).toBeVisible();
   });
 
   test('workflow 100% progress (completed) transitions gracefully', async ({ page }) => {
     const SESSION = 'poll-session-100';
     let callCount = 0;
-    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route: any) => {
+    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route) => {
       callCount++;
       route.fulfill({
         status: 200, contentType: 'application/json',
         body: JSON.stringify({ status: callCount < 2 ? 'processing' : 'completed', progress: callCount < 2 ? 80 : 100 }),
       });
     });
-    await page.route(`**/api/v1/workflow/results/${SESSION}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/results/${SESSION}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({
         job_analysis: { job_title: 'Dev', company_name: 'Corp', required_skills: [], nice_to_have_skills: [] },
@@ -292,20 +299,21 @@ test.describe('Progress Polling (Mocked)', () => {
       }),
     }));
     await page.goto(`/dashboard/application/${SESSION}`);
-    await page.waitForTimeout(5000);
+    await expect(page.locator('#mainContent')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('body')).toBeVisible();
   });
 
   test('workflow with unknown status does not crash', async ({ page }) => {
     const SESSION = 'poll-session-unknown';
-    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route: any) => route.fulfill({
+    await page.route(`**/api/v1/workflow/status/${SESSION}`, (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ status: 'pending', progress: 0 }),
     }));
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(`/dashboard/application/${SESSION}`);
-    await page.waitForTimeout(2000);
+    // 'pending' status stays in the loading view (#mainContent hidden) — wait for the loader
+    await expect(page.locator('.progress, [class*="loading"], [class*="processing"], #loadingState').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 });
@@ -323,58 +331,56 @@ test.describe('Network Resilience (Mocked)', () => {
     await page.goto('/dashboard');
     await page.waitForLoadState('domcontentloaded');
     await page.context().setOffline(true);
-    await page.waitForTimeout(500);
     await page.context().setOffline(false);
-    await page.waitForTimeout(500);
     await expect(page.locator('body')).toBeVisible();
   });
 
   test('API 503 response does not crash the page', async ({ page }) => {
-    await page.route('**/api/v1/profile', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile', (route) => route.fulfill({
       status: 503, contentType: 'application/json',
       body: JSON.stringify({ detail: 'Service unavailable' }),
     }));
-    await page.route('**/api/v1/applications**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/applications**', (route) => route.fulfill({
       status: 503, contentType: 'application/json',
       body: JSON.stringify({ detail: 'Service unavailable' }),
     }));
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/dashboard');
-    await page.waitForTimeout(2000);
+    await expect(page.locator('nav.navbar').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
     await expect(page.locator('body')).toBeVisible();
   });
 
   test('aborted network request does not crash the page', async ({ page }) => {
-    await page.route('**/api/v1/profile', (route: any) => route.abort('failed'));
-    await page.route('**/api/v1/applications**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/profile', (route) => route.abort('failed'));
+    await page.route('**/api/v1/applications**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ applications: [], total: 0 }),
     }));
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/dashboard');
-    await page.waitForTimeout(2000);
+    await expect(page.locator('nav.navbar').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 
   test('slow API response (2s delay) does not crash', async ({ page }) => {
-    await page.route('**/api/v1/profile', async (route: any) => {
+    await page.route('**/api/v1/profile', async (route) => {
       await new Promise(r => setTimeout(r, 2000));
       route.fulfill({
         status: 200, contentType: 'application/json',
         body: JSON.stringify({ name: 'Test User', email: 'test@example.com' }),
       });
     });
-    await page.route('**/api/v1/applications**', (route: any) => route.fulfill({
+    await page.route('**/api/v1/applications**', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ applications: [], total: 0 }),
     }));
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/dashboard');
-    await page.waitForTimeout(4000);
+    await expect(page.locator('nav.navbar').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 });

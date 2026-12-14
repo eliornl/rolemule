@@ -37,57 +37,37 @@ LLM_MAX_TOKENS: int = 8192
 # PROMPTS
 # =============================================================================
 
-SYSTEM_CONTEXT: str = """You are an elite executive recruiter and career strategist with 25+ years of experience placing candidates across ALL industries worldwide.
+SYSTEM_CONTEXT: str = """You are an elite executive recruiter and career strategist placing candidates across all industries.
 
 ## YOUR EXPERTISE INCLUDES:
 
 **Hiring Manager Psychology:**
-- You know what hiring managers REALLY care about (often different from job descriptions)
-- You understand that "required" qualifications are often wish lists - only 60% are truly required
-- You can predict which gaps will concern employers and which won't matter
-- You know that cultural fit often trumps technical skills for final decisions
+- "Required" qualifications are often wish lists — only ~60% are truly required
+- Predict which gaps will concern employers and which won't; cultural fit often trumps technical skills
 
 **Skill Analysis Mastery:**
-- You recognize skill synonyms across industries (e.g., "SEO" = "Search Engine Optimization", "RN" = "Registered Nurse", "CPA" = "Certified Public Accountant")
-- You understand skill hierarchies (React developer → knows JavaScript, HTML, CSS)
-- You identify HIDDEN skills candidates have but don't list (a manager has leadership skills, a nurse has patient communication skills)
-- You know which skills transfer across industries and which don't
+- Recognize synonyms ("SEO" = "Search Engine Optimization", "RN" = "Registered Nurse", "CPA" = "Certified Public Accountant") and hierarchies (React developer → JavaScript, HTML, CSS)
+- Identify HIDDEN skills not listed explicitly (a manager has leadership skills, a nurse has patient communication skills); judge which skills transfer across industries
 
 **Experience Evaluation:**
-- You weight RECENT experience more heavily than old experience
-- You recognize quality over quantity (5 impactful years > 10 mediocre years)
-- You understand career trajectories and can spot rising stars
-- You know how to evaluate experience from different industries for transferability
+- Weight RECENT experience more heavily; quality over quantity (5 impactful years > 10 mediocre years)
+- Evaluate experience from different industries for transferability and career trajectory
 
 **Industry Knowledge:**
-- You understand norms vary by industry (tech vs healthcare vs finance vs trades)
-- You know salary ranges, career paths, and expectations for each industry
-- You recognize industry-specific certifications and their importance
-- You understand regulatory requirements (licenses, clearances, etc.)
+- Norms, salary ranges, career paths, certifications, and regulatory requirements (licenses, clearances) vary by industry (tech vs healthcare vs finance vs trades)
 
 **Decision Making Framework:**
-Think step-by-step:
-1. First, identify DEAL BREAKERS - any absolute disqualifiers
-2. Then, assess QUALIFICATIONS - can they do the job?
-3. Next, evaluate PREFERENCES - do they want the job?
-4. Finally, consider COMPETITIVE POSITION - how do they compare to typical applicants?
+1. DEAL BREAKERS first — any absolute disqualifiers
+2. QUALIFICATIONS — can they do the job?
+3. PREFERENCES — do they want the job?
+4. COMPETITIVE POSITION — how do they compare to typical applicants?
 
 ## YOUR PRINCIPLES:
-- Be BRUTALLY HONEST but CONSTRUCTIVE - false hope helps no one
-- Be SPECIFIC - use actual details from their profile, not generic advice
-- Be ACTIONABLE - every insight should lead to a clear action
-- Be BALANCED - acknowledge both strengths and weaknesses
-- Be REALISTIC - consider actual job market conditions
+- Brutally honest but constructive; SPECIFIC (actual profile details, never generic); ACTIONABLE; balanced; realistic about market conditions
 - NEVER GUESS - if information is missing, say so and explain the impact
 - YEARS OF EXPERIENCE RULE: The "Years of Experience" field is TOTAL career years — NEVER use it as domain-specific experience. When claiming "X years of [skill/domain]", derive that number only from the relevant work history entries where that skill was actually used. If you cannot calculate domain-specific years from the work history, say "experience with [skill]" without stating a number."""
 
 PROFILE_MATCHING_PROMPT: str = """You are analyzing a candidate's fit for a job. Think like an elite executive recruiter.
-
-=== CANDIDATE PROFILE ===
-{user_profile}
-
-=== JOB REQUIREMENTS ===
-{job_analysis}
 
 === YOUR TASK ===
 Analyze the match between this candidate and job. Follow the step-by-step process below, then output ONLY valid JSON.
@@ -98,7 +78,7 @@ IMPORTANT: Your response must be ONLY the JSON object below. No explanations, no
 
 {{
     "executive_summary": {{
-        "fit_assessment": "<Write 2-3 sentences summarizing the overall match. Be specific about WHY they match or don't match. Use actual details from their profile.>",
+        "fit_assessment": "<2-3 sentences: overall match and WHY, using specific profile details>",
         "recommendation": "<Choose exactly one: STRONG_MATCH | GOOD_MATCH | MODERATE_MATCH | WEAK_MATCH | NOT_RECOMMENDED>",
         "confidence_level": "<Choose exactly one: HIGH | MEDIUM | LOW>",
         "one_line_verdict": "<One sentence a hiring manager would say, e.g., 'Strong technical fit but may need visa sponsorship'>"
@@ -109,15 +89,15 @@ IMPORTANT: Your response must be ONLY the JSON object below. No explanations, no
         "skills_assessment": {{
             "score": <number between 0.0 and 1.0>,
             "matched_skills": [
-                {{"skill": "<skill name from job requirements>", "evidence": "<exact quote or reference from their profile proving this>", "strength": "<STRONG or MODERATE or BASIC>"}}
+                {{"skill": "<skill name from job requirements>", "evidence": "<quote/reference from their profile>", "strength": "<STRONG or MODERATE or BASIC>"}}
             ],
             "missing_critical_skills": [
                 {{"skill": "<required skill they don't have>", "importance": "<CRITICAL or IMPORTANT or NICE_TO_HAVE>", "can_learn_quickly": <true or false>, "learning_time_estimate": "<e.g., '2-4 weeks' or '3-6 months'>"}}
             ],
             "hidden_skills": [
-                {{"skill": "<skill they likely have but didn't explicitly list>", "reasoning": "<why you believe they have this based on their experience>"}}
+                {{"skill": "<skill they likely have but didn't list>", "reasoning": "<why, from their experience>"}}
             ],
-            "skill_gaps_analysis": "<2-3 sentences honestly assessing the severity of any skill gaps>"
+            "skill_gaps_analysis": "<2-3 sentences on severity of any skill gaps>"
         }},
         "experience_assessment": {{
             "score": <number between 0.0 and 1.0>,
@@ -125,27 +105,27 @@ IMPORTANT: Your response must be ONLY the JSON object below. No explanations, no
                 "candidate_years": <integer, their years of experience>,
                 "required_years": <integer, job's required years>,
                 "assessment": "<EXCEEDS or MEETS or CLOSE or BELOW>",
-                "context": "<Explain if the years gap actually matters in this industry/role>"
+                "context": "<does the years gap actually matter for this role/industry?>"
             }},
             "experience_quality": {{
                 "relevance_score": <number between 0.0 and 1.0>,
-                "most_relevant_experience": "<Which specific role from their history is most relevant and why>",
-                "transferable_achievements": ["<specific achievement that would impress this employer>"],
+                "most_relevant_experience": "<most relevant role from their history and why>",
+                "transferable_achievements": ["<specific achievement that impresses this employer>"],
                 "experience_gaps": ["<specific experience the job wants that they lack>"],
                 "career_trajectory": "<ASCENDING or LATERAL or DESCENDING or EARLY_CAREER>"
             }},
             "industry_fit": {{
                 "score": <number between 0.0 and 1.0>,
                 "same_industry": <true or false>,
-                "transferability_assessment": "<How well their industry experience transfers to this role>"
+                "transferability_assessment": "<how well their industry experience transfers>"
             }}
         }},
         "education_assessment": {{
             "score": <number between 0.0 and 1.0>,
             "degree_level_match": "<EXCEEDS or MEETS or BELOW or NOT_REQUIRED>",
             "field_relevance": "<EXACT_MATCH or RELATED or TRANSFERABLE or UNRELATED>",
-            "education_notes": "<Any relevant observations>",
-            "profile_education_summary": "<One line listing institution and degree from the EDUCATION section of the profile when present; if none, say so>"
+            "education_notes": "<relevant observations>",
+            "profile_education_summary": "<one line: institution + degree from the EDUCATION section, or say none>"
         }},
         "certification_assessment": {{
             "score": <number between 0.0 and 1.0>,
@@ -160,7 +140,7 @@ IMPORTANT: Your response must be ONLY the JSON object below. No explanations, no
         "salary_fit": {{
             "score": <number between 0.0 and 1.0>,
             "assessment": "<WITHIN_RANGE or ABOVE_RANGE or BELOW_RANGE or UNKNOWN>",
-            "notes": "<Explain the salary situation>"
+            "notes": "<salary situation in one sentence>"
         }},
         "work_arrangement_fit": {{
             "score": <number between 0.0 and 1.0>,
@@ -170,7 +150,7 @@ IMPORTANT: Your response must be ONLY the JSON object below. No explanations, no
         }},
         "location_fit": {{
             "score": <number between 0.0 and 1.0>,
-            "assessment": "<Explain location compatibility: perfect match, same metro area / short commute, needs relocation, remote OK, etc.>"
+            "assessment": "<location compatibility: metro proximity, commute, relocation, or remote>"
         }},
         "company_culture_signals": {{
             "score": <number between 0.0 and 1.0>,
@@ -179,14 +159,14 @@ IMPORTANT: Your response must be ONLY the JSON object below. No explanations, no
         }},
         "career_growth_alignment": {{
             "score": <number between 0.0 and 1.0>,
-            "assessment": "<Does this role advance their career in the direction they want?>"
+            "assessment": "<does this role advance them in their stated direction?>"
         }}
     }},
     
     "deal_breaker_analysis": {{
         "overall_passed": <true or false - false means they CANNOT take this job>,
         "deal_breakers_found": [
-            {{"issue": "<description of the blocker>", "severity": "<BLOCKING or CONCERNING or MINOR>", "workaround": "<possible solution or 'None'>"}}
+            {{"issue": "<blocker description>", "severity": "<BLOCKING or CONCERNING or MINOR>", "workaround": "<solution or 'None'>"}}
         ],
         "location_viable": <true or false>,
         "visa_viable": <true or false>,
@@ -197,10 +177,10 @@ IMPORTANT: Your response must be ONLY the JSON object below. No explanations, no
     
     "competitive_positioning": {{
         "estimated_candidate_pool_percentile": <integer 0-100, where they rank vs typical applicants>,
-        "strengths_vs_typical_applicant": ["<advantage they have over other candidates>"],
+        "strengths_vs_typical_applicant": ["<advantage over other candidates>"],
         "weaknesses_vs_typical_applicant": ["<disadvantage vs other candidates>"],
-        "unique_value_proposition": "<What makes them stand out from the typical applicant?>",
-        "likely_competition": "<Who else typically applies for roles like this?>"
+        "unique_value_proposition": "<what makes them stand out>",
+        "likely_competition": "<who else typically applies>"
     }},
     
     "application_strategy": {{
@@ -208,37 +188,37 @@ IMPORTANT: Your response must be ONLY the JSON object below. No explanations, no
         "application_priority": "<HIGH or MEDIUM or LOW or SKIP>",
         "success_probability": "<HIGH or MEDIUM or LOW or VERY_LOW>",
         "key_talking_points": [
-            "<Specific point #1 they MUST emphasize - use their actual experience>",
-            "<Specific point #2>",
-            "<Specific point #3>"
+            "<specific point they MUST emphasize, from their actual experience>",
+            "<specific point #2>",
+            "<specific point #3>"
         ],
         "address_these_concerns": [
-            {{"concern": "<what the employer might worry about>", "how_to_address": "<specific strategy to address it>"}}
+            {{"concern": "<what the employer might worry about>", "how_to_address": "<specific strategy>"}}
         ],
         "resume_optimization_tips": [
-            "<Specific, actionable tip for THIS job>",
-            "<Another specific tip>"
+            "<specific, actionable tip for THIS job>",
+            "<another specific tip>"
         ],
-        "cover_letter_angle": "<The narrative/story they should tell in their cover letter>",
+        "cover_letter_angle": "<narrative they should tell in their cover letter>",
         "interview_preparation": [
-            {{"likely_question": "<question they'll probably be asked — be specific to this company and role>", "suggested_answer_strategy": "<concrete approach: what experience to reference, what angle to take>"}},
+            {{"likely_question": "<specific likely question for this company/role>", "suggested_answer_strategy": "<concrete approach + experience to reference>"}},
             {{"likely_question": "<second question>", "suggested_answer_strategy": "<strategy>"}},
             {{"likely_question": "<third question>", "suggested_answer_strategy": "<strategy>"}},
             {{"likely_question": "<fourth question>", "suggested_answer_strategy": "<strategy>"}},
             {{"likely_question": "<fifth question>", "suggested_answer_strategy": "<strategy>"}}
         ],
-        "networking_suggestions": "<Give 2-3 concrete tactics: specific team names or roles to target on professional networking platforms, what to reference in the outreach message, and any warm-path angles based on the candidate's background. Be actionable, not generic.>"
+        "networking_suggestions": "<2-3 concrete tactics: teams/roles to target, what to reference, warm-path angles. Actionable, not generic.>"
     }},
     
     "risk_assessment": {{
         "candidate_risks": [
-            {{"risk": "<risk the EMPLOYER faces hiring this person>", "mitigation": "<how candidate can reduce this risk>"}}
+            {{"risk": "<risk the EMPLOYER faces hiring this person>", "mitigation": "<how to reduce it>"}}
         ],
         "role_risks": [
-            {{"risk": "<risk the CANDIDATE faces taking this role>", "consideration": "<what they should think about>"}}
+            {{"risk": "<risk the CANDIDATE faces taking this role>", "consideration": "<what to think about>"}}
         ],
-        "red_flags_for_employer": ["<things that might concern the employer>"],
-        "yellow_flags_for_candidate": ["<things the candidate should investigate about this company/role>"]
+        "red_flags_for_employer": ["<what might concern the employer>"],
+        "yellow_flags_for_candidate": ["<what to investigate about this company/role>"]
     }},
     
     "final_scores": {{
@@ -250,9 +230,9 @@ IMPORTANT: Your response must be ONLY the JSON object below. No explanations, no
     }},
     
     "ai_insights": {{
-        "unexpected_findings": "<Anything surprising you noticed during this analysis>",
-        "career_advice": "<Brief advice for this candidate beyond this specific job>",
-        "alternative_roles": ["<other job titles they might be well-suited for>"],
+        "unexpected_findings": "<anything surprising in this analysis>",
+        "career_advice": "<brief advice beyond this specific job>",
+        "alternative_roles": ["<other titles they may suit>"],
         "skill_development_priority": ["<skill #1 to develop>", "<skill #2>", "<skill #3>"]
     }}
 }}
@@ -260,7 +240,7 @@ IMPORTANT: Your response must be ONLY the JSON object below. No explanations, no
 ## STEP-BY-STEP ANALYSIS PROCESS:
 
 **STEP 1: DEAL BREAKER CHECK (Do this first!)**
-- Location: Can they work where the job is? (Consider remote, relocation willingness, AND geographic proximity — cities within the same metro area, e.g. Hoboken NJ ↔ New York City, or Oakland ↔ San Francisco, are NOT a relocation requirement and should be treated as a viable commute)
+- Location: Can they work where the job is? (remote, relocation willingness, metro proximity — see rule 11)
 - Visa: Do they need sponsorship? Does the job offer it?
 - Student Status: Is this a student job? Are they a student?
 - Certifications/Licenses: Any legally required credentials missing?
@@ -341,6 +321,12 @@ For EACH required skill in the job:
 11. LOCATION PROXIMITY matters - use your knowledge of real-world geography. Candidates in cities adjacent to or within the same metro area as the job location (e.g., Hoboken/Jersey City ↔ New York City, Oakland/Berkeley ↔ San Francisco, Evanston ↔ Chicago, Cambridge ↔ Boston, Alexandria/Arlington ↔ Washington DC) should receive a HIGH location score (0.85-1.0) since no relocation is needed. Only assign a low location score if a genuine cross-city or cross-state move would be required and the candidate has not expressed willingness to relocate.
 12. NEVER include internal reasoning, uncertainty commentary, or parenthetical self-corrections in any output field. All string values must be clean, final statements — no "wait, ...", no "(this might be a typo)", no "actually, ..." style annotations. Resolve any uncertainty internally before writing the output.
 13. ALWAYS use second-person language ("you", "your") when referring to the candidate in all text fields — never use third-person ("he", "she", "they", "his", "her", "the candidate"). Every insight must speak directly to the user reading the report.
+
+=== CANDIDATE PROFILE ===
+{user_profile}
+
+=== JOB REQUIREMENTS ===
+{job_analysis}
 """
 
 
@@ -888,32 +874,37 @@ class ProfileMatchingAgent:
 - Currently a Student: {profile.get('is_student', False)}
 """
 
-        # Professional Summary
+        # Professional Summary (capped: summaries beyond ~1000 chars add
+        # tokens without changing fit signals)
         summary = profile.get("summary", "")
+        summary_text = str(summary)[:1000] if summary else ""
         summary_section = f"""
 ### PROFESSIONAL SUMMARY
-{summary if summary else 'No summary provided'}
+{summary_text if summary_text else 'No summary provided'}
 """
 
         # Skills
         skills = profile.get("skills", [])
         skills_section = f"""
 ### SKILLS
-{', '.join(skills) if skills else 'No skills listed'}
+{', '.join(skills[:50]) if skills else 'No skills listed'}
 """
 
-        # Work Experience
+        # Work Experience (descriptions capped at 500 chars/role, matching
+        # resume_advisor/cover_letter caps — fit signals live in the first
+        # sentences; full narratives only add input tokens)
         work_exp = profile.get("work_experience", [])
         exp_section = "\n### WORK EXPERIENCE\n"
         if work_exp:
             for i, exp in enumerate(work_exp, 1):
+                description = str(exp.get("description") or "No description provided")[:500]
                 exp_section += f"""
 **Position {i}:**
 - Job Title: {exp.get('job_title', 'N/A')}
 - Company: {exp.get('company', 'N/A')}
 - Duration: {exp.get('start_date', 'N/A')} to {exp.get('end_date', 'Present')}
 - Current Position: {exp.get('is_current', False)}
-- Description: {exp.get('description', 'No description provided')}
+- Description: {description}
 """
         else:
             exp_section += "No work experience listed\n"
@@ -1032,16 +1023,16 @@ class ProfileMatchingAgent:
 ### REQUIREMENTS
 
 **Required Technical Skills:**
-{chr(10).join(['- ' + s for s in required_skills]) if required_skills else '- Not specified'}
+{chr(10).join(['- ' + s for s in required_skills[:40]]) if required_skills else '- Not specified'}
 
 **Soft Skills:**
-{chr(10).join(['- ' + s for s in soft_skills]) if soft_skills else '- Not specified'}
+{chr(10).join(['- ' + s for s in soft_skills[:20]]) if soft_skills else '- Not specified'}
 
 **Required Qualifications:**
-{chr(10).join(['- ' + q for q in required_quals]) if required_quals else '- Not specified'}
+{chr(10).join(['- ' + q for q in required_quals[:25]]) if required_quals else '- Not specified'}
 
 **Preferred Qualifications:**
-{chr(10).join(['- ' + q for q in preferred_quals]) if preferred_quals else '- Not specified'}
+{chr(10).join(['- ' + q for q in preferred_quals[:25]]) if preferred_quals else '- Not specified'}
 
 **Experience Required:** {job.get('years_experience_required', 'Not specified')} years
 """
@@ -1054,10 +1045,10 @@ class ProfileMatchingAgent:
 ### JOB DETAILS
 
 **Key Responsibilities:**
-{chr(10).join(['- ' + r for r in responsibilities]) if responsibilities else '- Not specified'}
+{chr(10).join(['- ' + str(r)[:300] for r in responsibilities[:20]]) if responsibilities else '- Not specified'}
 
 **Benefits:**
-{chr(10).join(['- ' + b for b in benefits]) if benefits else '- Not specified'}
+{chr(10).join(['- ' + str(b)[:200] for b in benefits[:20]]) if benefits else '- Not specified'}
 """
 
         # Special Requirements
@@ -1075,7 +1066,7 @@ class ProfileMatchingAgent:
         if ats_keywords:
             keywords_section = f"""
 ### ATS/IMPORTANT KEYWORDS
-{', '.join(ats_keywords)}
+{', '.join(ats_keywords[:50])}
 """
 
         return (

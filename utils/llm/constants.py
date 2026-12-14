@@ -5,7 +5,7 @@ DEFAULT_TEMPERATURE: float = 0.7
 DEFAULT_MAX_TOKENS: int = 16000
 
 # Timeout and connection constants
-DEFAULT_TIMEOUT: int = 180  # 3 minutes for larger prompts
+DEFAULT_TIMEOUT: int = 120  # 2 minutes for larger prompts (cloud providers)
 HTTP_CONNECT_TIMEOUT: float = 10.0  # OpenAI / Anthropic / Ollama connect
 
 # Generation parameters (Gemini)
