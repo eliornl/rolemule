@@ -163,18 +163,18 @@ def test_profile_resume_show_requires_out_human(invoke, write_credentials) -> No
     assert "--out" in result.output.lower()
 
 
-def test_profile_api_key_status_server_key(invoke, write_credentials) -> None:
+def test_profile_api_key_status_ready(invoke, write_credentials) -> None:
     write_credentials()
     mock_client = MagicMock()
     mock_client.profile.api_key_status.return_value = {
-        "has_user_key": False,
-        "server_has_key": True,
-        "use_vertex_ai": False,
+        "has_credentials": True,
+        "preferred_provider": "gemini",
+        "key_preview": "sk-...test",
     }
     with patch("cli.commands.profile.require_client", return_value=mock_client):
         result = invoke("profile", "api-key", "status")
     assert result.exit_code == 0
-    assert "vertex" in result.output.lower()
+    assert "ready" in result.output.lower()
 
 
 @pytest.mark.parametrize("tool", ["thank-you", "followup", "salary-coach", "rejection-analysis", "reference-request", "job-comparison"])

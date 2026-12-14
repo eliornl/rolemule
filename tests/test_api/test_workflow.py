@@ -258,8 +258,6 @@ class TestWorkflowStartDuplicate:
             "config.settings.get_settings",
             return_value=MagicMock(
                 gemini_api_key=DUMMY_GEMINI_API_KEY,
-
-                use_vertex_ai=False,
             ),
         ):
             resp = await authed_client_with_user.post(
@@ -328,7 +326,6 @@ class TestWorkflowStartDuplicate:
 
         mock_settings = MagicMock(
             gemini_api_key=DUMMY_GEMINI_API_KEY,
-            use_vertex_ai=False,
         )
 
         with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), patch(

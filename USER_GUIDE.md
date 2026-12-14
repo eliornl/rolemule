@@ -10,7 +10,7 @@ Welcome to RoleMule! This guide walks you through every feature so you can get t
 - [Creating Applications](#creating-applications)
 - [Chrome Extension](#chrome-extension)
 - [Interview Preparation](#interview-preparation)
-- [Mock Session](#practice-interview)
+- [Mock Session](#mock-session)
 - [Hiring Outreach](#hiring-outreach)
 - [CV Optimization](#cv-optimization)
 - [Career Tools](#career-tools)
@@ -156,7 +156,7 @@ All your applications are listed here with company name, job title, match score,
 - **Sort** — order by newest, oldest, recently updated, company A–Z, or title A–Z
 
 **On each card (3-row layout):**
-- **Row 1** — job title (left) + AI analysis badge (right): `Analyzing…` while the AI works, `✓ Ready` when complete, `Failed` if something went wrong
+- **Row 1** — job title (left) + AI analysis badge (right): `Analyzing` while the AI works, `✓ Ready` when complete, `Failed` if something went wrong
 - **Row 2** — company name
 - **Row 3** — date and match score (left) + tracking stage buttons + trash icon (right)
 
@@ -207,7 +207,7 @@ After submitting, five AI agents run across four steps with a gate check mid-way
 
 The **CV Optimizer** also runs on demand from the **Optimize CV** tab after the workflow completes. See [CV Optimization](#cv-optimization).
 
-The **Mock Session** tab runs a timed conversational mock session (HR / Pro / Manager) using your API key. See [Mock Session](#practice-interview).
+The **Mock Session** tab runs a timed conversational mock session (HR / Pro / Manager) using your API key. See [Mock Session](#mock-session).
 
 The **Outreach** tab finds hiring contacts from public web sources and drafts copy-ready outreach messages you send yourself. See [Hiring Outreach](#hiring-outreach).
 
@@ -368,13 +368,13 @@ If the loop stops early because of API quota, RoleMule saves the best CV reached
 
 ### Requirements
 
-- A **provider + API key** in **Settings → AI Setup** (Gemini, OpenAI, or Anthropic), or **Ollama** with no key, or Vertex AI if your instance operator enabled it
+- A **provider + API key** in **Settings → AI Setup** (any cloud provider), or **Ollama** with no key
 - A **completed workflow** for that application — if document generation was skipped, finish the workflow from the Cover Letter or Resume tab first
 
 ### Output and actions
 
 - **Copy** — optimized CV or cover letter to clipboard
-- **Download CV** — formatted Word (``.docx``) or OpenDocument (``.odt`` when LibreOffice is on the server). Rate limits and API quota errors show as on-screen toasts (not a silent markdown download).
+- **Download CV** — OpenDocument (``.odt`` — LibreOffice path when `soffice` is present, otherwise the built-in exporter) with Word (``.docx``) as the last-resort fallback. Rate limits and API quota errors show as on-screen toasts (not a silent markdown download).
 
 #### CV export — how it works
 
@@ -382,12 +382,13 @@ RoleMule converts your optimized CV markdown into a formatted document on the **
 
 | Server setup | Export path | Quality |
 |---|---|---|
-| **LibreOffice installed** (Docker image, most production deploys) | Gemini HTML → HTML normalizer → LibreOffice → **`.odt`** | Best — full layout engine; bullets rendered as paragraph lines to avoid duplicate list items in LibreOffice |
-| **No LibreOffice** (e.g. bare `make dev` on macOS) | Structured **Word `.docx`** (`python-docx`) | Real Word bullets — classic résumé layout |
+| **LibreOffice installed** (`soffice` on the server) | Gemini HTML → HTML normalizer → LibreOffice → **`.odt`** | Best — full layout engine; bullets rendered as paragraph lines to avoid duplicate list items in LibreOffice |
+| **No LibreOffice** (including the Docker image) | Built-in markdown→ODT converter (odfpy, no LLM call) → **`.odt`** | The usual self-hosted path — still an `.odt`, as the UI promises |
+| **Built-in ODT fails** | Structured **Word `.docx`** (`python-docx`) | Last resort — real Word bullets, classic résumé layout |
 
-**Docker / `docker compose up`:** LibreOffice is included automatically (`libreoffice-writer` in the Dockerfile). No extra setup.
+**Docker / `docker compose up`:** the image ships no LibreOffice — downloads use the built-in ODT exporter (pure-Python odfpy). No extra setup.
 
-**Local dev without Docker:** downloads are **`.docx`** (Word) — same structure as a professional résumé (section headers, title/company lines, bullet lists). For **`.odt`** locally, install LibreOffice:
+**Local dev without Docker:** downloads are **`.odt`** via the built-in exporter unless `soffice` is detected. Installing LibreOffice switches to the full layout engine:
 
 ```bash
 brew install --cask libreoffice   # macOS
@@ -473,16 +474,16 @@ Edit your basic information, work experience, skills, and career preferences.
 
 ### AI Setup
 
-Each user picks an AI provider and adds their own API key (bring-your-own-key). Local Ollama needs no key. Vertex AI is only available when the instance operator enables it server-side.
+Each user picks an AI provider and adds their own API key (bring-your-own-key). Local Ollama needs no key.
 
 1. Go to **Settings → AI Setup**
-2. Choose a provider: **Google Gemini**, **OpenAI**, **Anthropic**, or **Ollama (local)**
+2. Choose a provider: **Google Gemini**, **OpenAI**, **Anthropic**, **DeepSeek**, **GLM**, **Meta**, **Kimi**, **Hugging Face**, or **Ollama (local)**
 3. For cloud providers, open the linked **Get API Key** page, create a key, paste it, and click **Save**
 4. Pick a preferred model (defaults to the recommended model for that provider)
 
 Your keys are encrypted at rest and never logged or exposed. Switching provider clears any previously saved preferred model so you don’t keep a model id from another vendor.
 
-**Model selection** — after a key is saved (or Ollama is selected), the recommended model is selected automatically. Defaults: Gemini `gemini-3.5-flash`, OpenAI `gpt-5.6-luna`, Anthropic `claude-sonnet-5`, Ollama `qwen3.6`. Only change this if you have a specific reason — different models have different speed, cost, and quality trade-offs.
+**Model selection** — after a key is saved (or Ollama is selected), the recommended model for that provider is selected automatically. Only change this if you have a specific reason — different models have different speed, cost, and quality trade-offs.
 
 **Key pages:** [Google AI Studio](https://aistudio.google.com/app/apikey) · [OpenAI API keys](https://platform.openai.com/api-keys) · [Anthropic console](https://console.anthropic.com/settings/keys) · Ollama: `ollama pull <model>` on the server.
 
@@ -512,7 +513,7 @@ All preferences auto-save — there is no Save button:
 
 The **RoleMule CLI** (`rolemule`) talks to the same API as the web app and Chrome extension.
 
-**Installed with the app:** `make setup`, `make start-local`, and `just setup` all run `pip install -e ".[cli]"` — no separate install step. Use `venv/bin/rolemule` or activate the venv (`source venv/bin/activate`).
+**Installed with the app:** `make setup`, `make start-local`, and `just setup` install the CLI — no separate install step. Use `venv/bin/rolemule` or activate the venv (`source venv/bin/activate`).
 
 ### Setup
 
@@ -543,7 +544,7 @@ Use `rolemule config` to view settings; `rolemule config set --base-url URL` to 
 
 Use `--format json` when piping output to scripts or AI tools. Global flags (`--base-url`, `--format`) go **before** the subcommand.
 
-Full reference: **[docs/cli-reference.md](../docs/cli-reference.md)** (includes shell alias recipes)
+Full reference: **[docs/cli-reference.md](docs/cli-reference.md)** (includes shell alias recipes)
 
 ---
 
@@ -572,7 +573,7 @@ A: Five AI agents run across four steps — the last two (Resume Advisor and Cov
 ### API Keys
 
 **Q: Do I need my own API key?**  
-A: Yes for Gemini, OpenAI, and Anthropic — add it under **Settings → AI Setup**. Ollama needs no key. If the operator enabled **Vertex AI** on the server, you don’t need a personal key.
+A: Yes for cloud providers — add it under **Settings → AI Setup**. Ollama needs no key.
 
 **Q: Is my API key secure?**  
 A: Yes. Keys are encrypted at rest using Fernet symmetric encryption and are never logged or returned by the API.
@@ -586,7 +587,7 @@ A: Gemini — [Google AI Studio](https://aistudio.google.com/app/apikey). OpenAI
 A: PDF, DOCX, and TXT files up to 10 MB.
 
 **Q: How do I reset my password if email isn't configured?**  
-A: On self-hosted instances without SMTP, the password reset page shows the reset link directly on screen after you submit your email — no email is sent. Copy the link, open it, and set your new password. If you are the operator and want to enable email delivery, configure the `SMTP_*` variables in your `.env` file.
+A: On self-hosted instances without SMTP, no email is sent and the reset link is never shown on screen (that would let anyone take over an account). The instance operator resets it from the server instead: `python scripts/reset_password.py you@example.com` (native), or `docker exec -it rolemule python scripts/reset_password.py you@example.com` (Docker). To enable email delivery, configure the `SMTP_*` variables in your `.env` file.
 
 **Q: Something looks broken — how do I report it?**  
 A: Open an issue at `https://github.com/eliornl/rolemule/issues` with the steps to reproduce, what you expected, and what actually happened.

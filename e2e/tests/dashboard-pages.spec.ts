@@ -1208,8 +1208,7 @@ test.describe('1K. Dashboard Stat Values & Viewport', () => {
       await p.addInitScript((t: string) => {
         localStorage.setItem('access_token', t);
         localStorage.setItem('authToken', t);
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      }, MOCK_TOKEN);
+        }, MOCK_TOKEN);
     } else {
       await seedBaseAuth(p);
     }
@@ -1284,12 +1283,12 @@ test.describe('3I. Settings — Account Section Extended', () => {
 test.describe('3J. Settings — API Keys Extended', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuth(page);
-    await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+    const noKeyStatus = { has_user_key: false, has_api_key: false, has_credentials: false, preferred_provider: null, key_preview: null, providers: {} };
     await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ has_key: false, server_has_key: false, use_vertex_ai: false }),
+      body: JSON.stringify(noKeyStatus),
     }));
-    await page.route('**/api/v1/profile/api-key**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_key: false }) }));
+    await page.route('**/api/v1/profile/api-key**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(noKeyStatus) }));
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('[data-section="apiKeys"]').click();
@@ -1483,8 +1482,7 @@ test.describe('5A. Dashboard Application List Extended', () => {
         localStorage.setItem('access_token', t);
         localStorage.setItem('authToken', t);
         localStorage.setItem('profile_completed', 'true');
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      }, MOCK_TOKEN);
+        }, MOCK_TOKEN);
       await p.route('**/api/v1/profile', (r: any) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_PROFILE) }));
     } else {
       await seedBaseAuth(p);

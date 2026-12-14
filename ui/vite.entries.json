@@ -6,8 +6,6 @@
   "js/auth-reset-password.js": "src/pages/auth-reset-password.ts",
   "js/app.js": "src/pages/app.ts",
   "js/landing.js": "src/pages/landing.ts",
-  "js/analytics.js": "src/pages/analytics.ts",
-  "js/cookie-consent.js": "src/pages/cookie-consent.ts",
   "js/onboarding.js": "src/pages/onboarding.ts",
   "js/dashboard-home.js": "src/pages/dashboard-home.ts",
   "js/dashboard-new-application.js": "src/pages/dashboard-new-application.ts",

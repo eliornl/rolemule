@@ -24,7 +24,6 @@ from main import (
     _load_asset_manifest,
     asset_url,
     create_app,
-    get_analytics_context,
     lifespan,
 )
 from tests.test_api.conftest import _make_test_jwt
@@ -130,11 +129,6 @@ class TestAssetManifest:
         monkeypatch.setattr(main, "_MANIFEST_PATH", bad)
         assert _load_asset_manifest() == {}
 
-    def test_get_analytics_context(self):
-        ctx = get_analytics_context()
-        assert "posthog_api_key" in ctx
-        assert "posthog_host" in ctx
-
     def test_load_asset_manifest_os_error(self, tmp_path, monkeypatch):
         manifest_path = tmp_path / "manifest.json"
         monkeypatch.setattr(main, "_asset_manifest", None)
@@ -185,7 +179,6 @@ class TestHealthEndpoint:
     async def test_health_gemini_healthy_when_check_passes(self, api_client):
         with (
             patch.object(main.settings, "gemini_api_key", "server-key"),
-            patch.object(main.settings, "use_vertex_ai", False),
             patch("main.check_database_health", AsyncMock(return_value=True)),
             patch("main.check_gemini_health", AsyncMock(return_value=True)),
             patch("main.check_redis_health", AsyncMock(return_value=True)),
@@ -198,7 +191,6 @@ class TestHealthEndpoint:
     async def test_health_gemini_degraded_on_check_failure(self, api_client):
         with (
             patch.object(main.settings, "gemini_api_key", "server-key"),
-            patch.object(main.settings, "use_vertex_ai", False),
             patch("main.check_database_health", AsyncMock(return_value=True)),
             patch("main.check_gemini_health", AsyncMock(side_effect=RuntimeError("gemini down"))),
             patch("main.check_redis_health", AsyncMock(return_value=True)),
@@ -747,7 +739,6 @@ class TestCleanupOrphanedSessions:
         settings = get_settings()
         with (
             patch.object(settings, "gemini_api_key", None),
-            patch.object(settings, "use_vertex_ai", False),
             patch("main.check_database_health", AsyncMock(return_value=True)),
             patch("main.check_redis_health", AsyncMock(return_value=True)),
             patch("utils.maintenance.is_maintenance_mode", AsyncMock(return_value=False)),

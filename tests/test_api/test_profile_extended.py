@@ -289,9 +289,19 @@ class TestResumeExtended:
             ), patch(
                 "config.settings.get_settings",
                 return_value=MagicMock(
-                    use_vertex_ai=True,
-                    gemini_api_key=None,
+                    gemini_api_key=DUMMY_GEMINI_API_KEY,
                     user_resume_storage_dir="/tmp/rolemule-test-resumes",
+                ),
+            ), patch(
+                "utils.llm_context.require_user_llm_context",
+                AsyncMock(
+                    return_value=(
+                        None,
+                        MagicMock(
+                            user_api_key=DUMMY_GEMINI_API_KEY, provider="gemini"
+                        ),
+                        None,
+                    )
                 ),
             ), patch(
                 "api.profile.save_resume_bytes", return_value=("rel/path", "sha", "txt")
@@ -335,7 +345,6 @@ class TestResumeExtended:
         try:
             with patch("api.profile.settings") as mock_settings:
                 mock_settings.gemini_api_key = DUMMY_GEMINI_API_KEY
-                mock_settings.use_vertex_ai = False
                 huge = b"x" * (11 * 1024 * 1024)
                 files = {"resume": ("resume.txt", huge, "text/plain")}
                 resp = await client.post(f"{BASE}/parse-resume", files=files)

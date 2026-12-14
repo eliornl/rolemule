@@ -59,7 +59,7 @@ def _run_tool(
     payload: Dict[str, Any],
     api_call: Callable[[Dict[str, Any]], Dict[str, Any]],
 ) -> None:
-    require_client(ctx)
+    # ``api_call`` is already bound to the (single) authenticated client.
     try:
         data = api_call(payload)
     except ApiClientError as exc:
@@ -85,7 +85,10 @@ def followup_stages(ctx: typer.Context) -> None:
     lines = ["Follow-up stages:"]
     for stage in stages:
         if isinstance(stage, dict):
-            lines.append(f"- {stage.get('value', '?')}: {stage.get('label', '')}")
+            # Server shape: {id, name, description} (value/label tolerated).
+            stage_id = stage.get("id") or stage.get("value") or "?"
+            label = stage.get("name") or stage.get("label") or stage.get("description") or ""
+            lines.append(f"- {stage_id}: {label}")
         else:
             lines.append(f"- {stage}")
     emit(cli_ctx, data, human="\n".join(lines))
@@ -120,18 +123,20 @@ def thank_you(
         points = _split_list(highlights)
         if points:
             payload["key_discussion_points"] = points
-        if not file and not application_id:
+        # Server requires interviewer/type always; company/title may come
+        # from --application-id context instead.
+        if not file:
             if not interviewer or not interview_type:
                 return {}
-            if not company or not title:
+            if not application_id and (not company or not title):
                 return {}
         return payload
 
     payload = _resolve_payload(
         file,
         _build,
-        hint="Provide --file or (--interviewer, --interview-type, --company, --title). "
-        "Use --application-id to pull context from an existing application.",
+        hint="Provide --file or (--interviewer, --interview-type, plus --company/--title "
+        "or --application-id for context).",
     )
     _run_tool(cli_ctx, "thank-you", payload, require_client(cli_ctx).tools.thank_you)
 
@@ -145,15 +150,15 @@ def followup(
     title: Optional[str] = typer.Option(None, "--title", help="Job title"),
     contact: Optional[str] = typer.Option(None, "--contact", help="Contact name"),
     days: Optional[int] = typer.Option(None, "--days", help="Days since last contact"),
-    application_id: Optional[str] = typer.Option(None, "--application-id", help="Application UUID"),
 ) -> None:
     """Generate a follow-up email for an application stage."""
     cli_ctx: CliContext = ctx.obj
 
     def _build() -> Dict[str, Any]:
+        # Server requires stage/company/title (no application context lookup).
+        if not file and (not stage or not company or not title):
+            return {}
         payload: Dict[str, Any] = {}
-        if application_id:
-            payload["application_id"] = application_id
         if stage:
             payload["stage"] = stage
         if company:
@@ -164,15 +169,13 @@ def followup(
             payload["contact_name"] = contact
         if days is not None:
             payload["days_since_contact"] = days
-        if not file and not application_id and (not stage or not company or not title):
-            return {}
         return payload
 
     payload = _resolve_payload(
         file,
         _build,
         hint="Provide --file or (--stage, --company, --title). "
-        "Use --application-id to pull context from an existing application.",
+        "Run 'rolemule tools followup-stages' for valid stages.",
     )
     _run_tool(cli_ctx, "followup", payload, require_client(cli_ctx).tools.followup)
 

@@ -15,7 +15,7 @@ ui/
 │   ├── img/
 │   └── favicon.ico
 ├── vite.entries.json       # manifest key → src/pages/*.ts
-└── scripts/build-vite.mjs  # Vite IIFE bundles + hidden source maps
+└── scripts/build-all.mjs   # Pipeline entry (build-vite.mjs = Vite stage, hidden source maps)
 ```
 
 Templates still use logical keys: `{{ asset_url('js/dashboard-home.js') }}`. Vite emits hashed files under `static/dist/js/`.
@@ -28,4 +28,4 @@ cd ui && npm run typecheck   # strict TypeScript (tsconfig.ci.json)
 cd ui && npm run test        # Vitest (shared helpers)
 ```
 
-See [CONTRIBUTING.md](../../CONTRIBUTING.md) and [.cursor/rules/frontend-build-pipeline.mdc](../../.cursor/rules/frontend-build-pipeline.mdc).
+See [CONTRIBUTING.md](../../CONTRIBUTING.md) and [.claude/rules/frontend-build-pipeline.mdc](../../.claude/rules/frontend-build-pipeline.mdc).

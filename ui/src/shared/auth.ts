@@ -24,12 +24,10 @@ export function clearAuthStorage(): void {
 }
 
 /**
- * Full localStorage clear for account deletion — preserves cookie_consent.
+ * Full localStorage clear for account deletion.
  */
-export function clearLocalStoragePreservingConsent(): void {
-  const cc = localStorage.getItem('cookie_consent');
+export function clearLocalStorage(): void {
   localStorage.clear();
-  if (cc) localStorage.setItem('cookie_consent', cc);
 }
 
 export function getLoginUrl(): string {

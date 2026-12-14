@@ -9,10 +9,10 @@ alwaysApply: false
 ## EmailService (`utils/email_service.py`)
 - Access via singleton `get_email_service()` — never bare `EmailService()`. Every send is gated by `is_configured()`/`enabled`: unconfigured → `send_email` returns `False` unsent (callers fall back to generic responses, e.g. password-reset in `api/auth.py`). Health: `check_email_health()`.
 - `send_email` is `async` but uses **synchronous `smtplib`** (STARTTLS, `ssl.create_default_context()`) — blocking I/O inside async; do not add await-heavy work around it.
-- `SMTP_PASSWORD` is `SecretStr`, unwrapped **once** in `__init__` (`self.password`); login is `server.login(self.username, self.password)` — there are no `smtp_username`/`settings.smtp_password` attributes at call sites. Config: `SMTP_HOST/PORT/USERNAME/PASSWORD/FROM_EMAIL/FROM_NAME` (Gmail App Password, not the login password).
+- `SMTP_PASSWORD` is `SecretStr`, unwrapped **once** in `__init__` (`self.password`); the login line itself is `server.login(self.username, self.password)` (settings fields exist and `__init__` reads/unwraps them once — the `self.*` form is only at the login call). Config: `SMTP_HOST/PORT/USERNAME/PASSWORD/FROM_EMAIL/FROM_NAME` (Gmail App Password, not the login password).
 - **Header injection:** `_sanitize_email_header()` strips `[\r\n\x00]` from `to_email`, `subject`, **and the From name**. Never insert raw values into MIME headers (CRLF → injected `Bcc:`). `from_email` itself is trusted settings, unsanitized.
-- **HTML safety:** `html.escape(..., quote=True)` on names **and URLs**. Sole carve-out: the server-generated verification code is digits-only, inserted raw.
-- **Absolute URLs only** — mail clients don't resolve relative paths. Welcome builds its own from `settings.base_url`; reset/verification URLs are **caller-built** (`api/auth.py`, from `settings.base_url`, gated on `is_configured()`). Welcome CTA → `/profile/setup`, never `/dashboard` (profile incomplete).
+- **HTML safety:** `html.escape(user_name)` on greeting names and `html.escape(..., quote=True)` on reset URLs. Carve-outs: the welcome URL is inserted **raw** (settings-built), and the server-generated verification code is digits-only, inserted raw.
+- **Absolute URLs only** — mail clients don't resolve relative paths. Welcome builds its own from `settings.base_url`; the only caller-built URL is `reset_url` in `api/auth.py` (from `settings.base_url`, gated on `is_configured()`) — live verification is the code flow, there is no caller-built verification URL. Welcome CTA → `/profile/setup`, never `/dashboard` (profile incomplete).
 
 ### Welcome-email timing (exactly three paths)
 1. After successful `POST /auth/verify-code` (not at registration — unverified users get nothing).
@@ -21,9 +21,9 @@ alwaysApply: false
 
 ### Template consistency
 Live templates (welcome, password reset, verification **code**) share tokens — change all three together: `580px` max-width, `20px` radius (header `20px 20px 0 0`, footer `0 0 20px 20px`), h1 `28px`, subtitle `"One mule for every role."`, h2 `22px/600`, page bg `#0a0a0f`, card `rgba(26,26,36,0.8)` (header `0.95`), gradient `linear-gradient(135deg, #00d4ff 0%, #7c3aed 100%)`. Exact-hex tokens live in code — if a value here disagrees with `utils/email_service.py`, code wins and this table gets fixed in the same change.
-⚠️ Dead code: `send_verification_email` (link version, 600px/24px/32px, has a fallback-link paragraph) has **no caller** — live flow is `send_verification_code_email`. Don't "fix" consistency by editing the dead template; delete it or route through it deliberately.
+⚠️ Dead code: `send_verification_email` (link version, 600px/24px/32px, has a fallback-link paragraph) has **no production caller** (one test caller in `tests/test_utils/test_email_service.py`) — live flow is `send_verification_code_email`. Don't "fix" consistency by editing the dead template; delete it or route through it deliberately.
 Email-client CSS quirk: circular step badges need an inner `<div>` with explicit width/height/line-height — `border-radius` on `<td>` renders as ovals in Gmail/Outlook.
-Password-reset copy rules (no heading repetition, no fallback link in HTML, 1h expiry, old-password reuse allowed, redirect to manual login): canonical in `auth-patterns.mdc`; this file adds only that the reset HTML has no fallback link (the `text_content` part carries the URL).
+Password-reset copy rules (stated here — `auth-patterns.mdc` does not cover them): no heading repetition (subject line suffices), no fallback link in the HTML (the `text_content` part carries the URL), 1h expiry (`RESET_TOKEN_EXPIRY_SECONDS=3600`, `api/auth.py`), old-password reuse allowed, redirect to manual login after reset.
 
 ## Resume parser (`utils/resume_parser.py`)
 ```python
@@ -32,9 +32,9 @@ from utils.resume_parser import parse_resume_from_file, SUPPORTED_EXTENSIONS
 parsed = await parse_resume_from_file(content, filename, user_api_key=None, llm_provider=None)
 ```
 - PDF: **pypdf** (`PdfReader`, pure Python) — not PyMuPDF/`fitz`. DOCX: `docx2txt` (shared with workflow job-file extraction).
-- Limits: 10 MB cap (endpoint pre-reads `MAX+1`); extracted text < 50 chars rejected; TXT decode chain utf-8 → latin-1 → cp1252 → iso-8859-1; LLM prompt truncates `resume_text[:15000]`, `LLM_MAX_TOKENS=16000`, temp `0.2`. Legacy `.doc` token rejected with a dedicated message.
+- Limits: 10 MB cap (endpoint pre-reads `MAX+1`); extracted text < 50 chars rejected; TXT decode tries utf-8 then latin-1 only (endpoint rejects non-UTF-8 TXT outright); LLM prompt truncates `resume_text[:15000]`, `LLM_MAX_TOKENS=16000`, temp `0.2`. Legacy `.doc` token rejected with a dedicated message.
 - BYOK forwarding (`user_api_key`/`llm_provider`) is load-bearing — preserve it through any refactor.
-- Return keys: `full_name, email, phone, city, state, country, professional_title, years_experience, summary, work_experience, skills, education, linkedin_url, github_url, portfolio_url, is_student, certifications, languages, parsing_notes, processing_time, parse_method, parsing_confidence` (+ `filtered/parse_error` variants; full schema in code). Endpoint: `POST /api/v1/profile/parse-resume`.
+- Return keys: `full_name, email, phone, city, state, country, professional_title, years_experience, summary, work_experience, skills, education, linkedin_url, github_url, portfolio_url, is_student, certifications, languages, parsing_notes, processing_time, parse_method, parsing_confidence` (+ `filtered` variant lacks `linkedin_url/github_url/portfolio_url/processing_time`; `parse_error` variant also lacks those and adds `raw_response`; full schema in code). Endpoint: `POST /api/v1/profile/parse-resume`.
 - Workflow `job_file` upload (5 MB, magic bytes): canonical in `rolemule-core.mdc` — not restated here.
 
 ## BYOK encryption (`utils/encryption.py`) — mechanics only

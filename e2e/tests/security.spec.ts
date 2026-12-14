@@ -9,11 +9,7 @@ const UNAUTH_API_STATUSES = [401, 403, 422, 429];
 // Pre-accept cookie consent
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('cookie_consent', JSON.stringify({
-      essential: true, functional: true, analytics: false,
-      version: '1.0', timestamp: new Date().toISOString(),
-    }));
-  });
+    });
 });
 
 /**
@@ -295,16 +291,16 @@ test.describe('Security', () => {
       });
       
       await page.waitForURL(/profile|dashboard/, { timeout: 15000 });
-      
-      // Try to access admin routes
-      await page.goto('/admin');
-      
-      // Should be denied or redirected
-      await page.waitForTimeout(2000);
-      
-      // Should not be on admin page
-      void page.url().includes('/admin');
-      // May or may not have admin routes
+
+      // Admin is API-only: a non-admin user's token must get 403 from
+      // admin endpoints (positive admin path is covered by pytest).
+      const token = await page.evaluate(() =>
+        localStorage.getItem('access_token') || localStorage.getItem('authToken'));
+      expect(token).toBeTruthy();
+      const res = await page.request.get('/api/v1/admin/metrics', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(res.status()).toBe(403);
     });
     
     test('should enforce ownership on resource access', async ({ page }) => {
@@ -382,8 +378,6 @@ test.describe('Security', () => {
           body: JSON.stringify({
             has_key: true,
             masked_key: '••••••••abcd',
-            server_has_key: false,
-            use_vertex_ai: false,
           }),
         });
       });
@@ -403,12 +397,12 @@ test.describe('Security', () => {
       await settingsPage.navigate();
 
       if (await settingsPage.apiKeyInput.isVisible({ timeout: 5000 }).catch(() => false)) {
-        await settingsPage.apiKeyInput.fill('AIzaSyTestAPIKey12345');
+        await settingsPage.apiKeyInput.fill('e2e-placeholder-key');
         await settingsPage.saveApiKeyButton.click();
         await page.waitForTimeout(1000);
         await page.reload();
         const apiKeyValue = await settingsPage.apiKeyInput.inputValue();
-        expect(apiKeyValue).not.toBe('AIzaSyTestAPIKey12345');
+        expect(apiKeyValue).not.toBe('e2e-placeholder-key');
       }
     });
 
@@ -467,8 +461,7 @@ test.describe('Security — Mocked', () => {
   test.describe('XSS Prevention (Mocked)', () => {
     test('XSS payload in login email input is stored as text, not executed', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.goto('/auth/login');
       const xssPayload = '<script>window.__xss_flag=1</script>';
       await page.locator('#email').fill(xssPayload);
@@ -480,8 +473,7 @@ test.describe('Security — Mocked', () => {
 
     test('XSS payload in password input is stored as text, not executed', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.goto('/auth/login');
       const xssPayload = '<img src=x onerror="window.__xss_flag=1">';
       await page.locator('#password').fill(xssPayload);
@@ -491,8 +483,7 @@ test.describe('Security — Mocked', () => {
 
     test('XSS payload in register full-name does not execute', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.goto('/auth/register');
       const xssPayload = '<svg onload="window.__svg_xss=1">';
       await page.locator('#full-name').fill(xssPayload);
@@ -502,8 +493,7 @@ test.describe('Security — Mocked', () => {
 
     test('alert() injection does not pop up a native dialog', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       let dialogTriggered = false;
       page.on('dialog', async dialog => {
         dialogTriggered = true;
@@ -529,9 +519,7 @@ test.describe('Security — Mocked', () => {
     test('accessing dashboard without token redirects to login', async ({ page }) => {
       await page.goto('/auth/login');
       await page.evaluate(() => {
-        const cc = localStorage.getItem('cookie_consent');
         localStorage.clear();
-        if (cc) localStorage.setItem('cookie_consent', cc);
       });
       await page.goto('/dashboard');
       await page.waitForURL(/auth\/login/, { timeout: 8000 });
@@ -541,9 +529,7 @@ test.describe('Security — Mocked', () => {
     test('accessing settings without token redirects to login', async ({ page }) => {
       await page.goto('/auth/login');
       await page.evaluate(() => {
-        const cc = localStorage.getItem('cookie_consent');
         localStorage.clear();
-        if (cc) localStorage.setItem('cookie_consent', cc);
       });
       await page.goto('/dashboard/settings');
       await page.waitForURL(/auth\/login|\//, { timeout: 8000 });
@@ -552,8 +538,7 @@ test.describe('Security — Mocked', () => {
 
     test('password inputs are type="password" (not plaintext)', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.goto('/auth/login');
       const type = await page.locator('#password').getAttribute('type');
       expect(type).toBe('password');
@@ -561,8 +546,7 @@ test.describe('Security — Mocked', () => {
 
     test('register password input is type="password" by default', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.goto('/auth/register');
       const type = await page.locator('#password').getAttribute('type');
       expect(type).toBe('password');

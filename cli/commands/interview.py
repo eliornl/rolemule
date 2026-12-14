@@ -72,7 +72,11 @@ def interview_generate(
     try:
         start = client.interview_prep.generate(session_id, regenerate=regenerate)
     except ApiClientError as exc:
-        emit_error(cli_ctx, exc)
+        # 409 = generation already in flight for this session; with --wait
+        # fall through and poll it instead of failing.
+        if not (wait and exc.status_code == 409):
+            emit_error(cli_ctx, exc)
+        start = {"status": "generating", "message": "Generation already in progress."}
 
     if start.get("status") == "exists" and not regenerate:
         if wait or cli_ctx.output_format == "json":

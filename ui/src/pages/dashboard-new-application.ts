@@ -31,7 +31,7 @@ function showApiKeyAlert(): void {
       <strong>API key required.</strong>
       To analyze jobs with AI, choose a provider and add your API key in
       <a href="/settings?tab=ai-setup" class="alert-link">Settings &rarr; AI Setup</a>
-      (or select Ollama / ask your admin about Vertex AI).
+      (or select Ollama for local inference).
       <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>`;
 }

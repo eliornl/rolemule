@@ -75,7 +75,7 @@ We support good-faith security research. If you follow this policy — private d
 When running your own instance:
 
 - Keep `DEBUG=false` in any shared or production environment
-- Set strong, unique values for `JWT_SECRET` and `ENCRYPTION_KEY` (generated automatically by `make setup` / `make start`)
+- Set strong, unique values for `JWT_SECRET` and `ENCRYPTION_KEY` (auto-generated into `<data>/secrets.json` on first start if unset)
 - Do not commit `.env` files or expose the app to the public internet without TLS and a reverse proxy
 - Rotate `JWT_SECRET` only after confirming `ENCRYPTION_KEY` is set — rotating JWT without encryption key corrupts stored BYOK keys
 - Review the [README](README.md) environment variables section and [`.env.local.example`](.env.local.example)
@@ -91,8 +91,8 @@ RoleMule runs continuous security checks on `main`:
 | **Dependabot** | [Dependabot alerts](https://github.com/eliornl/rolemule/security/dependabot) | CVE alerts + automated security update PRs |
 | **Ruff lint** | GitHub Actions [`ci.yml`](.github/workflows/ci.yml) | Style + unused-import checks on every push |
 | **Security grep** | GitHub Actions [`ci.yml`](.github/workflows/ci.yml) | Convention checks via `scripts/ci-security-grep.sh` |
-| **E2E (live)** | GitHub Actions [`ci.yml`](.github/workflows/ci.yml) | Full Playwright suite when UI/backend/e2e paths change |
+| **E2E smoke** | GitHub Actions [`ci.yml`](.github/workflows/ci.yml) | Playwright `@smoke` suite when UI/backend/e2e paths change (full suite is local-only) |
 
-Contributors: run `ruff check .` locally before pushing. Dashboard XSS helpers live in `ui/src/shared/dom-security.ts`. Dynamic Python log values must use `sanitize_log_value()` / `mask_email()` — see [`.cursor/rules/codeql-security-scanning.mdc`](.cursor/rules/codeql-security-scanning.mdc).
+Contributors: run `ruff check .` locally before pushing. Dashboard XSS helpers live in `ui/src/shared/dom-security.ts`. Dynamic Python log values must use `sanitize_log_value()` / `mask_email()` — see [`.claude/rules/codeql-security-scanning.mdc`](.claude/rules/codeql-security-scanning.mdc).
 
 For general contribution and bug-reporting guidelines, see [CONTRIBUTING.md](CONTRIBUTING.md).

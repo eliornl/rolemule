@@ -15,21 +15,22 @@ Configured ⇔ `settings.is_google_oauth_configured` (client ID + secret present
 `GET /oauth/status` · `GET /google` (initiate) · `GET /google/callback` (login **and** link, via `link_user_id` in state JSON) · `POST /google/link` (auth required, 10/h/user, rejects already-linked) · `DELETE /google/unlink` (requires an existing password — passwordless Google accounts cannot unlink themselves) · `POST /oauth/exchange-code`.
 
 ## Initiation
-- State: `secrets.token_urlsafe(32)`, stored server-side only (LocalKV), never embedded in the state string returned to Google. Store failure **aborts** initiation (no traffic without state). Params: `access_type=offline`, `prompt=select_account`, standard scopes.
+- State: `secrets.token_urlsafe(32)` — the token itself **is** sent as the `state` query param to Google; only the redirect/link payload stays server-side in LocalKV (never embedded). Store failure **aborts** initiation (no traffic without state). Params: `access_type=offline`, `prompt=select_account`, standard scopes.
 - Redirect target validation is **tolerant here**: a non-relative value falls back to `/dashboard` with a warning. (Callback validation is strict — below.)
 
 ## Callback (order is load-bearing)
+0. Google-error and not-configured redirects return **before** state consumption.
 1. GETDEL-consume state (one-use; replay impossible).
 2. Exchange code + fetch userinfo (`httpx.Timeout(10.0)` both calls). New-user record: `email, full_name, google_id` from userinfo **plus** `password_hash=None, auth_method='google', profile_completed=False, last_login`. There is **no `profile_picture`** field — never reference `user.profile_picture`/`avatar`.
 3. **Anti-takeover:** email matching an *unlinked local* account is **blocked** (`?error=google_link_required`) — never auto-link by email, never merge silently.
-4. Returning users: lockout enforced. Link conflicts redirect `google_already_linked_to_other`; incomplete profiles force-redirect to `/profile/setup` (overrides requested redirect).
-5. Errors redirect with opaque codes (`oauth_failed, invalid_state, service_unavailable, token_exchange_failed, no_access_token, userinfo_failed, missing_user_info, google_link_required, account_locked, link_user_not_found, oauth_error`) — the catalog lives in the callback (`api/auth.py`); keep frontend handling generic.
+4. Lockout enforced **only in the normal-login returning-user branch** (link branch and new-user creation have none). Link conflicts redirect `google_already_linked_to_other`; incomplete profiles force-redirect to `/profile/setup` (overrides requested redirect).
+5. Errors redirect with opaque codes (`oauth_not_configured, oauth_failed, invalid_state, service_unavailable, token_exchange_failed, no_access_token, userinfo_failed, missing_user_info, google_link_required, google_already_linked_to_other, account_locked, link_user_not_found, oauth_error`) — the catalog lives in the callback (`api/auth.py`); keep frontend handling generic.
 6. Redirect validation here is a hard **reset** to `/dashboard` for anything non-relative (must start `/`, not `//`).
 
 ## Exchange code (the only JWT delivery path)
 - **Never put a JWT in a redirect URL.** Callback redirects with a one-time code; frontend exchanges it once for the token. Store failure aborts (no code-less redirect).
-- Failure statuses differ: invalid/expired code → **422** (`validation_error`); cache unavailable → **503** (`external_service_error`). Don't document a flat "400".
-- Frontend: use the shared helper (`exchangeOAuthCodeIfPresent` in `ui/src/profile-setup/api.ts` — stores both `access_token` and `authToken`); exchange **first** in `DOMContentLoaded`, before other init. Don't paste a third variant into new pages.
+- Failure statuses differ: invalid/expired code → **422** (`validation_error`); cache unavailable → **503** (`external_service_error`); unexpected exception → **500**. Don't document a flat "400".
+- Frontend: two implementations exist — profile-setup's `exchangeOAuthCodeIfPresent` (`ui/src/profile-setup/api.ts`) and dashboard-home's local copy (own `setAuthToken`); both store `access_token` + `authToken`, exchange **first** in `DOMContentLoaded`. Reuse one of those; don't paste a third variant.
 - "Continue with Google" appears on both login and register pages (`ui/auth/*.html`).
 
 ## New-user welcome email

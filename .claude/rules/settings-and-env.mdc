@@ -16,7 +16,7 @@ alwaysApply: false
 ## Secrets & data dir
 - `ENCRYPTION_KEY` is **auto-generated** into `<data>/secrets.json` (chmod 0600) when unset/placeholder — not "(REQUIRED)". Back up `secrets.json` **with the DB**; losing it destroys all BYOK keys. Rotate `JWT_SECRET` only with `ENCRYPTION_KEY` safely in place (key derivation: `email-and-misc-utils.mdc`).
 - `ROLEMULE_DATA_DIR` (not a Settings field — `utils/runtime_secrets.py`) drives DB/secrets/logs/resumes location; env takes precedence over `secrets.json`.
-- `SMTP_PASSWORD` is `SecretStr` → `.get_secret_value()` (`config/settings.py`). JWT secret rules (min length, char-class, weak-pattern rejection) are enforced by validators there — read, don't restate.
+- `SMTP_PASSWORD` is declared `SecretStr` in `config/settings.py`; the `.get_secret_value()` unwrap happens in `utils/email_service.py` (`__init__`). JWT secret rules (min length, char-class, weak-pattern rejection) are enforced by validators there — read, don't restate.
 - SQLite only: postgres URLs are rejected/normalized by validators (`config/settings.py`) — "Existing PostgreSQL installs are not supported by this build."
 
 ## Fields people get wrong (verify in `config/settings.py` before use)
@@ -29,7 +29,7 @@ alwaysApply: false
 
 ## BYOK invariants (settings-relevant slice; full rules in `llm-integration.mdc`)
 - User readiness gate: `require_user_llm_context(db, user_id, *, user=None)` in `utils/llm_context.py` (returns user, ctx, prefs; raises `CFG_6001`). `utils/llm/availability.py` holds `resolve_user_llm_context(user, prefs)` + the provider→column map — don't conflate the two files.
-- Users never configure Vertex AI (server-only via `USE_VERTEX_AI`); Gemini key validation is intentionally loose (Google rotates key shapes).
+- Gemini key validation is intentionally loose (Google rotates key shapes).
 
 ## .env hygiene
 `.env.local` / `.env` never committed; cert/key patterns gitignored (`.gitignore`). Template: `.env.local.example`.

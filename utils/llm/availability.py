@@ -40,17 +40,6 @@ def active_llm_provider(settings: Any = None) -> str:
         return DEFAULT_LLM_PROVIDER
 
 
-def server_has_llm_credentials(settings: Any = None) -> bool:
-    """
-    Return True when the server can serve LLM calls without user BYOK.
-
-    Only Vertex AI counts for user-facing gates. Other server env keys are
-    health/admin only under the per-user BYOK product model.
-    """
-    cfg = _settings(settings)
-    return bool(getattr(cfg, "use_vertex_ai", False))
-
-
 def encrypted_key_attr_for_provider(provider: str) -> Optional[str]:
     """Return the User model column name for a provider's encrypted key."""
     return {
@@ -131,7 +120,6 @@ def resolve_user_llm_context(
     - User must have chosen ``preferred_provider`` (no implicit default).
     - Cloud providers require a BYOK key for that provider.
     - Ollama requires provider pick only (no key).
-    - ``USE_VERTEX_AI=true`` forces Gemini without a user key.
 
     Args:
         user: User ORM object with encrypted key columns
@@ -141,18 +129,6 @@ def resolve_user_llm_context(
     Returns:
         UserLLMContext (ready=False when CFG_6001 should be raised)
     """
-    cfg = _settings(settings)
-
-    # Vertex admin escape hatch — Gemini, no BYOK required
-    if bool(getattr(cfg, "use_vertex_ai", False)):
-        return UserLLMContext(
-            provider="gemini",
-            user_api_key=None,
-            preferred_model=None,  # Vertex always uses server model
-            ready=True,
-            reason=None,
-        )
-
     preferred_provider = _prefs_get(prefs, "preferred_provider")
     if not preferred_provider or not str(preferred_provider).strip():
         return UserLLMContext(
@@ -260,13 +236,10 @@ def llm_credentials_available(
     Return True when LLM calls can proceed.
 
     Prefer passing ``context=resolve_user_llm_context(...)``. The legacy
-    ``user_gemini_api_key`` path only covers Gemini BYOK + Vertex.
+    ``user_gemini_api_key`` path only covers Gemini BYOK.
     """
     if context is not None:
         return context.ready
-    cfg = _settings(settings)
-    if bool(getattr(cfg, "use_vertex_ai", False)):
-        return True
     return bool(user_gemini_api_key)
 
 

@@ -10,6 +10,7 @@ from typing import Optional
 
 import typer
 
+from rolemule_client.constants import PAT_PREFIX
 from rolemule_client.errors import ApiClientError, ExitCode
 from cli.config import Credentials, clear_credentials, load_credentials, mask_token, save_credentials
 from cli.context import CliContext
@@ -100,6 +101,13 @@ def refresh(ctx: typer.Context) -> None:
     cli_ctx: CliContext = ctx.obj
     if not cli_ctx.access_token:
         typer.secho("Not logged in.", fg="red", err=True)
+        raise typer.Exit(code=int(ExitCode.AUTH_OR_PROFILE))
+    if cli_ctx.access_token.startswith(PAT_PREFIX):
+        typer.secho(
+            "Personal access tokens do not refresh — create a new one: rolemule auth token create --save",
+            fg="red",
+            err=True,
+        )
         raise typer.Exit(code=int(ExitCode.AUTH_OR_PROFILE))
 
     client = make_client(cli_ctx)
@@ -264,6 +272,46 @@ def change_password(ctx: typer.Context) -> None:
     except ApiClientError as exc:
         emit_error(cli_ctx, exc)
     emit(cli_ctx, data, human=data.get("message", "Password changed."))
+
+
+@auth_app.command("forgot-password")
+def forgot_password(
+    ctx: typer.Context,
+    email: Optional[str] = typer.Option(None, "--email", "-e", prompt="Email"),
+) -> None:
+    """Email a password-reset link (always generic — no account hints)."""
+    cli_ctx: CliContext = ctx.obj
+    client = make_client(cli_ctx)
+    try:
+        data = client.auth.forgot_password(email or "")
+    except ApiClientError as exc:
+        emit_error(cli_ctx, exc)
+    emit(
+        cli_ctx,
+        data,
+        human=data.get(
+            "message",
+            "If an account exists for that email, a reset link is on its way.",
+        ),
+    )
+
+
+@auth_app.command("reset-password")
+def reset_password(
+    ctx: typer.Context,
+    token: Optional[str] = typer.Option(None, "--token", "-t", prompt="Reset token from email"),
+) -> None:
+    """Set a new password using the token from the reset email."""
+    cli_ctx: CliContext = ctx.obj
+    _require_tty_for_secret("reset-password")
+    new_pw = getpass.getpass("New password: ")
+    confirm = getpass.getpass("Confirm new password: ")
+    client = make_client(cli_ctx)
+    try:
+        data = client.auth.reset_password(token or "", new_pw, confirm)
+    except ApiClientError as exc:
+        emit_error(cli_ctx, exc)
+    emit(cli_ctx, data, human=data.get("message", "Password reset. Log in again: rolemule auth login"))
 
 
 @token_app.command("set")

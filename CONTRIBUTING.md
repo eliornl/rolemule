@@ -98,7 +98,7 @@ See [SECURITY.md](SECURITY.md) for supported versions, scope, private reporting 
 |--|-------------------|----------------------------|-------------------|
 | **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** | Required | Not needed | Not needed |
 | **[Homebrew](https://brew.sh)** | Not needed | Required (macOS only) | Not needed |
-| **Python 3.13+** | Pre-installed on macOS/Linux | Required | Required |
+| **Python 3.11+** | — (in image) | Required | Required |
 | **Node.js 22+** | For running tests locally | Required (auto-installed) | Required |
 | **SQLite + in-process cache** | Built in (single `data/rolemule.db` file) | Built in | Built in |
 
@@ -106,7 +106,7 @@ See [SECURITY.md](SECURITY.md) for supported versions, scope, private reporting 
 
 ### Option A — Docker (all platforms)
 
-`make start` (macOS/Linux) or `just start` (Windows) creates `.env` with auto-generated secrets on first run, then starts all services.
+`make start` (macOS/Linux) or `just start` (Windows) builds this checkout and starts the app in the background. Secrets auto-generate on first start — no `.env` editing needed.
 
 **macOS / Linux:**
 ```bash
@@ -128,7 +128,7 @@ INFO:     Application startup complete.
 ```
 
 ```bash
-make start-d  / just start-d      # run in background
+make start-image / just start-image  # pull published image + start (background)
 make docker-logs / just docker-logs  # tail app logs
 make docker-down / just docker-down  # stop (data preserved)
 make docker-reset / just docker-reset  # stop + wipe all data
@@ -149,7 +149,7 @@ make start-local
 ```bash
 make start-local    # start everything
 make stop-local     # stop the app when done
-make dev            # restart just the app (services already running)
+make dev            # restart just the app (SQLite in ./data — no services to run)
 ```
 
 ---
@@ -171,8 +171,6 @@ make migrate     # or: just migrate   — run database migrations
 make dev         # or: just dev       — start at http://localhost:8000
 ```
 
-> **macOS:** Always use `make setup` / `make dev` rather than bare `pip install`. They strip the `com.apple.quarantine` flag from venv `.so` files and esbuild binaries so Gatekeeper doesn't block them.
-
 > **Python deps:** edit direct packages in `requirements.in`, then regenerate the lockfile with `pip install -r requirements.in && pip freeze > requirements.txt` and run `pip check`. Do not hand-edit pinned versions in `requirements.txt`.
 
 ---
@@ -182,7 +180,8 @@ make dev         # or: just dev       — start at http://localhost:8000
 ### Unit & Integration Tests
 
 ```bash
-# Run all CI-safe tests (no live server required)
+# Run the main in-process suites (no live server required; CI also runs
+# test_utils/, test_workflows/, root in-process files, and test_cli/ separately)
 pytest tests/test_api/ tests/test_agents/ -v
 
 # With coverage report
@@ -203,7 +202,7 @@ cd e2e
 npm install
 npx playwright install chromium   # first time only
 
-npm run test:ci       # full Tier 1 suite (no server needed)
+npm run test:ci       # full Chromium suite (webServer auto-starts the app)
 npm run test:smoke    # critical path only (~3 min)
 npm run test:headed   # visible browser
 npm run test:ui       # interactive step-through UI
@@ -229,7 +228,7 @@ This runs esbuild, content-hashes all assets, and updates `manifest.json`. The d
 ### Python
 
 - Follow **PEP 8**
-- **Type hints** on all function parameters and return values
+- **Type hints** on new/changed functions (match the surrounding file — the tree is mixed-style)
 - **`async/await`** consistently for all I/O
 - Imports grouped: stdlib → third-party → local (blank line between groups)
 
@@ -260,9 +259,9 @@ async def get_item(
 
 **Error code namespaces:** `AUTH_1xxx` · `VAL_2xxx` · `RES_3xxx` · `RATE_4xxx` · `EXT_5xxx` · `CFG_6xxx` · `INT_9xxx`
 
-#### JSONB mutations — always call `flag_modified()`
+#### JSON mutations — nested edits need `flag_modified()`
 
-SQLAlchemy does not auto-detect in-place mutations to JSONB columns:
+SQLAlchemy auto-tracks top-level assignment, but does not auto-detect **nested** in-place mutations to JSON columns:
 
 ```python
 from sqlalchemy.orm.attributes import flag_modified
@@ -300,7 +299,7 @@ except Exception as exc:
     raise internal_error()
 ```
 
-**Log injection:** use `%s` placeholders + `sanitize_log_value()` for dynamic values — not f-strings. Use `mask_email()` for emails. Do not wrap `%d`/`%f` numeric args with `sanitize_log_value()`. See [`.cursor/rules/codeql-security-scanning.mdc`](.cursor/rules/codeql-security-scanning.mdc).
+**Log injection:** use `%s` placeholders + `sanitize_log_value()` for dynamic values — not f-strings. Use `mask_email()` for emails. Do not wrap `%d`/`%f` numeric args with `sanitize_log_value()`. See [`.claude/rules/codeql-security-scanning.mdc`](.claude/rules/codeql-security-scanning.mdc).
 
 #### Pydantic v2 validators
 
@@ -329,7 +328,7 @@ cd ui && npm run test        # Vitest (shared helpers)
 make build-frontend          # Vite + CSS hash → ui/static/dist/
 ```
 
-See [`.cursor/rules/frontend-js-strict.mdc`](.cursor/rules/frontend-js-strict.mdc) and [`.cursor/rules/frontend-build-pipeline.mdc`](.cursor/rules/frontend-build-pipeline.mdc) for full patterns.
+See [`.claude/rules/frontend-js-strict.mdc`](.claude/rules/frontend-js-strict.mdc) and [`.claude/rules/frontend-build-pipeline.mdc`](.claude/rules/frontend-build-pipeline.mdc) for full patterns.
 
 #### Shared helpers — import, don't duplicate
 

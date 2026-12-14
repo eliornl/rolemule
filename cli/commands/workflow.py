@@ -34,7 +34,10 @@ def _read_job_text(source: Optional[str]) -> str:
     if source == "-":
         return sys.stdin.read()
     if source:
-        return Path(source).read_text(encoding="utf-8")
+        try:
+            return Path(source).read_text(encoding="utf-8")
+        except OSError as exc:
+            raise typer.BadParameter(f"Cannot read {source}: {exc.strerror or exc}") from exc
     return ""
 
 
@@ -154,7 +157,7 @@ def workflow_analyze(
         None,
         help="Job description file path, or '-' for stdin",
     ),
-    upload: Optional[Path] = typer.Option(None, "--upload", help="Upload .pdf, .txt, or .docx"),
+    upload: Optional[Path] = typer.Option(None, "--upload", exists=True, dir_okay=False, help="Upload .pdf, .txt, or .docx"),
     url: Optional[str] = typer.Option(None, "--url", help="Posting URL (metadata only)"),
     source_url: Optional[str] = typer.Option(None, "--source-url", help="Source page URL"),
     title: Optional[str] = typer.Option(None, "--title", help="Detected job title"),

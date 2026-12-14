@@ -44,9 +44,6 @@ class ProfileResource:
     def update_career_preferences(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         return self._client.put_json(f"{self._prefix}/career-preferences", json=payload)
 
-    def update_notifications(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        return self._client.put_json(f"{self._prefix}/notifications", json=payload)
-
     def parse_resume(self, file_path: str) -> Dict[str, Any]:
         return self._client.post_multipart(f"{self._prefix}/parse-resume", "resume", file_path)
 
