@@ -28,6 +28,7 @@ EXPECTED_TABLES = {
     "users",
     "personal_access_tokens",
     "revoked_tokens",
+    "login_lockouts",
     "user_profiles",
     "user_resume_assets",
     "user_workflow_preferences",
@@ -35,7 +36,7 @@ EXPECTED_TABLES = {
     "job_applications",
 }
 
-# Pinned v5 column inventory — update deliberately when the schema changes.
+# Pinned v6 column inventory — update deliberately when the schema changes.
 EXPECTED_COLUMNS = {
     "users": {
         "id", "email", "password_hash", "auth_method", "full_name",
@@ -48,6 +49,9 @@ EXPECTED_COLUMNS = {
     },
     "revoked_tokens": {
         "jti", "expires_at", "created_at",
+    },
+    "login_lockouts": {
+        "email", "failed_count", "window_expires_at", "created_at", "updated_at",
     },
     "personal_access_tokens": {
         "id", "user_id", "name", "token_prefix", "token_hash", "expires_at",
@@ -343,6 +347,36 @@ async def test_v4_drops_google_admin_email_columns(_isolated, monkeypatch) -> No
 
 
 @pytest.mark.asyncio
+async def test_v5_and_v6_migrations_apply_to_real_v4_db(_isolated, monkeypatch) -> None:
+    """Stamped v4 -> v5 -> v6 on a real DB: MIGRATIONS[5] adds
+    users.tokens_valid_after + revoked_tokens; MIGRATIONS[6] adds
+    login_lockouts. (Ladder test only pins shape detection; this proves
+    the migrations themselves run and stamp correctly.)"""
+    db_path = _db_path(_isolated)
+    _seed_v1(db_path, version=0)
+    monkeypatch.setattr(sv, "CURRENT_VERSION", 4)
+    await init_db.initialize()
+    assert _user_version(db_path) == 4
+
+    monkeypatch.setattr(sv, "CURRENT_VERSION", 5)
+    await init_db.initialize()
+    assert _user_version(db_path) == 5
+    conn = sqlite3.connect(db_path)
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+        assert "tokens_valid_after" in cols
+        assert "revoked_tokens" in _table_names(db_path)
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        conn.close()
+
+    monkeypatch.setattr(sv, "CURRENT_VERSION", 6)
+    await init_db.initialize()
+    assert _user_version(db_path) == 6
+    assert "login_lockouts" in _table_names(db_path)
+
+
+@pytest.mark.asyncio
 async def test_initialize_is_idempotent_and_preserves_data(_isolated) -> None:
     await init_db.initialize()
     db_path = _db_path(_isolated)
@@ -450,8 +484,8 @@ async def test_current_shape_unversioned_db_is_stamped_not_migrated(_isolated) -
 def test_detect_shape_version_ladder() -> None:
     """Unversioned-shape sentinels: v1 -> 1, v2 -> 2, v3 (google_id kept)
     -> 3, v4 (google_id dropped, no tokens_valid_after) -> 4, v5
-    (tokens_valid_after present) -> CURRENT. A v4 DB must not be
-    misclassified as current now that CURRENT is 5."""
+    (tokens_valid_after present, no login_lockouts) -> 5, v6
+    (login_lockouts present) -> CURRENT."""
     detect = sv._detect_shape_version
     assert detect({"workflow_sessions": {"completed_agents"}, "users": set()}) == 1
     assert detect({"users": {"profile_completion_percentage"}}) == 1
@@ -460,7 +494,10 @@ def test_detect_shape_version_ladder() -> None:
     assert detect({"users": {"huggingface_api_key_encrypted"}}) == 4
     assert detect(
         {"users": {"huggingface_api_key_encrypted", "tokens_valid_after"}}
-    ) == sv.CURRENT_VERSION
+    ) == 5
+    assert detect(
+        {"users": {"tokens_valid_after"}, "login_lockouts": {"email"}}
+    ) == 6
     # No sentinel columns at all -> legacy baseline fallthrough.
     assert detect({}) == 1
     assert detect({"users": set(), "workflow_sessions": set()}) == 1

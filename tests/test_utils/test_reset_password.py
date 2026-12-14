@@ -51,6 +51,18 @@ async def test_reset_local_user_password(_patched_session) -> None:
             )
         )
         await db.commit()
+        from datetime import datetime, timedelta, timezone
+
+        from models.database import LoginLockout
+
+        db.add(
+            LoginLockout(
+                email=email,
+                failed_count=5,
+                window_expires_at=datetime.now(timezone.utc) + timedelta(seconds=900),
+            )
+        )
+        await db.commit()
 
     try:
         # A live PAT must be revoked by the reset.
@@ -68,6 +80,13 @@ async def test_reset_local_user_password(_patched_session) -> None:
             assert bcrypt.checkpw(b"new-password-123", user.password_hash.encode())
             # Durable JWT invalidation point is set by the reset (schema v5).
             assert user.tokens_valid_after is not None
+            # Any live login lockout for the email is cleared (schema v6).
+            lockout = (
+                await db.execute(
+                    select(LoginLockout).where(LoginLockout.email == email)
+                )
+            ).scalar_one_or_none()
+            assert lockout is None
             from models.database import PersonalAccessToken
 
             pat = (
@@ -84,6 +103,9 @@ async def test_reset_local_user_password(_patched_session) -> None:
 
             await db.execute(
                 delete(PersonalAccessToken).where(PersonalAccessToken.user_id == uid)
+            )
+            await db.execute(
+                delete(LoginLockout).where(LoginLockout.email == email)
             )
             await db.execute(delete(User).where(User.id == uid))
             await db.commit()

@@ -9,7 +9,7 @@ import hashlib
 import logging
 import asyncio
 from time import perf_counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, List, TypeVar
 
 from config.settings import get_settings
@@ -1599,48 +1599,82 @@ async def get_rate_limit_remaining(
 
 
 # =============================================================================
-# ACCOUNT LOCKOUT
+# ACCOUNT LOCKOUT (DB-backed, schema v6 — survives restarts)
 # =============================================================================
 
-CACHE_PREFIX_LOGIN_ATTEMPTS = "login_attempts"
 LOCKOUT_THRESHOLD = 5  # Failed attempts before lockout
 LOCKOUT_DURATION = 900  # 15 minutes in seconds
 ATTEMPT_WINDOW = 900  # Track attempts within 15 minutes
 
 
+def _lockout_email(email: str) -> str:
+    return (email or "").lower()
+
+
+def _as_aware_utc(value: datetime) -> datetime:
+    """SQLite loads naive datetimes; normalize to aware UTC for compares."""
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+async def _fetch_lockout_row(db, norm_email: str):
+    from sqlalchemy import select
+
+    from models.database import LoginLockout
+
+    result = await db.execute(
+        select(LoginLockout).where(LoginLockout.email == norm_email)
+    )
+    return result.scalar_one_or_none()
+
+
 async def record_failed_login(email: str) -> tuple[int, bool]:
     """
     Record a failed login attempt and check for lockout.
-    
+
+    Counters live in the ``login_lockouts`` table (schema v6), keyed by
+    lowercased email — including emails with no account — so lockout
+    timing does not reveal account existence and survives restarts.
+    The window is sliding: every failure refreshes ``window_expires_at``
+    to now + ATTEMPT_WINDOW; an expired window restarts the count at 1.
+
     Args:
         email: Email address that failed login
-        
+
     Returns:
         Tuple of (current_attempts, is_locked)
     """
     try:
-        redis = await get_redis_or_none()
-        if not redis:
-            return 0, False
-            
-        key = f"{CACHE_PREFIX_LOGIN_ATTEMPTS}:{email.lower()}"
-        
-        # Increment attempt counter
-        pipe = redis.pipeline()
-        pipe.incr(key)
-        pipe.expire(key, ATTEMPT_WINDOW)
-        results = await pipe.execute()
-        
-        current_attempts = results[0]
+        from models.database import LoginLockout
+        from utils.database import get_session
+
+        norm = _lockout_email(email)
+        now = datetime.now(timezone.utc)
+        window_until = now + timedelta(seconds=ATTEMPT_WINDOW)
+        async with get_session() as db:
+            row = await _fetch_lockout_row(db, norm)
+            if row is None:
+                db.add(
+                    LoginLockout(
+                        email=norm, failed_count=1, window_expires_at=window_until
+                    )
+                )
+                current_attempts = 1
+            elif _as_aware_utc(row.window_expires_at) <= now:
+                row.failed_count = 1
+                row.window_expires_at = window_until
+                row.updated_at = now
+                current_attempts = 1
+            else:
+                row.failed_count += 1
+                row.window_expires_at = window_until
+                row.updated_at = now
+                current_attempts = row.failed_count
+
         is_locked = current_attempts >= LOCKOUT_THRESHOLD
-        
         if is_locked:
             logger.warning('Account locked due to failed attempts: %s', mask_email(email))
-            # Set lockout with longer expiry
-            await redis.expire(key, LOCKOUT_DURATION)
-            
         return current_attempts, is_locked
-        
+
     except Exception as e:
         logger.warning("Failed to record login attempt: %s", sanitize_log_value(str(e)))
         return 0, False
@@ -1649,33 +1683,30 @@ async def record_failed_login(email: str) -> tuple[int, bool]:
 async def check_account_lockout(email: str) -> tuple[bool, int]:
     """
     Check if account is currently locked out.
-    
+
     Args:
         email: Email address to check
-        
+
     Returns:
         Tuple of (is_locked, remaining_seconds)
     """
     try:
-        redis = await get_redis_or_none()
-        if not redis:
-            return False, 0
-            
-        key = f"{CACHE_PREFIX_LOGIN_ATTEMPTS}:{email.lower()}"
-        
-        # Get current attempts
-        attempts = await redis.get(key)
-        if not attempts:
-            return False, 0
-            
-        current_attempts = int(attempts)
-        if current_attempts >= LOCKOUT_THRESHOLD:
-            # Get TTL to know when lockout expires
-            ttl = await redis.ttl(key)
-            return True, max(0, ttl)
-            
-        return False, 0
-        
+        import math
+
+        from utils.database import get_session
+
+        norm = _lockout_email(email)
+        now = datetime.now(timezone.utc)
+        async with get_session() as db:
+            row = await _fetch_lockout_row(db, norm)
+            if row is None:
+                return False, 0
+            window_until = _as_aware_utc(row.window_expires_at)
+            if window_until <= now or row.failed_count < LOCKOUT_THRESHOLD:
+                return False, 0
+            remaining = max(0, math.ceil((window_until - now).total_seconds()))
+            return True, remaining
+
     except Exception as e:
         logger.warning("Failed to check lockout: %s", sanitize_log_value(str(e)))
         return False, 0
@@ -1684,22 +1715,26 @@ async def check_account_lockout(email: str) -> tuple[bool, int]:
 async def clear_login_attempts(email: str) -> bool:
     """
     Clear login attempts after successful login.
-    
+
     Args:
         email: Email address to clear
-        
+
     Returns:
         True if cleared successfully
     """
     try:
-        redis = await get_redis_or_none()
-        if not redis:
-            return False
-            
-        key = f"{CACHE_PREFIX_LOGIN_ATTEMPTS}:{email.lower()}"
-        await redis.delete(key)
+        from sqlalchemy import delete
+
+        from models.database import LoginLockout
+        from utils.database import get_session
+
+        norm = _lockout_email(email)
+        async with get_session() as db:
+            await db.execute(
+                delete(LoginLockout).where(LoginLockout.email == norm)
+            )
         return True
-        
+
     except Exception as e:
         logger.warning("Failed to clear login attempts: %s", sanitize_log_value(str(e)))
         return False
@@ -1708,22 +1743,24 @@ async def clear_login_attempts(email: str) -> bool:
 async def get_login_attempts(email: str) -> int:
     """
     Get current number of failed login attempts.
-    
+
     Args:
         email: Email address to check
-        
+
     Returns:
-        Number of failed attempts
+        Number of failed attempts (0 when the window has expired)
     """
     try:
-        redis = await get_redis_or_none()
-        if not redis:
-            return 0
-            
-        key = f"{CACHE_PREFIX_LOGIN_ATTEMPTS}:{email.lower()}"
-        attempts = await redis.get(key)
-        return int(attempts) if attempts else 0
-        
+        from utils.database import get_session
+
+        norm = _lockout_email(email)
+        now = datetime.now(timezone.utc)
+        async with get_session() as db:
+            row = await _fetch_lockout_row(db, norm)
+            if row is None or _as_aware_utc(row.window_expires_at) <= now:
+                return 0
+            return row.failed_count
+
     except Exception as e:
         logger.warning("Failed to get login attempts: %s", sanitize_log_value(str(e)))
         return 0

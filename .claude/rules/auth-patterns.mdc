@@ -28,7 +28,7 @@ On password change and account deletion: `invalidate_all_user_tokens(user_id)` (
 
 ## Account lockout
 `is_locked, remaining = await check_account_lockout(email)` — **always unpack** (bare tuple is always truthy). Constants: 5 failures / 900s (`utils/cache.py`).
-- *Checked* on login only (pre-check before user lookup). *Recorded* (`record_failed_login`) **only** from login. Don't claim universal coverage. Note: counters are in-process — a restart resets them, and the owner script cannot clear a live lockout (it expires after 900s).
+- *Checked* on login only (pre-check before user lookup). *Recorded* (`record_failed_login`) **only** from login. Don't claim universal coverage. Counters are DB-backed (`login_lockouts`, schema v6 — sliding 900s window refreshed per failure, keyed by lowercased email incl. unknown accounts) and survive restarts; the owner reset script clears the account's row.
 
 ## Enumeration & timing (canonical here)
 - No unauthenticated existence-oracle endpoints remain (forgot/resend/verification flows deleted with the email system). Register still answers "already exists" for duplicates (accepted tradeoff on a local multi-account install).

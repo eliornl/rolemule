@@ -37,7 +37,7 @@ from sqlalchemy.engine import make_url
 logger = logging.getLogger(__name__)
 
 # Bump this and add MIGRATIONS entry when the schema changes.
-CURRENT_VERSION = 5
+CURRENT_VERSION = 6
 LEGACY_BASELINE_VERSION = 1
 BACKUP_KEEP = 3
 
@@ -340,6 +340,18 @@ MIGRATIONS: dict[int, list[str]] = {
 )""",
         "CREATE INDEX IF NOT EXISTS ix_revoked_tokens_expires_at ON revoked_tokens (expires_at)",
     ],
+    # v6: durable login-lockout counters (restart-safe auth) keyed by
+    # normalized email. CREATE TABLE IF NOT EXISTS per the v5 trap above.
+    6: [
+        """CREATE TABLE IF NOT EXISTS login_lockouts (
+	email VARCHAR(255) NOT NULL,
+	failed_count INTEGER NOT NULL DEFAULT 0,
+	window_expires_at DATETIME NOT NULL,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	PRIMARY KEY (email)
+)""",
+    ],
 }
 
 
@@ -440,16 +452,22 @@ def _detect_shape_version(columns_by_table: dict[str, set[str]]) -> int:
     v1 has ``workflow_sessions.completed_agents`` /
     ``users.profile_completion_percentage``; v3 added
     ``users.huggingface_api_key_encrypted``; v4 dropped ``users.google_id``;
-    v5 added ``users.tokens_valid_after``.
+    v5 added ``users.tokens_valid_after``; v6 added the ``login_lockouts``
+    table.
     Extend when CURRENT_VERSION bumps.
     """
     ws_columns = columns_by_table.get("workflow_sessions", set())
     user_columns = columns_by_table.get("users", set())
     if "completed_agents" in ws_columns or "profile_completion_percentage" in user_columns:
         return LEGACY_BASELINE_VERSION
+    if "login_lockouts" in columns_by_table:
+        # v6 shape built by create_all but never stamped. Pinned to the v6
+        # sentinel (not CURRENT_VERSION) so a future schema bump does not
+        # mis-stamp a v6-shaped DB as current and skip its migration.
+        return LEGACY_BASELINE_VERSION + 5
     if "tokens_valid_after" in user_columns:
-        # v5 shape built by create_all but never stamped.
-        return CURRENT_VERSION
+        # v5 shape (pre-dates login_lockouts).
+        return LEGACY_BASELINE_VERSION + 4
     if "huggingface_api_key_encrypted" in user_columns:
         # v3 shape still carries google_id; v4 dropped it (and has no
         # tokens_valid_after yet, handled above).
@@ -478,7 +496,7 @@ async def ensure_schema(engine) -> None:
             ).all()
         }
         sentinel_columns: dict[str, set[str]] = {}
-        for sentinel in ("workflow_sessions", "users"):
+        for sentinel in ("workflow_sessions", "users", "login_lockouts"):
             if sentinel in existing:
                 rows = (
                     await conn.execute(text(f"PRAGMA table_info({sentinel})"))

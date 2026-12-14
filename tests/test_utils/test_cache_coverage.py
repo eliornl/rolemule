@@ -1,6 +1,8 @@
 """Additional edge-case tests for utils/cache.py coverage gaps."""
 
 import json
+import uuid
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -28,6 +30,20 @@ from utils.cache import (
     set_cv_optimization_running,
     set_interview_prep_generating,
 )
+
+
+@asynccontextmanager
+async def _null_get_session():
+    """utils.database.get_session backed by the real test DB (commits on exit)."""
+    from tests.test_api.conftest import _NullSessionLocal
+
+    async with _NullSessionLocal() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
 
 
 
@@ -179,62 +195,75 @@ async def test_invalidate_user_llm_cache_scan_error() -> None:
 
 
 @pytest.mark.asyncio
-async def test_record_failed_login_no_redis() -> None:
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=None)):
+async def test_record_failed_login_db_down() -> None:
+    with patch(
+        "utils.database.get_session", MagicMock(side_effect=RuntimeError("db down"))
+    ):
         attempts, locked = await record_failed_login("a@b.com")
         assert attempts == 0
         assert locked is False
 
 
 @pytest.mark.asyncio
-async def test_record_failed_login_error() -> None:
-    redis = AsyncMock()
-    redis.pipeline = MagicMock(side_effect=RuntimeError("pipe fail"))
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=redis)):
-        attempts, locked = await record_failed_login("a@b.com")
-        assert attempts == 0
-        assert locked is False
+async def test_record_failed_login_increments_below_threshold() -> None:
+    email = f"incr-{uuid.uuid4().hex[:8]}@example.com"
+    try:
+        with patch("utils.database.get_session", _null_get_session):
+            assert await record_failed_login(email) == (1, False)
+            assert await record_failed_login(email) == (2, False)
+    finally:
+        with patch("utils.database.get_session", _null_get_session):
+            await clear_login_attempts(email)
 
 
 @pytest.mark.asyncio
-async def test_check_account_lockout_no_redis_and_not_locked(mock_redis) -> None:
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=None)):
-        locked, remaining = await check_account_lockout("a@b.com")
-        assert locked is False
-        assert remaining == 0
-
-    mock_redis.get = AsyncMock(return_value="2")
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=mock_redis)):
-        locked, remaining = await check_account_lockout("a@b.com")
-        assert locked is False
+async def test_check_account_lockout_no_row_and_below_threshold() -> None:
+    email = f"check-{uuid.uuid4().hex[:8]}@example.com"
+    try:
+        with patch("utils.database.get_session", _null_get_session):
+            locked, remaining = await check_account_lockout(email)
+            assert (locked, remaining) == (False, 0)
+            await record_failed_login(email)
+            await record_failed_login(email)
+            locked, remaining = await check_account_lockout(email)
+            assert (locked, remaining) == (False, 0)
+    finally:
+        with patch("utils.database.get_session", _null_get_session):
+            await clear_login_attempts(email)
 
 
 @pytest.mark.asyncio
 async def test_check_account_lockout_error() -> None:
-    redis = AsyncMock()
-    redis.get = AsyncMock(side_effect=RuntimeError("fail"))
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=redis)):
+    with patch(
+        "utils.database.get_session", MagicMock(side_effect=RuntimeError("db down"))
+    ):
         locked, remaining = await check_account_lockout("a@b.com")
         assert locked is False
         assert remaining == 0
 
 
 @pytest.mark.asyncio
-async def test_clear_login_attempts_no_redis_and_error() -> None:
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=None)):
+async def test_clear_login_attempts_db_down_and_success() -> None:
+    with patch(
+        "utils.database.get_session", MagicMock(side_effect=RuntimeError("db down"))
+    ):
         assert await clear_login_attempts("a@b.com") is False
-
-    redis = AsyncMock()
-    redis.delete = AsyncMock(side_effect=RuntimeError("fail"))
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=redis)):
-        assert await clear_login_attempts("a@b.com") is False
+    email = f"clear2-{uuid.uuid4().hex[:8]}@example.com"
+    try:
+        with patch("utils.database.get_session", _null_get_session):
+            await record_failed_login(email)
+            assert await clear_login_attempts(email) is True
+            assert await get_login_attempts(email) == 0
+    finally:
+        with patch("utils.database.get_session", _null_get_session):
+            await clear_login_attempts(email)
 
 
 @pytest.mark.asyncio
 async def test_get_login_attempts_error() -> None:
-    redis = AsyncMock()
-    redis.get = AsyncMock(side_effect=RuntimeError("fail"))
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=redis)):
+    with patch(
+        "utils.database.get_session", MagicMock(side_effect=RuntimeError("db down"))
+    ):
         assert await get_login_attempts("a@b.com") == 0
 
 
@@ -353,10 +382,10 @@ async def test_get_cached_tool_result_miss(mock_redis) -> None:
 
 
 @pytest.mark.asyncio
-async def test_check_account_lockout_no_attempts_key(mock_redis) -> None:
-    mock_redis.get = AsyncMock(return_value=None)
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=mock_redis)):
-        locked, remaining = await check_account_lockout("a@b.com")
+async def test_check_account_lockout_no_attempts_key() -> None:
+    email = f"none-{uuid.uuid4().hex[:8]}@example.com"
+    with patch("utils.database.get_session", _null_get_session):
+        locked, remaining = await check_account_lockout(email)
         assert locked is False
         assert remaining == 0
 

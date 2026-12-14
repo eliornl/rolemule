@@ -285,6 +285,33 @@ class RevokedToken(Base):
     )
 
 
+class LoginLockout(Base):
+    """Durable login-lockout counters (schema v6).
+
+    One row per normalized (lowercased) email — including emails with no
+    account, so unknown-user attempts lock identically. ``failed_count``
+    counts failures inside the sliding window ending at
+    ``window_expires_at`` (refreshed on every failure); count >= threshold
+    while the window is live means locked. Logic in ``utils/cache.py``;
+    canonical invariants in ``auth-patterns.mdc``. Survives restarts
+    (the previous LocalKV counters did not).
+    """
+
+    __tablename__ = "login_lockouts"
+
+    email: Mapped[str] = mapped_column(String(255), primary_key=True)
+    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    window_expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class UserProfile(Base):
     """
     Extended user profile information.

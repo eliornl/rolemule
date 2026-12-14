@@ -1,7 +1,9 @@
 """Extended tests for utils/cache.py — stampede locks, invalidation, edge cases."""
 
 import json
-from unittest.mock import AsyncMock, patch
+import uuid
+from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -15,13 +17,29 @@ from utils.cache import (
     get_cache_stats,
     get_cached_cv_optimization,
     get_cached_interview_prep,
+    clear_login_attempts,
     get_login_attempts,
     get_rate_limit_remaining,
+    record_failed_login,
     invalidate_cv_optimization,
     invalidate_interview_prep,
     invalidate_user_llm_cache,
     release_compute_lock,
 )
+
+
+@asynccontextmanager
+async def _null_get_session():
+    """utils.database.get_session backed by the real test DB (commits on exit)."""
+    from tests.test_api.conftest import _NullSessionLocal
+
+    async with _NullSessionLocal() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
 
 
 
@@ -197,15 +215,23 @@ async def test_get_rate_limit_remaining_error() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_login_attempts(mock_redis) -> None:
-    mock_redis.get = AsyncMock(return_value="3")
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=mock_redis)):
-        assert await get_login_attempts("user@example.com") == 3
+async def test_get_login_attempts() -> None:
+    email = f"user-{uuid.uuid4().hex[:8]}@example.com"
+    try:
+        with patch("utils.database.get_session", _null_get_session):
+            for _ in range(3):
+                await record_failed_login(email)
+            assert await get_login_attempts(email) == 3
+    finally:
+        with patch("utils.database.get_session", _null_get_session):
+            await clear_login_attempts(email)
 
 
 @pytest.mark.asyncio
-async def test_get_login_attempts_no_redis() -> None:
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=None)):
+async def test_get_login_attempts_db_down() -> None:
+    with patch(
+        "utils.database.get_session", MagicMock(side_effect=RuntimeError("db down"))
+    ):
         assert await get_login_attempts("user@example.com") == 0
 
 

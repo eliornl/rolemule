@@ -1,11 +1,27 @@
 """Tests for utils/cache.py."""
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+import uuid
+from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 import utils.cache as cache_mod
+
+
+@asynccontextmanager
+async def _null_get_session():
+    """utils.database.get_session backed by the real test DB (commits on exit)."""
+    from tests.test_api.conftest import _NullSessionLocal
+
+    async with _NullSessionLocal() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
 
 
 
@@ -164,27 +180,71 @@ async def test_check_rate_limit_with_headers(mock_redis) -> None:
 
 
 @pytest.mark.asyncio
-async def test_record_failed_login_and_lockout(mock_redis) -> None:
-    pipe = MagicMock()
-    pipe.incr = MagicMock(return_value=pipe)
-    pipe.expire = MagicMock(return_value=pipe)
-    pipe.execute = AsyncMock(return_value=[5])
-    mock_redis.pipeline = MagicMock(return_value=pipe)
-    mock_redis.get = AsyncMock(return_value="5")
-    mock_redis.ttl = AsyncMock(return_value=120)
-    with patch.object(cache_mod, "get_redis_or_none", AsyncMock(return_value=mock_redis)):
-        attempts, locked = await cache_mod.record_failed_login("User@Example.com")
-        assert attempts == 5
-        assert locked is True
-        is_locked, remaining = await cache_mod.check_account_lockout("user@example.com")
-        assert is_locked is True
-        assert remaining == 120
+async def test_record_failed_login_and_lockout() -> None:
+    email = f"lockout-{uuid.uuid4().hex[:8]}@example.com"
+    try:
+        with patch("utils.database.get_session", _null_get_session):
+            for expected in (1, 2, 3, 4):
+                attempts, locked = await cache_mod.record_failed_login(email)
+                assert (attempts, locked) == (expected, False)
+            # Case-insensitive: uppercased variant hits the same row.
+            attempts, locked = await cache_mod.record_failed_login(email.upper())
+            assert (attempts, locked) == (5, True)
+            is_locked, remaining = await cache_mod.check_account_lockout(email)
+            assert is_locked is True
+            assert 0 < remaining <= cache_mod.LOCKOUT_DURATION
+            assert await cache_mod.get_login_attempts(email) == 5
+    finally:
+        with patch("utils.database.get_session", _null_get_session):
+            await cache_mod.clear_login_attempts(email)
 
 
 @pytest.mark.asyncio
-async def test_clear_login_attempts(mock_redis) -> None:
-    with patch.object(cache_mod, "get_redis_or_none", AsyncMock(return_value=mock_redis)):
-        assert await cache_mod.clear_login_attempts("a@b.com") is True
+async def test_clear_login_attempts() -> None:
+    email = f"clear-{uuid.uuid4().hex[:8]}@example.com"
+    with patch("utils.database.get_session", _null_get_session):
+        await cache_mod.record_failed_login(email)
+        assert await cache_mod.get_login_attempts(email) == 1
+        assert await cache_mod.clear_login_attempts(email) is True
+        assert await cache_mod.get_login_attempts(email) == 0
+        locked, _remaining = await cache_mod.check_account_lockout(email)
+        assert locked is False
+
+
+@pytest.mark.asyncio
+async def test_lockout_window_expiry_resets_count() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import update as sa_update
+
+    from models.database import LoginLockout
+    from tests.test_api.conftest import _NullSessionLocal
+
+    email = f"expiry-{uuid.uuid4().hex[:8]}@example.com"
+    try:
+        with patch("utils.database.get_session", _null_get_session):
+            for _ in range(5):
+                await cache_mod.record_failed_login(email)
+            locked, _remaining = await cache_mod.check_account_lockout(email)
+            assert locked is True
+        async with _NullSessionLocal() as db:
+            await db.execute(
+                sa_update(LoginLockout)
+                .where(LoginLockout.email == email)
+                .values(
+                    window_expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)
+                )
+            )
+            await db.commit()
+        with patch("utils.database.get_session", _null_get_session):
+            locked, remaining = await cache_mod.check_account_lockout(email)
+            assert (locked, remaining) == (False, 0)
+            assert await cache_mod.get_login_attempts(email) == 0
+            attempts, locked2 = await cache_mod.record_failed_login(email)
+            assert (attempts, locked2) == (1, False)
+    finally:
+        with patch("utils.database.get_session", _null_get_session):
+            await cache_mod.clear_login_attempts(email)
 
 
 @pytest.mark.asyncio

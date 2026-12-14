@@ -22,9 +22,9 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import bcrypt
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from models.database import User
+from models.database import LoginLockout, User
 from utils.database import get_session
 
 
@@ -44,6 +44,10 @@ async def _reset(email: str, password: str) -> bool:
         # this separate process kills every JWT issued before now, across
         # restarts (the LocalKV marker cannot be reached from here).
         user.tokens_valid_after = datetime.now(timezone.utc)
+        # Clear any live login lockout for this email (schema v6).
+        await session.execute(
+            delete(LoginLockout).where(LoginLockout.email == user.email.lower())
+        )
         await session.commit()
 
         # A password reset must also kill long-lived PATs.
