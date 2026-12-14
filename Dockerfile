@@ -11,7 +11,7 @@
 # -----------------------------------------------------------------------------
 # STAGE 0: Frontend asset build (legacy esbuild + Vite/TS page entries)
 # -----------------------------------------------------------------------------
-FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS frontend-builder
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS frontend-builder
 
 WORKDIR /app/ui
 COPY ui/package.json ui/package-lock.json ./
