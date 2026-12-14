@@ -146,7 +146,7 @@ Or without activating: `venv/bin/rolemule doctor` (Windows: `venv\Scripts\rolemu
 **First session** (server must be running):
 
 ```bash
-rolemule auth login              # or: rolemule auth token set  (OAuth users)
+rolemule auth login              # or: rolemule auth token set  (paste a browser JWT)
 rolemule profile status          # complete profile if needed
 rolemule workflow analyze job.txt --wait --format json
 rolemule apps list
@@ -200,43 +200,27 @@ The extension appears in your Chrome toolbar. Browse jobs naturally. When you fi
 
 ## Highlights
 
-- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Google OAuth / SMTP are optional.
+- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Local accounts only — no email, no OAuth, no admin roles.
 - **Full profile system** — work experience, education, skills, career preferences (plus work authorization / resume for extension autofill); agents use your profile in every output.
 - **BYOK AI keys** — each user picks a provider and adds their own key via Settings (or uses Ollama).
-- **Google OAuth** — optional "Continue with Google" alongside standard email/password.
-- **Multi-user ready** — JWT auth, personal access tokens for the CLI, encrypted key storage, rate limiting per user, soft delete.
+- **Multiple local users** — everyone on the same machine creates their own account in the browser; JWT auth, personal access tokens for the CLI, encrypted key storage, rate limiting per user, soft delete.
 - **No analytics** — none built in; nothing leaves your machine except calls to the AI provider you pick.
 - **Data ownership** — everything lives in `./data/rolemule.db`. Delete that file and it's gone.
 
 ---
 
-## Optional Features
+## Password recovery (operator-run)
 
-### Password reset emails (SMTP)
-
-For a personal single-user setup this is usually not needed. To enable:
-
-```bash
-# Add to .env:
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USERNAME=your-gmail@gmail.com
-SMTP_PASSWORD=your-app-password        # myaccount.google.com/apppasswords
-SMTP_FROM_EMAIL=your-gmail@gmail.com
-SMTP_FROM_NAME=RoleMule
-DISABLE_EMAIL_VERIFICATION=false       # require email verification on sign-up
-```
-
-### Continue with Google (OAuth)
-
-1. [Google Cloud Console](https://console.cloud.google.com/) → APIs & Services → Credentials
-2. Create an OAuth 2.0 Client ID (Web application)
-3. Set authorized redirect URI: `http://localhost:8000/api/v1/auth/google/callback`
-4. Add to `.env`:
+There is no email-based password reset and no Google sign-in in this build —
+accounts are local email+password, usable immediately after registering.
+If someone forgets their password, the instance operator resets it from
+the host:
 
 ```bash
-GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=your-client-secret
+# Native:
+python scripts/reset_password.py you@example.com
+# Docker:
+docker exec -it rolemule python scripts/reset_password.py you@example.com
 ```
 
 ---
@@ -289,7 +273,7 @@ No `.env` file is required: secrets are auto-generated into `<data>/secrets.json
 | `JWT_SECRET` | Auto-generated | Signs auth tokens |
 | `ENCRYPTION_KEY` | Auto-generated | Encrypts stored API keys |
 | `ROLEMULE_DATA_DIR` | `./data` (`/app/data` in Docker) | Where the SQLite DB, secrets, resumes, and backups live |
-| `ROLEMULE_MODE` | `local` | `local` (loopback HTTP) or `server` (behind an HTTPS proxy) |
+
 | `LLM_PROVIDER` | `gemini` | Health/admin fallback provider only (`gemini` \| `openai` \| `anthropic` \| `ollama` \| `deepseek` \| `glm` \| `meta` \| `kimi` \| `huggingface`) — users pick via **Settings → AI Setup** |
 | `GEMINI_API_KEY` | _(empty)_ | Server Gemini key for health/admin; users add BYOK in Settings |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | Default Gemini model (overridable per user when BYOK) |
@@ -304,10 +288,7 @@ No `.env` file is required: secrets are auto-generated into `<data>/secrets.json
 | `META_MODEL` | `muse-spark-1.3` | Default Meta (Muse Spark) model |
 | `KIMI_MODEL` | `kimi-k3.1-pro` | Default Kimi (Moonshot) model; key via `KIMI_API_KEY` or `MOONSHOT_API_KEY` |
 | `HUGGINGFACE_MODEL` | `deepseek-ai/DeepSeek-V4.1-Flash` | Default Hugging Face Inference Providers model; key via `HUGGINGFACE_API_KEY` or `HF_TOKEN` |
-| `BASE_URL` | `http://localhost:8000` | Used in password-reset and verification email links |
-| `DISABLE_EMAIL_VERIFICATION` | `true` | Set `false` when SMTP is configured |
-| `GOOGLE_CLIENT_ID` | _(empty)_ | Enables "Continue with Google" |
-| `SMTP_HOST` | _(empty)_ | Enables password-reset emails |
+| `BASE_URL` | `http://localhost:8000` | Public origin for links (e.g. security.txt) |
 | `DEBUG` | `false` | Set `true` only for local development |
 
 Full reference with comments: [`.env.local.example`](.env.local.example)
@@ -368,7 +349,7 @@ rolemule/                   # GitHub: eliornl/rolemule (local folder may still b
 │   ├── src/                # TypeScript page entries + shared modules (Vite)
 │   ├── index.html          # Landing page
 │   ├── dashboard/          # Dashboard pages (incl. application detail, 10 tabs)
-│   ├── auth/               # Login, register, verify, reset password
+│   ├── auth/               # Login, register, password change, tokens
 │   ├── profile/            # Profile setup
 │   ├── partials/           # Shared template fragments (navbars)
 │   └── static/             # CSS/img source + dist/ build output (gitignored)

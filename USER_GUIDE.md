@@ -26,25 +26,22 @@ Welcome to RoleMule! This guide walks you through every feature so you can get t
 
 1. Navigate to the app homepage (`http://localhost:8000` for a local install)
 2. Click **Try Free** in the top navigation
-3. Choose your signup method:
-   - **Email/Password** — enter your full name, email, and a password, then click **Create Account**
-   - **Continue with Google** — one-click signup (only visible if Google OAuth is configured by the instance operator)
+3. Enter your full name, email, and a password, then click **Create Account**.
+   Multiple people sharing one machine/install each create their own account this way.
 
 **Password Requirements:**
 - Minimum 8 characters
 - At least one uppercase letter, one lowercase letter, one number, one special character
 
-### Email Verification
+### No verification step
 
-After creating an account, you may be asked to verify your email:
-
-- If SMTP is configured, check your inbox for a **6-digit verification code**, enter it on the verification page, then click **Verify**. If you don't receive the code, click **Resend Code**.
-- If email verification is disabled (the default for local installs), your account is verified automatically and you are redirected straight to profile setup.
+Accounts are usable immediately after registering — there is no email
+verification in this build. You'll be redirected straight to profile setup.
 
 ### Signing In
 
 1. Click **Sign In** in the top navigation
-2. Enter your email and password, then click **Sign In** — or click **Continue with Google**
+2. Enter your email and password, then click **Sign In**
 3. You'll be redirected to the dashboard (or profile setup if your profile isn't complete yet)
 
 **Account Lockout:** After 5 failed login attempts your account is locked for 15 minutes.
@@ -519,7 +516,7 @@ The **RoleMule CLI** (`rolemule`) talks to the same API as the web app and Chrom
 
 1. Start the server (`make start-local`, `make dev`, or Docker).
 2. Run `rolemule doctor` to verify connectivity.
-3. Log in: `rolemule auth login` — or paste a browser JWT with `rolemule auth token set` (Google OAuth users).
+3. Log in: `rolemule auth login` — or paste a browser JWT with `rolemule auth token set`.
 4. For automation, prefer a long-lived token: `rolemule auth token create --name "My script" --save` (requires an existing login).
 5. Check profile completion: `rolemule profile status`.
 
@@ -586,8 +583,8 @@ A: Gemini — [Google AI Studio](https://aistudio.google.com/app/apikey). OpenAI
 **Q: What file formats are supported for resumes?**  
 A: PDF, DOCX, and TXT files up to 10 MB.
 
-**Q: How do I reset my password if email isn't configured?**  
-A: On self-hosted instances without SMTP, no email is sent and the reset link is never shown on screen (that would let anyone take over an account). The instance operator resets it from the server instead: `python scripts/reset_password.py you@example.com` (native), or `docker exec -it rolemule python scripts/reset_password.py you@example.com` (Docker). To enable email delivery, configure the `SMTP_*` variables in your `.env` file.
+**Q: How do I reset my password?**  
+A: There is no email-based reset in this build. The instance operator resets it from the host instead: `python scripts/reset_password.py you@example.com` (native), or `docker exec -it rolemule python scripts/reset_password.py you@example.com` (Docker).
 
 **Q: Something looks broken — how do I report it?**  
 A: Open an issue at `https://github.com/eliornl/rolemule/issues` with the steps to reproduce, what you expected, and what actually happened.

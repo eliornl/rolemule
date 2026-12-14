@@ -16,7 +16,7 @@ Top-level: `version, serve, doctor, config, auth, profile, workflow, apps, inter
 - **`serve` exception:** `rolemule serve` (`cli/commands/serve.py`) runs the bundled server locally — no HTTP/client. Server imports (`main`, `uvicorn`) lazy inside `run_server()`; `--data-dir` sets `ROLEMULE_DATA_DIR` before import; single worker. Packaging owned by `pyproject.toml` (+ `MANIFEST.in` mirror for `ui` assets); `make package` = frontend build → wheel/sdist in `dist/` (unpublished until release). Server asset paths from `Path(__file__).parent` (`_UI_DIR`, `main.py`), never cwd-relative.
 
 ## Auth & credentials (invariants)
-- Credentials file `0600`. **Register never saves a JWT** (verification first — `auth-patterns.mdc`).
+- Credentials file `0600`. Register saves the returned JWT (local accounts are login-ready immediately — `auth-patterns.mdc`).
 - PAT: shown once, `--save` to persist (`rm_pat_` — `auth-patterns.mdc` canonical).
 - Admin visibility: hidden from `--help` unless `ROLEMULE_ADMIN=1` (`cli/admin_visibility.py`) — don't surface it by default.
 

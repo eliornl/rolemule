@@ -17,7 +17,7 @@ Files: `ui/dashboard/index.html` + ES module `ui/src/pages/dashboard-home.ts` (n
 - **Single-flight:** `loadApplications` + `_pendingLoadApplicationsReset` — concurrent calls coalesce; preserve both. `renderApplications(reset, pageChunk?)` append semantics for Load More (dedupe by id).
 - `_firstLoad` / `.list-refreshing` behavior on refresh. `toggleSelectAll`, `updateResultsCount` (`.results-count` is permanently `is-hidden` — `updateResultsCount` only ever adds the class; don't build show-logic for it).
 - Processing cards: skeleton (not placeholder text), gated also by `isPlaceholderJobTitle`; AI badge copy is `Analyzing` (no ellipsis). `viewApplication` has a processing-card guard.
-- Escape clears search. OAuth exchange code is consumed on load (before list fetch) — `google-oauth.mdc`.
+- Escape clears search.
 
 ## Cards, badges, tracking
 - Company/title display: canonical helpers in `ui/src/shared/dashboard-display.ts` (`isPlaceholderCompanyName`, `isPlaceholderJobTitle`, `displayCompanyNameOrUnknown` → `"Unknown"`) — imported, never redefined in the page. `escapeHtml` from `ui/src/shared/dom-security.ts`.

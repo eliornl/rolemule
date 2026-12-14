@@ -28,8 +28,7 @@ All detailed rules live in `.claude/rules/` (Cursor: `.cursor/rules/` symlink �
 | `.claude/rules/caching-redis.mdc` | in-process LocalKV (no Redis server), TTLs/keys, stampede + generating locks, rate-limit mechanism |
 | `.claude/rules/websocket-patterns.mdc` | WS endpoints/auth (JWT+PAT), limits, envelope/message types, send semantics |
 | `.claude/rules/logging-patterns.mdc` | `StructuredLogger`, `sanitize_log_value()`/`mask_email()` (canonical), `exc_info`, duplicate-log prevention |
-| `.claude/rules/google-oauth.mdc` | OAuth exchange-code flow, link/unlink, anti-takeover block, open-redirect rules |
-| `.claude/rules/email-and-misc-utils.mdc` | EmailService (SMTP), resume parser, BYOK encryption mechanics |
+| `.claude/rules/misc-utils.mdc` | Resume parser, BYOK encryption mechanics |
 | `.claude/rules/frontend-js-strict.mdc` | any `ui/src/**/*.ts` — shared helper imports (canonical), delegation, decode rules, profile-setup invariants |
 | `.claude/rules/landing-page.mdc` | landing sections/showcase, animations, **`site/` Pages mirror sync** |
 | `.claude/rules/dashboard-home.mdc` | dashboard list — EXISTS visibility, stats formula, single-flight, WS/toast dedupe |
@@ -55,7 +54,7 @@ All detailed rules live in `.claude/rules/` (Cursor: `.cursor/rules/` symlink �
 4. **`asyncio.wait_for()` around non-streaming executor LLM calls** (provider-owned; streaming excepted — `llm-integration.mdc`).
 5. **Logging: `%s` + `sanitize_log_value()`**, never f-strings with dynamic data, never wrap `%d/%f` args; `logger.error` in `except` ⇒ `exc_info=True` (`logging-patterns.mdc`).
 6. **`secrets`, never `random`, for tokens/codes/state** (`auth-patterns.mdc`).
-7. **Never a JWT in a redirect URL** — exchange-code pattern; WS `?token=` is the only exception (`google-oauth.mdc`).
+7. **Never a JWT in a redirect URL**; WS `?token=` is the only URL-token exception (`websocket-patterns.mdc`).
 8. **No user-existence hints** from unauthenticated endpoints — identical generic responses (`auth-patterns.mdc`).
 9. **`check_account_lockout()` returns a tuple — always unpack** (`auth-patterns.mdc`).
 10. **`ENCRYPTION_KEY`/`secrets.json` backed up with DB**; rotate `JWT_SECRET` only with it safe (`settings-and-env.mdc`).

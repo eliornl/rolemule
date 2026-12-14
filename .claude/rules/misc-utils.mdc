@@ -1,0 +1,26 @@
+---
+description: Resume parser, BYOK encryption mechanics
+globs: utils/resume_parser.py,utils/encryption.py
+alwaysApply: false
+---
+
+# Resume Parser & Encryption
+
+## Resume parser (`utils/resume_parser.py`)
+```python
+from utils.resume_parser import parse_resume_from_file, SUPPORTED_EXTENSIONS
+# SUPPORTED_EXTENSIONS = ["pdf", "docx", "txt"]   # List[str], NO dots
+parsed = await parse_resume_from_file(content, filename, user_api_key=None, llm_provider=None)
+```
+- PDF: **pypdf** (`PdfReader`, pure Python) — not PyMuPDF/`fitz`. DOCX: `docx2txt` (shared with workflow job-file extraction).
+- Limits: 10 MB cap (endpoint pre-reads `MAX+1`); extracted text < 50 chars rejected; TXT decode tries utf-8 then latin-1 only (endpoint rejects non-UTF-8 TXT outright); LLM prompt truncates `resume_text[:15000]`, `LLM_MAX_TOKENS=16000`, temp `0.2`. Legacy `.doc` token rejected with a dedicated message.
+- BYOK forwarding (`user_api_key`/`llm_provider`) is load-bearing — preserve it through any refactor.
+- Return keys: `full_name, email, phone, city, state, country, professional_title, years_experience, summary, work_experience, skills, education, linkedin_url, github_url, portfolio_url, is_student, certifications, languages, parsing_notes, processing_time, parse_method, parsing_confidence` (+ `filtered` variant lacks `linkedin_url/github_url/portfolio_url/processing_time`; `parse_error` variant also lacks those and adds `raw_response`; full schema in code). Endpoint: `POST /api/v1/profile/parse-resume`.
+- Workflow `job_file` upload (5 MB, magic bytes): canonical in `rolemule-core.mdc` — not restated here.
+
+## BYOK encryption (`utils/encryption.py`) — mechanics only
+Endpoints/providers/validators/columns: `llm-integration.mdc` (canonical). This file owns storage mechanics:
+- Fernet, ciphertext prefixed `enc:v1:`. `encrypt_api_key` before storage; `decrypt_api_key` before use — decrypt **requires** the prefix (else `ValueError`); empty plaintext rejected; `is_encrypted()` detects the prefix.
+- Key: `ENCRYPTION_KEY` if set, else SHA-256(`JWT_SECRET`) fallback with a warning (`settings-and-env.mdc`). Generic errors logged with `exc_info=True`; plaintext/keys never logged or leaked in error text.
+- Provider map (`encrypted_key_attr_for_provider`, `utils/llm/availability.py`) covers 8 keyed providers (gemini/openai/anthropic/deepseek/glm/meta/kimi/huggingface); Ollama maps to `None` — key endpoints reject it structurally.
+- After key set/delete **and on account deletion**: `await invalidate_user_llm_cache(str(user_id))`.

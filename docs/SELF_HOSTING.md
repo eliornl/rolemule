@@ -3,11 +3,14 @@
 RoleMule runs as **one Docker container, one volume, one port**. That is all
 you need to install.
 
-> Redis, PostgreSQL, SMTP, Google OAuth, and Cloud Tasks are **not
-> required** — and are not part of the self-hosted build at all. There is one
+> Redis, PostgreSQL, SMTP, Google OAuth, and Cloud Tasks are **not part of
+> the self-hosted build** (removed, not just disabled). There is one
 > SQLite database file and an in-process cache. The only optional outbound
 > connection is the AI provider you pick in **Settings → AI Setup** (one of
 > nine cloud providers, or a local Ollama — Ollama needs no account and no key).
+> Accounts are local email+password only: multiple people can each create
+> an account from the same machine/install, with no email verification,
+> no OAuth, and no admin roles.
 
 No `.env` file, no `make`, no Python, and no Node.js are needed on the host.
 
@@ -135,15 +138,14 @@ By default the port is published on loopback only (`127.0.0.1:8000`).
 - **LAN:** change the port mapping to `8000:8000` and set
   `ALLOWED_HOSTS=localhost,127.0.0.1,<your-machine-LAN-IP>` in the container
   environment.
-- **Server:** set `ROLEMULE_MODE=server` and put the container behind an
-  HTTPS reverse proxy. Secure cookies and HSTS are enabled only in server
-  mode (and only with an HTTPS `BASE_URL`), so plain-HTTP local installs
-  never get broken by them.
+- **Server:** put the container behind an HTTPS reverse proxy if you
+  expose it beyond your LAN. There is no server mode and no HSTS — local
+  mode serves plain HTTP on loopback/LAN.
 
-## Forgot your password (no email configured)
+## Forgot your password (operator-run — there is no email)
 
-SMTP is optional, so password-reset email may not exist on your install.
-Reset it directly:
+There is no email-based password reset in this build. The instance
+operator resets any account directly from the host:
 
 ```bash
 docker exec -it rolemule python scripts/reset_password.py you@example.com

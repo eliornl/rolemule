@@ -11,10 +11,10 @@ alwaysApply: false
 ## Access pattern
 - Always `get_settings()` (cached). Never instantiate `Settings()` directly; never add a module-level settings singleton — importing `config.settings` must not write `secrets.json` (`config/settings.py` tail explains why). `clear_settings_cache()` clears settings + db + security caches together.
 - ⚠️ `model_config = {..., "extra": "ignore"}` — **misspelled env vars fail silently**. Grep `config/settings.py` for the exact field name before documenting/using any var.
-- `is_production` ⇔ `ROLEMULE_MODE == "server"` (not a `DEBUG` check). `DEBUG` must be `false` outside local (gates `/api/docs` and raw-error paths).
+- There is no server mode (`ROLEMULE_MODE`/`is_production` deleted) — one local mode serves loopback/LAN over HTTP. `DEBUG` must be `false` outside local dev (gates `/api/docs` and raw-error paths).
 
 ## Secrets & data dir
-- `ENCRYPTION_KEY` is **auto-generated** into `<data>/secrets.json` (chmod 0600) when unset/placeholder — not "(REQUIRED)". Back up `secrets.json` **with the DB**; losing it destroys all BYOK keys. Rotate `JWT_SECRET` only with `ENCRYPTION_KEY` safely in place (key derivation: `email-and-misc-utils.mdc`).
+- `ENCRYPTION_KEY` is **auto-generated** into `<data>/secrets.json` (chmod 0600) when unset/placeholder — not "(REQUIRED)". Back up `secrets.json` **with the DB**; losing it destroys all BYOK keys. Rotate `JWT_SECRET` only with `ENCRYPTION_KEY` safely in place (key derivation: `misc-utils.mdc`).
 - `ROLEMULE_DATA_DIR` (not a Settings field — `utils/runtime_secrets.py`) drives DB/secrets/logs/resumes location; env takes precedence over `secrets.json`.
 - `SMTP_PASSWORD` is declared `SecretStr` in `config/settings.py`; the `.get_secret_value()` unwrap happens in `utils/email_service.py` (`__init__`). JWT secret rules (min length, char-class, weak-pattern rejection) are enforced by validators there — read, don't restate.
 - SQLite only: postgres URLs are rejected/normalized by validators (`config/settings.py`) — "Existing PostgreSQL installs are not supported by this build."
@@ -24,7 +24,6 @@ alwaysApply: false
 - `DISABLE_EMAIL_VERIFICATION` **defaults `True`** (`auth-patterns.mdc` for the flow consequences).
 - `BASE_URL` enforcement is server-mode-only (loopback substring test + trailing-slash strip).
 - Defaults that differ from older docs: `LOG_FORMAT` default `text`, `LOG_FILE_ENABLED` default `False`, `LOG_DIR` default `<data>/logs`. Also present (grep settings): `DECISION_MODEL_*`, grounding flags, `LOG_MAX_BYTES/BACKUP_COUNT/REDACT_SENSITIVE`, `SLOW_REQUEST_THRESHOLD_MS`, `USER_RESUME_STORAGE_DIR`, `JWT_ALGORITHM`, `TESTING` (disables global rate limit — `security-middleware.mdc`), `CORS_CREDENTIALS`, `HOST/PORT`.
-- `GOOGLE_OAUTH_ENABLED` is **inert** (`google-oauth.mdc`).
 - Dependency pins: direct deps in `requirements.in` only (currently pins e.g. `google-genai==3.9.0`); `requirements.txt` is the frozen lock — never hand-edit pins there. (No `pip freeze` automation exists in Makefile/CI — don't claim one.)
 
 ## BYOK invariants (settings-relevant slice; full rules in `llm-integration.mdc`)

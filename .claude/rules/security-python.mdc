@@ -19,7 +19,7 @@ Canonical homes (this file links, never restates): headers/CSP/CORS/global rate 
 | Workflow job file (`api/workflow.py`) | 5 MB | `.pdf/.txt/.docx` | dot-prefixed keys (`_JOB_FILE_MAGIC`) |
 - **Bounded read (both paths):** profile `await resume.read(MAX_RESUME_SIZE_BYTES + 1)`; workflow job file `await job_file.read(MAX_FILE_SIZE + 1)` — reject if `> MAX` without materializing the whole body. Decompression expansion is capped in `utils/resume_parser.py` (docx summed uncompressed entry sizes ≤ 32 MB checked before `docx2txt`; pdf ≤ 200 pages and ≤ 1M extracted chars).
 - `.txt`: UTF-8 decodability is the check (no signature). Legacy `.doc` rejected — OLE magic gets the dedicated "save as .docx/PDF" message where implemented.
-- Generic pattern details: `rolemule-core.mdc` (job file), `email-and-misc-utils.mdc` (resume parser limits).
+- Generic pattern details: `rolemule-core.mdc` (job file), `misc-utils.mdc` (resume parser limits).
 
 ## SSRF — reality check
 There is **no** `_validate_job_url`/private-IP blocker anywhere in the tree — do not cite or invent one. Actual defenses: scheme+host check (`_is_http_or_https_url` — copied in `api/workflow.py`, `api/extension_autofill_models.py`, `api/cv_optimizer.py`) and, on workflow start, clearing non-http(s) `effective_job_url`/`source_url` for **persistence** (Form fields bypass Pydantic; a Form `job_url` still becomes the workflow input `InputMethod.URL`, which the analyzer then rejects — JSON `job_url` is instead Pydantic-rejected). The app never fetches job URLs (`rolemule-core.mdc`). If real SSRF protection is ever added, it needs its own tests — it does not exist today.

@@ -2,7 +2,7 @@
 
 Command-line client for a running RoleMule server. Full API parity for auth, profile, workflows, applications, interview prep, CV optimization, career tools, extension autofill testing, and admin monitoring.
 
-**Status:** Merged / complete — 88 leaf commands, **395** mocked CLI tests + **6** ASGI integration tests.
+**Status:** Merged / complete — 82 leaf commands, **386** mocked CLI tests + **6** ASGI integration tests.
 
 ---
 
@@ -136,22 +136,15 @@ rolemule config set --base-url https://apply.example.com --format json
 | `auth whoami` | `GET /api/v1/auth/verify` |
 | `auth refresh` | `POST /api/v1/auth/refresh` (PATs cannot refresh — re-login or mint a new PAT) |
 | `auth register` | `POST /api/v1/auth/register` (does **not** save JWT) |
-| `auth verify-code --email EMAIL --code CODE` | `POST /api/v1/auth/verify-code` (saves JWT) |
 | `auth change-password` | `PUT /api/v1/auth/change-password` |
-| `auth forgot-password --email EMAIL` | `POST /api/v1/auth/forgot-password` (generic response — no account hints) |
-| `auth reset-password --token TOKEN` | `POST /api/v1/auth/reset-password` (token from reset email; new password prompted) |
 | `auth token set [--token TOKEN] [--from-stdin]` | Local only (paste, getpass, or stdin) |
 | `auth token show` | Local only (masked JWT) |
 | `auth token create --name LABEL [--expires-days N] [--save]` | `POST /api/v1/auth/tokens` (PAT shown once; `--save` writes to credentials) |
 | `auth token list` | `GET /api/v1/auth/tokens` (metadata only) |
 | `auth token revoke TOKEN_ID` | `DELETE /api/v1/auth/tokens/{id}` |
-| `auth email-status` | `GET /api/v1/auth/email-status` |
-| `auth oauth-status` | `GET /api/v1/auth/oauth/status` |
-| `auth resend-verification` | `POST /api/v1/auth/resend-verification` |
-| `auth verification-status` | `GET /api/v1/auth/verification-status` |
 | `auth extension-status` | `GET /api/v1/auth/extension-status` |
 
-Google OAuth users: log in via the browser, then `rolemule auth token set`. For automation, prefer **`auth token create`** (personal access token) over pasting a short-lived JWT.
+Password recovery is operator-run (`scripts/reset_password.py` on the host) — there is no email reset flow. For automation, prefer **`auth token create`** (personal access token) over pasting a short-lived JWT.
 
 ---
 
@@ -386,7 +379,7 @@ apcover SESSION_ID_FROM_OUTPUT ~/cover-letters/acme.md
 ## Testing
 
 ```bash
-make cli-test                              # pytest tests/test_cli/ (395 tests)
+make cli-test                              # pytest tests/test_cli/ (386 tests)
 pytest tests/test_cli_integration/ -v      # ASGI integration (6 tests; needs DATABASE_URL set)
 ./scripts/cli_smoke.sh                     # optional live server smoke
 ```

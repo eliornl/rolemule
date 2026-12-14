@@ -57,7 +57,7 @@ finally:
 Lock key is unversioned `computing:{cache_key}`, TTL 60s, fail-open. Used by job analyzer + company research.
 
 ## Consumption — GETDEL only
-**Never GET-then-DELETE a one-use key** (replay race). Use `getdel` (atomic in `LocalKV`). Applies to all auth tokens/codes — key inventory and flows: `auth-patterns.mdc`, `google-oauth.mdc`. Auth keys are **not** versioned with `CACHE_VERSION`; never flush them in cache invalidation. (`_store_verification_token` in `api/auth.py` is GETDEL + DELETE old + pipeline SETEX — not fully atomic; do not "simplify" it into a single op without preserving one-valid-code-per-email.)
+**Never GET-then-DELETE a one-use key** (replay race). Use `getdel` (atomic in `LocalKV`). Applies to any future one-use key (no emailed codes remain; PATs are DB-backed). Auth keys are **not** versioned with `CACHE_VERSION`; never flush them in cache invalidation.
 
 ## Rate Limiting — mechanism (per-endpoint limits live in the owning feature file)
 ```python
