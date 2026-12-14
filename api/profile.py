@@ -39,7 +39,7 @@ from utils.encryption import (
 from utils.gemini_api_key_format import validate_gemini_api_key
 from utils.logging_config import get_structured_logger, mask_email, sanitize_log_value
 from utils.error_responses import APIError, ErrorCode, internal_error, not_found_error, rate_limit_error, validation_error
-from models.database import User, UserProfile as UserProfileModel, JobApplication, WorkflowSession, UserWorkflowPreferences, UserResumeAsset
+from models.database import LoginLockout, User, UserProfile as UserProfileModel, JobApplication, WorkflowSession, UserWorkflowPreferences, UserResumeAsset
 
 logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
@@ -2853,6 +2853,7 @@ async def delete_user_account(
         await db.execute(sa_delete(UserProfileModel).where(UserProfileModel.user_id == user_id))
         await db.execute(sa_delete(UserResumeAsset).where(UserResumeAsset.user_id == user_id))
         await db.execute(sa_delete(PersonalAccessToken).where(PersonalAccessToken.user_id == user_id))
+        await db.execute(sa_delete(LoginLockout).where(LoginLockout.email == user_obj.email.lower()))
         await db.execute(sa_delete(User).where(User.id == user_id))
 
         await db.commit()

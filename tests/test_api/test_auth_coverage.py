@@ -165,7 +165,7 @@ class TestRegisterLoginHandlers:
         async with _NullSessionLocal() as db:
             result = await register_user(request, req, db)
         assert result.access_token
-        assert result.user["email_verified"] is True
+        assert "email_verified" not in result.user
 
     @pytest.mark.asyncio
     async def test_register_user_duplicate_email(self):

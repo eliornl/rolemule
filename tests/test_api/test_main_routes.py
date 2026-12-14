@@ -1082,3 +1082,100 @@ class TestMainInternals:
         resp = await api_client.get("/static/dist/missing-abc123.css")
         assert resp.status_code == 404
         assert resp.headers.get("cache-control") == "public, max-age=31536000, immutable"
+
+    @pytest.mark.asyncio
+    async def test_cleanup_prunes_expired_revoked_tokens(self):
+        from contextlib import asynccontextmanager
+        from datetime import datetime, timedelta, timezone
+
+        from sqlalchemy import delete
+
+        from models.database import RevokedToken
+        from tests.test_api.conftest import _NullSessionLocal
+
+        @asynccontextmanager
+        async def _real_get_session():
+            async with _NullSessionLocal() as session:
+                try:
+                    yield session
+                    await session.commit()
+                except Exception:
+                    await session.rollback()
+                    raise
+
+        expired_jti = f"expired-{uuid.uuid4().hex[:8]}"
+        live_jti = f"live-{uuid.uuid4().hex[:8]}"
+        now = datetime.now(timezone.utc)
+        try:
+            async with _NullSessionLocal() as db:
+                db.add(
+                    RevokedToken(
+                        jti=expired_jti, expires_at=now - timedelta(hours=1)
+                    )
+                )
+                db.add(
+                    RevokedToken(jti=live_jti, expires_at=now + timedelta(hours=1))
+                )
+                await db.commit()
+            with patch("utils.database.get_session", _real_get_session):
+                await main._cleanup_orphaned_sessions()
+            async with _NullSessionLocal() as db:
+                assert await db.get(RevokedToken, expired_jti) is None
+                assert await db.get(RevokedToken, live_jti) is not None
+        finally:
+            async with _NullSessionLocal() as db:
+                await db.execute(
+                    delete(RevokedToken).where(
+                        RevokedToken.jti.in_([expired_jti, live_jti])
+                    )
+                )
+                await db.commit()
+
+    @pytest.mark.asyncio
+    async def test_cleanup_prune_failure_swallowed(self):
+        from contextlib import asynccontextmanager
+        from datetime import datetime, timedelta, timezone
+
+        from sqlalchemy import delete
+
+        from models.database import RevokedToken
+        from tests.test_api.conftest import _NullSessionLocal
+
+        @asynccontextmanager
+        async def _real_get_session():
+            async with _NullSessionLocal() as session:
+                try:
+                    yield session
+                    await session.commit()
+                except Exception:
+                    await session.rollback()
+                    raise
+
+        expired_jti = f"prunefail-{uuid.uuid4().hex[:8]}"
+        try:
+            async with _NullSessionLocal() as db:
+                db.add(
+                    RevokedToken(
+                        jti=expired_jti,
+                        expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
+                    )
+                )
+                await db.commit()
+            calls = {"n": 0}
+
+            def _factory():
+                calls["n"] += 1
+                if calls["n"] >= 4:
+                    raise RuntimeError("db down")
+                return _real_get_session()
+
+            with patch("utils.database.get_session", _factory):
+                await main._cleanup_orphaned_sessions()  # must not raise
+            async with _NullSessionLocal() as db:
+                assert await db.get(RevokedToken, expired_jti) is not None
+        finally:
+            async with _NullSessionLocal() as db:
+                await db.execute(
+                    delete(RevokedToken).where(RevokedToken.jti == expired_jti)
+                )
+                await db.commit()

@@ -1083,6 +1083,20 @@ class TestAccountManagement:
         uid, email = await _create_user_with_password()
         client = await _client_for(uid, email)
         try:
+            from datetime import datetime, timedelta, timezone
+
+            from models.database import LoginLockout
+
+            async with _NullSessionLocal() as seed_session:
+                seed_session.add(
+                    LoginLockout(
+                        email=email,
+                        failed_count=5,
+                        window_expires_at=datetime.now(timezone.utc)
+                        + timedelta(seconds=900),
+                    )
+                )
+                await seed_session.commit()
             with patch("api.profile.invalidate_all_user_tokens", AsyncMock(return_value=True)), patch(
                 "api.profile.invalidate_user_profile", AsyncMock(return_value=None)
             ), patch("api.profile.invalidate_user_llm_cache", AsyncMock(return_value=None)):
@@ -1095,6 +1109,13 @@ class TestAccountManagement:
             async with _NullSessionLocal() as session:
                 row = await session.execute(select(User).where(User.id == uid))
                 assert row.scalar_one_or_none() is None
+                # The email-keyed lockout row is removed with the account.
+                lockout = (
+                    await session.execute(
+                        select(LoginLockout).where(LoginLockout.email == email)
+                    )
+                ).scalar_one_or_none()
+                assert lockout is None
         finally:
             await client.aclose()
             app.dependency_overrides.clear()

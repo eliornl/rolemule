@@ -454,10 +454,42 @@ async def test_validate_jwt_missing_user_id() -> None:
         "type": "access",
         "exp": datetime.now(timezone.utc) + timedelta(hours=1),
         "iat": datetime.now(timezone.utc),
-        "jti": str(uuid.uuid4()),
     }
     token = jwt.encode(payload, sec.jwt_config["secret_key"], algorithm=sec.jwt_config["algorithm"])
     assert await _validate_jwt_token(token, AsyncMock()) is None
+
+
+@pytest.mark.asyncio
+async def test_validate_jwt_rejected_by_invalidation_marker() -> None:
+    """LocalKV marker fast path rejects pre-invalidation tokens before DB load."""
+    from utils.auth import _INVALIDATED_PREFIX, _validate_jwt_token
+    from utils.local_kv import get_redis_client, reset_local_kv
+
+    from tests.test_api.conftest import _NullSessionLocal
+
+    sec = get_security_settings()
+    uid = uuid.uuid4()
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    token = jwt.encode(
+        {
+            "sub": str(uid),
+            "email": "a@b.com",
+            "type": "access",
+            "iat": now_ts - 100,
+            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+            "jti": str(uuid.uuid4()),
+        },
+        sec.jwt_config["secret_key"],
+        algorithm=sec.jwt_config["algorithm"],
+    )
+    reset_local_kv()
+    try:
+        redis = await get_redis_client()
+        await redis.set(f"{_INVALIDATED_PREFIX}{uid}", str(now_ts + 1000), ex=3600)
+        async with _NullSessionLocal() as db:
+            assert await _validate_jwt_token(token, db) is None
+    finally:
+        reset_local_kv()
 
 
 @pytest.mark.asyncio

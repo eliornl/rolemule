@@ -166,7 +166,7 @@ class TestRegistrationExtended:
         async with _make_client() as client:
             resp = await client.post(f"{BASE}/register", json=payload)
         assert resp.status_code == 200, resp.text
-        assert resp.json()["user"]["email_verified"] is True
+        assert "email_verified" not in resp.json()["user"]
 
     @pytest.mark.asyncio
     async def test_register_concurrent_integrity_error_returns_422(self):

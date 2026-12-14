@@ -536,9 +536,6 @@ async def register_user(
                 "email": user_data.email.lower(),
                 "full_name": user_data.full_name,
                 "auth_method": AuthMethod.LOCAL.value,
-                # Compat: frontend verify flow keys off this flag; local
-                # accounts are always verified (no email system exists).
-                "email_verified": True,
             },
             profile_completed=False,
         )
@@ -680,8 +677,6 @@ async def login_user(
             "email": user.email,
             "full_name": user.full_name,
             "auth_method": user.auth_method,
-            # Compat constant (see register): always verified locally.
-            "email_verified": True,
         }
 
         return AuthResponse(

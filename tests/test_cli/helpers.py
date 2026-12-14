@@ -127,7 +127,7 @@ def build_mock_client() -> MagicMock:
     client.admin.clear_maintenance.return_value = {"message": "Maintenance mode disabled successfully"}
     client.admin.metrics.return_value = {
         "generated_at": "2026-07-08T00:00:00+00:00",
-        "users": {"total": 1, "new_last_30d": 0, "active_last_7d": 1, "email_verified": 1},
+        "users": {"total": 1, "new_last_30d": 0, "active_last_7d": 1},
         "workflows": {"total": 1, "completed": 1, "failed": 0, "in_progress": 0, "success_rate_pct": 100.0},
         "applications": {"total": 1, "new_last_30d": 0},
     }

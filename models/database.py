@@ -225,9 +225,6 @@ class User(Base):
             "email": self.email,
             "auth_method": self.auth_method,
             "full_name": self.full_name,
-            # Compat for the not-yet-updated frontend verify flow: local
-            # accounts are always verified (no email system exists).
-            "email_verified": True,
             "profile_completed": self.profile_completed,
             "has_gemini_api_key": self.gemini_api_key_encrypted is not None,
             "has_openai_api_key": self.openai_api_key_encrypted is not None,

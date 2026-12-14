@@ -238,6 +238,22 @@ class TestManualInputProcessing:
             await agent.process(state)
 
     @pytest.mark.asyncio
+    async def test_parse_generic_llm_error_propagates_unwrapped(self):
+        """Provider LLMError keeps its type (downstream user-facing mapping
+        branches on it) instead of being wrapped in ValueError."""
+        from unittest.mock import AsyncMock, MagicMock
+
+        from utils.llm.errors import LLMError
+
+        mock_client = MagicMock()
+        mock_client.generate = AsyncMock(
+            side_effect=LLMError("provider down", status_code=503, provider="gemini")
+        )
+        agent = JobAnalyzerAgent(gemini_client=mock_client)
+        with pytest.raises(LLMError):
+            await agent._parse_generic_job_content("word " * 60, "manual")
+
+    @pytest.mark.asyncio
     async def test_process_extension_input_success(
         self, mock_gemini_client, workflow_state_extension
     ):

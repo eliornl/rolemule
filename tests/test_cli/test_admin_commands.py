@@ -104,7 +104,7 @@ def test_admin_metrics_json(invoke, write_credentials) -> None:
     mock_client = MagicMock()
     mock_client.admin.metrics.return_value = {
         "generated_at": "2026-07-08T16:00:00+00:00",
-        "users": {"total": 10, "new_last_30d": 2, "active_last_7d": 5, "email_verified": 9},
+        "users": {"total": 10, "new_last_30d": 2, "active_last_7d": 5},
         "workflows": {
             "total": 20,
             "completed": 15,

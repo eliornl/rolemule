@@ -111,7 +111,6 @@ def admin_metrics(ctx: typer.Context) -> None:
         f"- Total: {users.get('total', 0)}",
         f"- Active (7d): {users.get('active_last_7d', 0)}",
         f"- New (30d): {users.get('new_last_30d', 0)}",
-        f"- Email verified: {users.get('email_verified', 0)}",
         "",
         "## Workflows",
         f"- Total: {workflows.get('total', 0)}",
