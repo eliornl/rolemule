@@ -6,7 +6,7 @@ Generates personalized follow-up emails for different stages of the job applicat
 from typing import Dict, Any, Optional, List
 
 from agents._career_tool_base import CareerToolAgent, list_field, str_field
-from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
+from utils.llm import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.text_processing import join_strs
 
 # =============================================================================

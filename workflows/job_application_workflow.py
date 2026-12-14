@@ -79,7 +79,7 @@ from agents.company_research import CompanyResearchAgent
 from agents.profile_matching import ProfileMatchingAgent
 from agents.resume_advisor import ResumeAdvisorAgent
 from agents.cover_letter_writer import CoverLetterWriterAgent
-from utils.llm_client import get_gemini_client, user_facing_message_from_llm_exception  # noqa: F401  # test-patch alias
+from utils.llm import get_gemini_client, user_facing_message_from_llm_exception  # noqa: F401  # test-patch alias
 from utils.local_kv import get_redis_client
 from utils.security import (
     sanitize_job_analysis,

@@ -55,7 +55,7 @@ from utils.error_responses import (
     not_found_error,
     rate_limit_error,
 )
-from utils.llm_client import (
+from utils.llm import (
     GeminiError,
     get_gemini_client,
     user_facing_message_from_llm_exception,

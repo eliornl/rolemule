@@ -652,7 +652,7 @@ class TestWorkflowContinueAndGenerate:
         assert resp.json()["status"] == WorkflowStatus.IN_PROGRESS.value
 
     @pytest.mark.asyncio
-    async def test_continue_wrong_status_returns_422(self, authed_client_with_user):
+    async def test_continue_wrong_status_returns_409(self, authed_client_with_user):
         from main import app
 
         token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
@@ -665,7 +665,7 @@ class TestWorkflowContinueAndGenerate:
         sid = await _create_session_row(uid, status=WorkflowStatus.COMPLETED.value)
 
         resp = await authed_client_with_user.post(f"{BASE}/continue/{sid}")
-        assert resp.status_code in (400, 422)
+        assert resp.status_code == 409
 
     @pytest.mark.asyncio
     async def test_resume_failed_from_failed(self, authed_client_with_user):
@@ -687,7 +687,7 @@ class TestWorkflowContinueAndGenerate:
         assert "failed step" in resp.json()["message"]
 
     @pytest.mark.asyncio
-    async def test_resume_failed_wrong_status_returns_422(self, authed_client_with_user):
+    async def test_resume_failed_wrong_status_returns_409(self, authed_client_with_user):
         from main import app
 
         token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
@@ -700,7 +700,7 @@ class TestWorkflowContinueAndGenerate:
         sid = await _create_session_row(uid, status=WorkflowStatus.COMPLETED.value)
 
         resp = await authed_client_with_user.post(f"{BASE}/resume-failed/{sid}")
-        assert resp.status_code in (400, 422)
+        assert resp.status_code == 409
 
     @pytest.mark.asyncio
     async def test_generate_documents_from_analysis_complete(self, authed_client_with_user):
@@ -741,7 +741,7 @@ class TestWorkflowRegenerate:
         mock_agent = MagicMock()
         mock_agent.process = AsyncMock(return_value={"cover_letter": {"content": "New letter"}})
 
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=MagicMock())), \
+        with patch("utils.llm.get_gemini_client", AsyncMock(return_value=MagicMock())), \
              patch("agents.cover_letter_writer.CoverLetterWriterAgent", return_value=mock_agent):
             resp = await authed_client_with_user.post(
                 f"{BASE}/regenerate-cover-letter/{sid}"
@@ -768,7 +768,7 @@ class TestWorkflowRegenerate:
             return_value={"resume_recommendations": {"comprehensive_advice": {"quick_wins": []}}}
         )
 
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=MagicMock())), \
+        with patch("utils.llm.get_gemini_client", AsyncMock(return_value=MagicMock())), \
              patch("agents.resume_advisor.ResumeAdvisorAgent", return_value=mock_agent):
             resp = await authed_client_with_user.post(f"{BASE}/regenerate-resume/{sid}")
         assert resp.status_code == 200
@@ -1169,7 +1169,7 @@ class TestWorkflowHelperFunctionsExtended:
         assert "role=eng" in canon
 
     def test_agent_error_message_quota_in_prod(self):
-        from utils.llm_client import _GEMINI_QUOTA_USER_MESSAGE
+        from utils.llm import _GEMINI_QUOTA_USER_MESSAGE
 
         exc = Exception("429 RESOURCE_EXHAUSTED")
         with patch("api.workflow.user_facing_message_from_llm_exception", return_value=_GEMINI_QUOTA_USER_MESSAGE):
@@ -1509,7 +1509,7 @@ class TestWorkflowContinueGenerateExtended:
         sid = await _create_session_row(uid, status=WorkflowStatus.COMPLETED.value)
 
         resp = await authed_client_with_user.post(f"{BASE}/generate-documents/{sid}")
-        assert resp.status_code in (400, 422)
+        assert resp.status_code == 409
 
 
 # ---------------------------------------------------------------------------

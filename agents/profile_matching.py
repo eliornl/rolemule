@@ -8,7 +8,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from workflows.state_schema import WorkflowContext, WorkflowState
-from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
+from utils.llm import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.llm_preferences import resolve_llm_context
 from utils.logging_config import sanitize_log_value

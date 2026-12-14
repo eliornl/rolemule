@@ -282,7 +282,7 @@ class TestCvOptimizerDirectHandlers:
         _CV_HTML_CACHE.clear()
         mock_client = MagicMock()
         mock_client.generate = AsyncMock(return_value={"response": "plain text only", "done": True})
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=mock_client)):
+        with patch("utils.llm.get_gemini_client", AsyncMock(return_value=mock_client)):
             with pytest.raises(ValueError, match="valid HTML"):
                 await _generate_cv_html_from_markdown("# Jane", "key")
 

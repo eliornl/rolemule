@@ -3,7 +3,7 @@
 import pytest
 from unittest.mock import AsyncMock
 
-from utils.llm_client import _GEMINI_QUOTA_USER_MESSAGE
+from utils.llm import _GEMINI_QUOTA_USER_MESSAGE
 
 
 @pytest.mark.asyncio

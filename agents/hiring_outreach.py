@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from config.settings import get_settings
-from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
+from utils.llm import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.logging_config import get_structured_logger, sanitize_log_value
 from utils.security import sanitize_llm_output

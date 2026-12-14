@@ -19,7 +19,7 @@ from models.database import User, UserProfile
 from tests.test_api.conftest import _NullSessionLocal
 from utils.auth import get_current_user, get_current_user_with_complete_profile
 from utils.cache import RateLimitResult
-from utils.llm_client import GeminiError
+from utils.llm import GeminiError
 
 BASE = "/api/v1/extension"
 LEGACY_BASE = "/api/extension"

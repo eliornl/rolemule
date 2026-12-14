@@ -34,7 +34,7 @@ from sqlalchemy.exc import IntegrityError
 from utils.auth import get_current_user, get_current_user_with_complete_profile
 from utils.database import get_database, get_session
 from utils.json_utils import isoformat_utc
-from utils.llm_client import (
+from utils.llm import (
     is_llm_quota_or_rate_limit_exception,
     user_facing_message_from_llm_exception,
     _GEMINI_QUOTA_USER_MESSAGE,
@@ -68,6 +68,7 @@ from models.database import (
 from utils.error_responses import (
     APIError,
     ErrorCode,
+    conflict_error,
     internal_error,
     not_found_error,
     rate_limit_error,
@@ -1256,7 +1257,7 @@ async def regenerate_cover_letter(
 
         # Build minimal workflow state for the cover letter agent
         from agents.cover_letter_writer import CoverLetterWriterAgent
-        from utils.llm_client import get_gemini_client
+        from utils.llm import get_gemini_client
 
         gemini_client = await get_gemini_client()
         agent = CoverLetterWriterAgent(gemini_client)
@@ -1379,7 +1380,7 @@ async def regenerate_resume(
         )
 
         from agents.resume_advisor import ResumeAdvisorAgent
-        from utils.llm_client import get_gemini_client
+        from utils.llm import get_gemini_client
 
         gemini_client = await get_gemini_client()
         agent = ResumeAdvisorAgent(gemini_client)
@@ -1621,7 +1622,7 @@ async def continue_workflow_after_gate(
 
         # Verify workflow is in awaiting_confirmation state
         if workflow_session.workflow_status != WorkflowStatus.AWAITING_CONFIRMATION.value:
-            raise validation_error(f"Workflow is not awaiting confirmation. Current status: {workflow_session.workflow_status}")
+            raise conflict_error(f"Workflow is not awaiting confirmation. Current status: {workflow_session.workflow_status}")
 
         # Claim the dispatch with a compare-and-swap: the UPDATE only lands
         # if the row is still awaiting confirmation, so two simultaneous
@@ -1638,7 +1639,7 @@ async def continue_workflow_after_gate(
         claimed = cas_result.rowcount
         await db.commit()
         if claimed != 1:
-            raise validation_error(
+            raise conflict_error(
                 "Workflow is not awaiting confirmation. Current status: "
                 f"{workflow_session.workflow_status} (it may already be continuing)"
             )
@@ -1706,7 +1707,7 @@ async def resume_failed_workflow(
 
         # Verify workflow is in failed state
         if workflow_session.workflow_status != WorkflowStatus.FAILED.value:
-            raise validation_error(f"Workflow is not failed. Current status: {workflow_session.workflow_status}")
+            raise conflict_error(f"Workflow is not failed. Current status: {workflow_session.workflow_status}")
 
         # Claim the dispatch with a compare-and-swap: the UPDATE only lands
         # if the row is still failed, so two simultaneous resumes cannot
@@ -1723,7 +1724,7 @@ async def resume_failed_workflow(
         claimed = cas_result.rowcount
         await db.commit()
         if claimed != 1:
-            raise validation_error(
+            raise conflict_error(
                 "Workflow is not failed. Current status: "
                 f"{workflow_session.workflow_status} (it may already be resuming)"
             )
@@ -1794,7 +1795,7 @@ async def generate_documents(
             raise not_found_error("Workflow session not found")
 
         if workflow_session.workflow_status != "analysis_complete":
-            raise validation_error(
+            raise conflict_error(
                 f"Documents can only be generated from 'analysis_complete' status. "
                 f"Current status: {workflow_session.workflow_status}"
             )
@@ -1813,7 +1814,7 @@ async def generate_documents(
         claimed = cas_result.rowcount
         await db.commit()
         if claimed != 1:
-            raise validation_error(
+            raise conflict_error(
                 "Documents can only be generated from 'analysis_complete' status. "
                 f"Current status: {workflow_session.workflow_status} "
                 "(generation may already be running)"

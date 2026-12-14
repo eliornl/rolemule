@@ -11,7 +11,7 @@ from agents._career_tool_base import (
     list_field,
     str_field,
 )
-from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
+from utils.llm import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.salary_match import parse_salary_range
 
 # =============================================================================

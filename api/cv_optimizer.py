@@ -42,7 +42,7 @@ from config.settings import get_settings
 from models.database import WorkflowSession, WorkflowStatusEnum
 from utils.auth import get_current_user
 from utils.llm_context import get_user_uuid
-from utils.llm_client import (
+from utils.llm import (
     is_llm_quota_or_rate_limit_exception,
     user_facing_message_from_llm_exception,
 )
@@ -228,7 +228,7 @@ async def _generate_cv_html_from_markdown(
     Raises:
         ValueError: When generation is blocked or HTML is unusable
     """
-    from utils.llm_client import get_gemini_client
+    from utils.llm import get_gemini_client
 
     markdown_input = cv_markdown[:12000]
     # Key includes provider/model/key identity: identical markdown under a

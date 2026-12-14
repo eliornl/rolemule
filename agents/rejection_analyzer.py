@@ -12,7 +12,7 @@ from agents._career_tool_base import (
     opt_str_field,
     str_field,
 )
-from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
+from utils.llm import get_gemini_client  # noqa: F401  # test-patch alias
 
 # =============================================================================
 # CONSTANTS AND CONFIGURATION

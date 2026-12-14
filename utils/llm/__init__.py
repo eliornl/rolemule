@@ -14,6 +14,7 @@ from utils.llm.client import (
     close_llm_client,
     get_gemini_client,
     get_llm_client,
+    get_llm_usage_stats,
     reset_gemini_client,
     reset_llm_client,
 )
@@ -64,6 +65,7 @@ __all__ = [
     "close_llm_client",
     "get_gemini_client",
     "get_llm_client",
+    "get_llm_usage_stats",
     "is_llm_quota_or_rate_limit_exception",
     "should_retry_without_grounding",
     "reset_gemini_client",

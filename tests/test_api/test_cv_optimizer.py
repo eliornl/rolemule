@@ -867,7 +867,7 @@ class TestCvOptimizerExportHelpers:
             }
         )
         with (
-            patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=mock_client)),
+            patch("utils.llm.get_gemini_client", AsyncMock(return_value=mock_client)),
             patch(
                 "api.cv_optimizer.normalize_cv_export_html",
                 lambda html: html,
@@ -884,7 +884,7 @@ class TestCvOptimizerExportHelpers:
 
         mock_client = MagicMock()
         mock_client.generate = AsyncMock(return_value={"filtered": True, "response": "blocked"})
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=mock_client)):
+        with patch("utils.llm.get_gemini_client", AsyncMock(return_value=mock_client)):
             with pytest.raises(ValueError, match="blocked"):
                 await _generate_cv_html_from_markdown("# Jane", "key")
 

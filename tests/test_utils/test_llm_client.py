@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from tests.gemini_test_keys import DUMMY_GEMINI_API_KEY
-from utils.llm_client import (
+from utils.llm import (
     GeminiClient,
     GeminiError,
     check_gemini_health,
@@ -208,10 +208,9 @@ async def test_close_gemini_client() -> None:
     ):
         await get_gemini_client()
         await close_gemini_client()
-        import importlib
+        from utils.llm import client as llm_client_module
 
-        llm_client_module = importlib.import_module("utils.llm_client")
-        assert llm_client_module._gemini_client is None
+        assert llm_client_module._llm_client is None
 
 
 def test_text_indicates_gemini_quota_empty() -> None:
@@ -386,7 +385,7 @@ async def test_check_gemini_health_logs_success_for_server_key() -> None:
 
 
 def test_get_llm_client_alias() -> None:
-    from utils.llm_client import get_llm_client, LLMClient
+    from utils.llm import get_llm_client, LLMClient
 
     assert get_llm_client is not None
     assert LLMClient is GeminiClient

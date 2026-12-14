@@ -701,7 +701,7 @@ class TestRegenerateDirect:
         mock_agent = MagicMock()
         mock_agent.process = AsyncMock(return_value={"cover_letter": {"content": "New"}})
         resp = Response()
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=MagicMock())), \
+        with patch("utils.llm.get_gemini_client", AsyncMock(return_value=MagicMock())), \
              patch("agents.cover_letter_writer.CoverLetterWriterAgent", return_value=mock_agent):
             async with _NullSessionLocal() as db:
                 out = await regenerate_cover_letter(sid, resp, user_dict, db)
@@ -711,7 +711,7 @@ class TestRegenerateDirect:
     async def test_regenerate_cover_letter_failure(self, wf_user_bundle):
         uid, _, user_dict = wf_user_bundle
         sid = await self._completed_session(uid)
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(side_effect=RuntimeError("llm"))):
+        with patch("utils.llm.get_gemini_client", AsyncMock(side_effect=RuntimeError("llm"))):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
                     await regenerate_cover_letter(sid, Response(), user_dict, db)
@@ -726,7 +726,7 @@ class TestRegenerateDirect:
         mock_agent.process = AsyncMock(
             return_value={"cover_letter": {"error": True, "error_message": "backend unavailable"}}
         )
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=MagicMock())), \
+        with patch("utils.llm.get_gemini_client", AsyncMock(return_value=MagicMock())), \
              patch("agents.cover_letter_writer.CoverLetterWriterAgent", return_value=mock_agent):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError) as exc:
@@ -741,7 +741,7 @@ class TestRegenerateDirect:
         mock_agent.process = AsyncMock(
             return_value={"resume_recommendations": {"comprehensive_advice": {"quick_wins": []}}}
         )
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=MagicMock())), \
+        with patch("utils.llm.get_gemini_client", AsyncMock(return_value=MagicMock())), \
              patch("agents.resume_advisor.ResumeAdvisorAgent", return_value=mock_agent):
             async with _NullSessionLocal() as db:
                 out = await regenerate_resume(sid, Response(), user_dict, db)
@@ -1468,7 +1468,7 @@ class TestWorkflowFinalLineCoverage:
                 ).scalar_one()
             )
             await db.commit()
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=MagicMock())):
+        with patch("utils.llm.get_gemini_client", AsyncMock(return_value=MagicMock())):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
                     await regenerate_cover_letter(sid, Response(), user_dict, db)
@@ -1798,7 +1798,7 @@ class TestWorkflowBranchCompletion:
         mock_agent = MagicMock()
         mock_agent.process = AsyncMock(return_value={"cover_letter": {"content": "CL"}})
         with patch("utils.encryption.decrypt_api_key", return_value="key"), \
-             patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=MagicMock())), \
+             patch("utils.llm.get_gemini_client", AsyncMock(return_value=MagicMock())), \
              patch("agents.cover_letter_writer.CoverLetterWriterAgent", return_value=mock_agent):
             async with _NullSessionLocal() as db:
                 out = await regenerate_cover_letter(sid, Response(), user_dict, db)
@@ -1877,7 +1877,7 @@ class TestWorkflowBranchCompletion:
         mock_agent = MagicMock()
         mock_agent.process = AsyncMock(return_value={"resume_recommendations": {"x": 1}})
         with patch("utils.encryption.decrypt_api_key", return_value="key"), \
-             patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=MagicMock())), \
+             patch("utils.llm.get_gemini_client", AsyncMock(return_value=MagicMock())), \
              patch("agents.resume_advisor.ResumeAdvisorAgent", return_value=mock_agent), \
              patch("api.workflow.check_rate_limit_with_headers", AsyncMock(return_value=allowed)):
             async with _NullSessionLocal() as db:
@@ -1897,7 +1897,7 @@ class TestWorkflowBranchCompletion:
             )
             await db.commit()
         with patch("api.workflow.check_rate_limit_with_headers", AsyncMock(return_value=allowed)), \
-             patch("utils.llm_client.get_gemini_client", AsyncMock(side_effect=RuntimeError("llm"))):
+             patch("utils.llm.get_gemini_client", AsyncMock(side_effect=RuntimeError("llm"))):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
                     await regenerate_resume(sid4, Response(), user_dict, db)

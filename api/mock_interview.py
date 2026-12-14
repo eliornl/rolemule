@@ -45,7 +45,7 @@ from utils.error_responses import (
     rate_limit_error,
     validation_error,
 )
-from utils.llm_client import user_facing_message_from_llm_exception
+from utils.llm import user_facing_message_from_llm_exception
 from utils.llm_context import require_user_llm_context
 from utils.llm_preferences import load_preferred_model
 from utils.logging_config import sanitize_log_value

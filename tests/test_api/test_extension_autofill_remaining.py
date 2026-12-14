@@ -391,7 +391,7 @@ class TestExtensionAutofillDirectHandlers:
             fields=[AutofillFieldIn(field_uid="0", tag="input", input_type="text", label_text="Name")],
         )
         response = Response()
-        from utils.llm_client import GeminiError
+        from utils.llm import GeminiError
 
         try:
             async with _NullSessionLocal() as db:

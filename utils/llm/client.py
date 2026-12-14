@@ -30,7 +30,7 @@ from utils.logging_config import sanitize_log_value
 
 logger = logging.getLogger(__name__)
 
-# Module-level singleton (also mirrored on utils.llm_client for tests)
+# Module-level singleton (also mirrored on utils.llm for tests)
 _llm_client: Optional["LLMClient"] = None
 
 
@@ -191,6 +191,10 @@ class LLMClient:
             ),
             "total_output_tokens": sum(
                 e.get("output_tokens", 0) for e in by_model.values()
+            ),
+            "total_tokens": sum(e.get("total_tokens", 0) for e in by_model.values()),
+            "total_cached_tokens": sum(
+                e.get("cached_tokens", 0) for e in by_model.values()
             ),
         }
 
@@ -536,6 +540,8 @@ def get_llm_usage_stats() -> Dict[str, Any]:
             "total_calls": 0,
             "total_input_tokens": 0,
             "total_output_tokens": 0,
+            "total_tokens": 0,
+            "total_cached_tokens": 0,
         }
     return _llm_client.get_usage_stats()
 

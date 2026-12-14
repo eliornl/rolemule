@@ -13,7 +13,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Dict, Any, List
 
-from utils.llm_client import get_llm_client, user_facing_message_from_llm_exception
+from utils.llm import get_llm_client, user_facing_message_from_llm_exception
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.logging_config import sanitize_log_value
 

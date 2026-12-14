@@ -1,6 +1,6 @@
 """Tests for user_facing_message_from_llm_exception (quota / rate-limit copy)."""
 
-from utils.llm_client import (
+from utils.llm import (
     GeminiError,
     is_llm_quota_or_rate_limit_exception,
     user_facing_message_from_llm_exception,

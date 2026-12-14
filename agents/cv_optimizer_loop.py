@@ -18,7 +18,7 @@ from time import perf_counter
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from agents.hiring_manager import HiringManagerAgent, HiringManagerEvaluation
-from utils.llm_client import get_gemini_client, is_llm_quota_or_rate_limit_exception  # noqa: F401  # test-patch alias
+from utils.llm import get_gemini_client, is_llm_quota_or_rate_limit_exception  # noqa: F401  # test-patch alias
 from utils.logging_config import get_structured_logger
 from utils.logging_config import sanitize_log_value
 

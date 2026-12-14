@@ -27,7 +27,7 @@ from utils.database import (
     check_database_health,
     close_database_connection,
 )
-from utils.llm_client import check_gemini_health, close_gemini_client
+from utils.llm import check_gemini_health, close_gemini_client
 from utils.local_kv import check_redis_health, close_redis_connection, connect_to_redis
 from utils.logging_config import setup_logging, log_startup_info, sanitize_log_value
 from utils.request_middleware import RequestLoggingMiddleware, SlowRequestMiddleware
@@ -579,7 +579,7 @@ def configure_middleware(app: FastAPI):
             return await call_next(request)
         
         # Skip rate limiting for certain endpoints
-        skip_paths = ["/api/health", "/api/v1/ws/", "/api/v1/auth/login", "/api/v1/auth/register"]
+        skip_paths = ["/health", "/api/v1/ws/", "/api/v1/auth/login", "/api/v1/auth/register"]
         if any(path.startswith(skip) for skip in skip_paths):
             return await call_next(request)
         
@@ -790,7 +790,6 @@ def include_routers(app: FastAPI):
             return {"status": "unavailable", "error": "Cache unavailable", "llm_usage": {}}
 
     @app.get("/api/v1/profile/llm-usage", tags=["Profile"])
-    @app.get("/api/profile/llm-usage", tags=["Profile"], include_in_schema=False)
     async def llm_usage(current_user: Dict[str, Any] = Depends(get_current_user)):
         """Per-model LLM usage counters for this server run. Authenticated."""
         empty = {
@@ -798,6 +797,8 @@ def include_routers(app: FastAPI):
             "total_calls": 0,
             "total_input_tokens": 0,
             "total_output_tokens": 0,
+            "total_tokens": 0,
+            "total_cached_tokens": 0,
         }
         try:
             from utils.llm.client import get_llm_usage_stats
@@ -808,11 +809,16 @@ def include_routers(app: FastAPI):
             if not isinstance(usage, dict):
                 return empty
             by_model = usage.get("by_model")
+            by_model = by_model if isinstance(by_model, dict) else {}
             return {
-                "by_model": by_model if isinstance(by_model, dict) else {},
+                "by_model": by_model,
                 "total_calls": usage.get("total_calls") or 0,
                 "total_input_tokens": usage.get("total_input_tokens") or 0,
                 "total_output_tokens": usage.get("total_output_tokens") or 0,
+                "total_tokens": usage.get("total_tokens")
+                or sum((e.get("total_tokens") or 0) for e in by_model.values()),
+                "total_cached_tokens": usage.get("total_cached_tokens")
+                or sum((e.get("cached_tokens") or 0) for e in by_model.values()),
             }
         except Exception as e:
             logger.warning('Failed to get llm usage stats: %s', sanitize_log_value(e))
