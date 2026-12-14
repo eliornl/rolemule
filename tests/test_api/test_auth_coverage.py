@@ -450,6 +450,42 @@ class TestPasswordCoverage:
             await _delete_user(uid)
 
     @pytest.mark.asyncio
+    async def test_change_password_no_password_hash(self):
+        # Direct-handler branch: user row without any password hash (the DB
+        # CHECK makes this unreachable via real rows; mock the session).
+        from types import SimpleNamespace
+
+        response = MagicMock()
+        response.headers = {}
+        mock_db = AsyncMock()
+        mock_db.execute = AsyncMock(
+            return_value=MagicMock(
+                scalar_one_or_none=MagicMock(
+                    return_value=SimpleNamespace(password_hash=None)
+                )
+            )
+        )
+        with pytest.raises(Exception) as exc:
+            await change_password(
+                PasswordChangeRequest(
+                    current_password="x",
+                    new_password="ChangedPass99!",
+                    confirm_password="ChangedPass99!",
+                ),
+                response,
+                {"id": str(uuid.uuid4())},
+                mock_db,
+            )
+        assert exc.value.status_code == 422
+
+    def test_verify_password_safe_sentinel_and_missing(self):
+        from api.auth import _verify_password_safe
+
+        assert _verify_password_safe("anything", "!no-local-password") is False
+        assert _verify_password_safe("anything", None) is False
+        assert _verify_password_safe("anything", "") is False
+
+    @pytest.mark.asyncio
     async def test_change_password_same_as_current(self):
         uid, email = await _create_user()
         response = MagicMock()

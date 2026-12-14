@@ -720,8 +720,7 @@ class MockInterviewAgent:
         act = str(result.get("act") or "next_question").lower().strip()
         if act not in ("follow_up", "next_question", "wrap_up"):
             act = "next_question"
-        if seconds_remaining <= 30:
-            act = "wrap_up"
+        # (seconds_remaining <= 30 already returned wrap_up above.)
         speak = str(result.get("speak") or "").strip()
         if not speak:
             if act == "wrap_up":

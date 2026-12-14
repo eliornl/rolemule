@@ -792,6 +792,44 @@ class TestPublicMethodsMockedGraph:
                 await stub_wf.continue_workflow_after_gate(str(uuid.uuid4()))
 
     @pytest.mark.asyncio
+    async def test_resume_failed_skips_failed_snapshot_and_timeout_reraises(self, stub_wf, mock_ws):
+        """History scan skips a FAILED-status snapshot; ainvoke timeout re-raises
+        (thread retained for a later retry)."""
+        sid = str(uuid.uuid4())
+
+        def _snap(status, cp_id):
+            return SimpleNamespace(
+                values={"agent_status": {}, "workflow_status": status, "user_id": "u1"},
+                next=("some_node",),
+                config={"configurable": {"thread_id": sid, "checkpoint_id": cp_id}},
+            )
+
+        async def _history(_config):
+            yield _snap(WorkflowStatus.FAILED, "bad-cp")
+            yield _snap(WorkflowStatus.IN_PROGRESS, "good-cp")
+
+        fake = MagicMock()
+        fake.aget_state_history = _history
+        fake.ainvoke = AsyncMock(side_effect=asyncio.TimeoutError())
+        with patch.object(stub_wf, "initialize", AsyncMock()), \
+             patch.object(stub_wf, "_compile_graph", return_value=fake):
+            with pytest.raises(TimeoutError):
+                await stub_wf.resume_failed_workflow(sid)
+        called_config = fake.ainvoke.call_args[0][1]
+        assert called_config["configurable"]["checkpoint_id"] == "good-cp"
+
+    @pytest.mark.asyncio
+    async def test_run_document_generation_timeout_reraises(self, stub_wf, mock_ws):
+        fake = _fake_graph(side_effect=asyncio.TimeoutError())
+        fake.aget_state = AsyncMock(
+            return_value=SimpleNamespace(values={"user_id": "u"}, next=("documents_wait",))
+        )
+        with patch.object(stub_wf, "initialize", AsyncMock()), \
+             patch.object(stub_wf, "_compile_graph", return_value=fake):
+            with pytest.raises(TimeoutError):
+                await stub_wf.run_document_generation(str(uuid.uuid4()))
+
+    @pytest.mark.asyncio
     async def test_run_document_generation_wrong_pause_raises(self, stub_wf, mock_ws):
         fake = _fake_graph(_base_state())
         fake.aget_state = AsyncMock(return_value=SimpleNamespace(values={"user_id": "u"}, next=("gate_wait",)))
@@ -889,6 +927,31 @@ class TestRealGraphIntegration:
         assert resumed["workflow_status"] == "completed"
         assert resumed["company_research"] and resumed["cover_letter"]
         assert agents["company_research"].calls == 1
+
+    @pytest.mark.asyncio
+    async def test_gate_approved_deferred_pauses_at_documents_offer(self, mock_ws):
+        """Weak match + auto_generate_documents=False: approving the gate
+        routes to documents_offer (analysis_complete pause), then deferred
+        document generation completes the run."""
+        wf = JobApplicationWorkflow(checkpointer=InMemorySaver())
+        agents = _stub_agents(matching=_good_matching(0.1, "WEAK_MATCH"))
+        _wire_stub_agents(wf, agents)
+        session_id = str(uuid.uuid4())
+
+        paused = await wf.run_initial_workflow(
+            session_id, str(uuid.uuid4()), "manual", LONG_JOB, _deferred_user_data(), user_api_key="KEY"
+        )
+        assert paused["workflow_status"] == "awaiting_confirmation"
+        assert agents["company_research"].calls == 1
+
+        resumed = await wf.continue_workflow_after_gate(session_id, user_api_key="KEY")
+        assert resumed["workflow_status"] == "analysis_complete"
+        assert resumed["company_research"]
+        assert resumed["resume_recommendations"] is None and resumed["cover_letter"] is None
+
+        done = await wf.run_document_generation(session_id, user_api_key="KEY")
+        assert done["workflow_status"] == "completed"
+        assert done["resume_recommendations"] and done["cover_letter"]
 
     @pytest.mark.asyncio
     async def test_gate_resume_false_stays_awaiting(self, mock_ws):
@@ -1094,6 +1157,35 @@ class TestRealGraphIntegration:
             assert result["company_research"] and result["cover_letter"]
             # Analyzer/matcher were not re-run for the seeded session.
             assert wf.job_analyzer.calls == 0 and wf.profile_matching.calls == 0
+
+    @pytest.mark.asyncio
+    async def test_legacy_gate_research_failed_routes_to_error(self, mock_ws):
+        """Seeded gate pause with company_research FAILED: approving routes
+        to the error handler instead of the documents fan-out."""
+        uid = uuid.uuid4()
+        session_id = str(uuid.uuid4())
+        await _ensure_user(uid)
+        async with _NullSessionLocal() as db:
+            db.add(WorkflowSession(
+                session_id=session_id, user_id=uid,
+                workflow_status=WorkflowStatus.AWAITING_CONFIRMATION.value,
+                current_phase=WorkflowPhase.PROFILE_MATCHING.value,
+                job_input_data={"input_method": "manual", "job_content": LONG_JOB},
+                user_data={"full_name": "U", "application_preferences": {"auto_generate_documents": True}},
+                job_analysis={"job_title": "Engineer", "company_name": "Acme Corp"},
+                profile_matching=_good_matching(0.1, "WEAK_MATCH"),
+                agent_status={
+                    Agent.JOB_ANALYZER.value: AgentStatus.COMPLETED.value,
+                    Agent.PROFILE_MATCHING.value: AgentStatus.COMPLETED.value,
+                    Agent.COMPANY_RESEARCH.value: AgentStatus.FAILED.value,
+                },
+            ))
+            await db.commit()
+
+            wf = JobApplicationWorkflow(db, checkpointer=InMemorySaver())
+            _wire_stub_agents(wf, _stub_agents())
+            result = await wf.continue_workflow_after_gate(session_id, user_api_key="KEY")
+            assert result["workflow_status"] == "failed"
 
     @pytest.mark.asyncio
     async def test_legacy_documents_session_seeded_from_db(self, mock_ws):

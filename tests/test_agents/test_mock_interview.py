@@ -90,6 +90,30 @@ async def test_next_turn_forces_wrap_up_when_time_low(agent: MockInterviewAgent)
 
 
 @pytest.mark.asyncio
+async def test_next_turn_empty_speak_at_wrap_up_gets_fallback(agent: MockInterviewAgent) -> None:
+    mock_client = MagicMock()
+    mock_client.generate = AsyncMock(
+        return_value={
+            "response": '{"speak":"","act":"wrap_up","scores":{"content":7,"structure":7,"clarity":7},"running_notes":[]}',
+            "done": True,
+        }
+    )
+    with patch("agents.mock_interview.get_gemini_client", AsyncMock(return_value=mock_client)):
+        result = await agent.next_turn(
+            style="pro",
+            seconds_remaining=600,
+            transcript="I led a project that shipped on time.",
+            turns=[],
+            plan=[],
+            running_notes=[],
+            job_analysis={"job_title": "Engineer"},
+            user_api_key="k",
+        )
+    assert result["act"] == "wrap_up"
+    assert result["speak"] == "Thanks — that was helpful."
+
+
+@pytest.mark.asyncio
 async def test_next_turn_time_up_without_llm(agent: MockInterviewAgent) -> None:
     result = await agent.next_turn(
         style="manager",

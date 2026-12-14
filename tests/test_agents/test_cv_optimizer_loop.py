@@ -477,6 +477,38 @@ class TestCVOptimizationOrchestratorConvergence:
         assert result.best_score == pytest.approx(9.0)
 
     @pytest.mark.asyncio
+    async def test_stops_on_evaluation_parse_error(self):
+        """A parse-error evaluation ends the loop without recording an iteration."""
+        parse_error_eval = HiringManagerEvaluation(
+            score=0.0,
+            strengths=[],
+            gaps=[],
+            action_items=[],
+            reasoning="unparseable",
+            parse_error=True,
+        )
+        orchestrator = CVOptimizationOrchestrator()
+        orchestrator._hiring_manager = _make_hiring_manager_mock([parse_error_eval])
+        orchestrator._cv_optimizer = _make_cv_optimizer_mock()
+        orchestrator._cover_letter_finalizer = _make_cover_letter_mock()
+
+        config = OptimizationConfig(max_iterations=5, score_threshold=8.5)
+        result = await orchestrator.run(
+            session_id="test-session",
+            user_id="test-user",
+            initial_cv=SAMPLE_CV,
+            job_description=SAMPLE_JD,
+            job_analysis=SAMPLE_JOB_ANALYSIS,
+            company_research=None,
+            config=config,
+            user_api_key="test-key",
+            broadcast_iteration_fn=_noop_broadcast,
+        )
+
+        assert result.stop_reason == "parse_error"
+        assert len(result.iteration_history) == 0
+
+    @pytest.mark.asyncio
     async def test_stops_at_max_iterations(self):
         """Loop should stop after max_iterations when no threshold is met."""
         evaluations = [

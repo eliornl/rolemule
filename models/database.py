@@ -124,6 +124,12 @@ class User(Base):
         default=AuthMethod.LOCAL.value,
         server_default=text("'local'"),
     )
+    # Durable per-user JWT invalidation point (schema v5): tokens with
+    # iat (whole seconds) strictly before this are rejected. Internal
+    # auth state — deliberately absent from to_dict().
+    tokens_valid_after: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=None
+    )
 
     # User Information
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -254,6 +260,26 @@ class PersonalAccessToken(Base):
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class RevokedToken(Base):
+    """Durable JWT blocklist entry (schema v5).
+
+    One row per revoked token ``jti``; ``expires_at`` mirrors the token's
+    ``exp`` so rows past expiry no longer revoke anything. The LocalKV
+    ``jwt_blocklist:{jti}`` key remains only as an in-process fast path —
+    this table is authoritative and survives restarts.
+    """
+
+    __tablename__ = "revoked_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

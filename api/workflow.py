@@ -1938,11 +1938,21 @@ async def _execute_workflow_background(
 
                 try:
                     from sqlalchemy.orm.attributes import flag_modified
-                    workflow_session.workflow_status = WorkflowStatus.FAILED.value
-                    workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
-                    flag_modified(workflow_session, "error_messages")
-                    _strip_agent_outputs_on_session_model(workflow_session)
-                    await db.commit()
+                    # Rollback expired the loaded instance (async lazy-load
+                    # of expired attributes raises MissingGreenlet); re-fetch.
+                    fresh = (
+                        await db.execute(
+                            select(WorkflowSession).where(
+                                WorkflowSession.session_id == session_id
+                            )
+                        )
+                    ).scalar_one_or_none()
+                    if fresh is not None:
+                        fresh.workflow_status = WorkflowStatus.FAILED.value
+                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        flag_modified(fresh, "error_messages")
+                        _strip_agent_outputs_on_session_model(fresh)
+                        await db.commit()
                 except Exception as rollback_err:
                     logger.error('Workflow %s: Failed to save error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err), exc_info=True)
                 # Clear stale cache on failure too
@@ -2088,16 +2098,25 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
                 try:
                     # Only the dispatch owner may fail the session: never
                     # overwrite a status a concurrent path already finalized.
-                    if workflow_session.workflow_status == WorkflowStatus.IN_PROGRESS.value:
-                        from sqlalchemy.orm.attributes import flag_modified
-                        workflow_session.workflow_status = WorkflowStatus.FAILED.value
-                        workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
-                        flag_modified(workflow_session, "error_messages")
-                        _strip_agent_outputs_on_session_model(workflow_session)
+                    # Rollback expired the loaded instance; re-fetch so the
+                    # check reads current DB state.
+                    from sqlalchemy.orm.attributes import flag_modified
+                    fresh = (
+                        await db.execute(
+                            select(WorkflowSession).where(
+                                WorkflowSession.session_id == session_id
+                            )
+                        )
+                    ).scalar_one_or_none()
+                    if fresh is not None and fresh.workflow_status == WorkflowStatus.IN_PROGRESS.value:
+                        fresh.workflow_status = WorkflowStatus.FAILED.value
+                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        flag_modified(fresh, "error_messages")
+                        _strip_agent_outputs_on_session_model(fresh)
                         await _soft_delete_job_application_for_failed_workflow(db, session_id)
                         await db.commit()
                     else:
-                        logger.warning('Workflow %s continuation failed but status is %s — not overwriting', sanitize_log_value(session_id), sanitize_log_value(workflow_session.workflow_status))
+                        logger.warning('Workflow %s continuation failed but status is %s — not overwriting', sanitize_log_value(session_id), sanitize_log_value(fresh.workflow_status if fresh else None))
                 except Exception as rollback_err:
                     logger.error('Workflow %s: Failed to save continuation error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err), exc_info=True)
                 await invalidate_workflow_state(session_id)
@@ -2270,16 +2289,25 @@ async def _resume_failed_workflow_background(session_id: str, user_id: Optional[
                 try:
                     # Only the dispatch owner may fail the session: never
                     # overwrite a status a concurrent path already finalized.
-                    if workflow_session.workflow_status == WorkflowStatus.IN_PROGRESS.value:
-                        from sqlalchemy.orm.attributes import flag_modified
-                        workflow_session.workflow_status = WorkflowStatus.FAILED.value
-                        workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
-                        flag_modified(workflow_session, "error_messages")
-                        _strip_agent_outputs_on_session_model(workflow_session)
+                    # Rollback expired the loaded instance; re-fetch so the
+                    # check reads current DB state.
+                    from sqlalchemy.orm.attributes import flag_modified
+                    fresh = (
+                        await db.execute(
+                            select(WorkflowSession).where(
+                                WorkflowSession.session_id == session_id
+                            )
+                        )
+                    ).scalar_one_or_none()
+                    if fresh is not None and fresh.workflow_status == WorkflowStatus.IN_PROGRESS.value:
+                        fresh.workflow_status = WorkflowStatus.FAILED.value
+                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        flag_modified(fresh, "error_messages")
+                        _strip_agent_outputs_on_session_model(fresh)
                         await _soft_delete_job_application_for_failed_workflow(db, session_id)
                         await db.commit()
                     else:
-                        logger.warning('Workflow %s resume failed but status is %s — not overwriting', sanitize_log_value(session_id), sanitize_log_value(workflow_session.workflow_status))
+                        logger.warning('Workflow %s resume failed but status is %s — not overwriting', sanitize_log_value(session_id), sanitize_log_value(fresh.workflow_status if fresh else None))
                 except Exception as rollback_err:
                     logger.error('Workflow %s: Failed to save resume error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err), exc_info=True)
                 await invalidate_workflow_state(session_id)
@@ -2407,15 +2435,23 @@ async def _generate_documents_background(
                     # Document generation failed, but the analysis phase already
                     # succeeded once: revert to analysis_complete (retryable)
                     # and keep outputs instead of failing + stripping the
-                    # completed analysis.
-                    if workflow_session.workflow_status == WorkflowStatus.IN_PROGRESS.value:
-                        from sqlalchemy.orm.attributes import flag_modified
-                        workflow_session.workflow_status = WorkflowStatus.ANALYSIS_COMPLETE.value
-                        workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
-                        flag_modified(workflow_session, "error_messages")
+                    # completed analysis. Rollback expired the loaded
+                    # instance; re-fetch so the check reads current DB state.
+                    from sqlalchemy.orm.attributes import flag_modified
+                    fresh = (
+                        await db.execute(
+                            select(WorkflowSession).where(
+                                WorkflowSession.session_id == session_id
+                            )
+                        )
+                    ).scalar_one_or_none()
+                    if fresh is not None and fresh.workflow_status == WorkflowStatus.IN_PROGRESS.value:
+                        fresh.workflow_status = WorkflowStatus.ANALYSIS_COMPLETE.value
+                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        flag_modified(fresh, "error_messages")
                         await db.commit()
                     else:
-                        logger.warning('Session %s doc-gen failed but status is %s — not overwriting', sanitize_log_value(session_id), sanitize_log_value(workflow_session.workflow_status))
+                        logger.warning('Session %s doc-gen failed but status is %s — not overwriting', sanitize_log_value(session_id), sanitize_log_value(fresh.workflow_status if fresh else None))
                 except Exception as rollback_err:
                     logger.error('Session %s: failed to persist error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err), exc_info=True)
 

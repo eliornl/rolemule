@@ -165,7 +165,9 @@ async def _cleanup_orphaned_sessions() -> None:
     The checkpoint sweep then deletes LangGraph threads for sessions that
     are already terminal, or whose application was deleted, but whose
     threads were never cleaned up (timeout/crash paths). Paused sessions
-    with a live application are never swept. FAILED threads are retained
+    with a live application are kept for resume, except threads untouched
+    for 90 days, which are swept (``sweep_stale_paused_checkpoints``) —
+    resume then re-seeds from the DB row. FAILED threads are retained
     for 7 days so the workflow can be resumed from its last checkpoint
     (POST /workflow/resume-failed/{session_id}); COMPLETED threads sweep
     after 1 hour.
@@ -174,7 +176,10 @@ async def _cleanup_orphaned_sessions() -> None:
     from sqlalchemy import and_, select, update
     from utils.database import get_session
     from models.database import ApplicationStatus, JobApplication, WorkflowSession
-    from workflows.job_application_workflow import delete_session_checkpoints
+    from workflows.job_application_workflow import (
+        delete_session_checkpoints,
+        sweep_stale_paused_checkpoints,
+    )
 
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(hours=2)
@@ -258,6 +263,11 @@ async def _cleanup_orphaned_sessions() -> None:
         deleted = await delete_session_checkpoints(sweep_ids)
         if deleted:
             logger.debug('Swept %s leaked checkpoint thread(s)', sanitize_log_value(deleted))
+
+    # Paused-thread TTL: abandoned pauses (awaiting_confirmation /
+    # analysis_complete) older than 90 days lose their checkpoint thread;
+    # the DB row stays, so resume re-seeds from it. Never raises.
+    await sweep_stale_paused_checkpoints()
 
 
 async def _periodic_cleanup_loop() -> None:

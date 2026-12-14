@@ -1,6 +1,7 @@
 """Tests for utils/auth.py."""
 
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -18,6 +19,27 @@ from utils.auth import (
     revoke_token,
 )
 from utils.error_responses import APIError
+
+
+@asynccontextmanager
+async def _fake_get_session(session=None):
+    """Stand-in for utils.auth.get_session yielding a mock session."""
+    yield session if session is not None else AsyncMock()
+
+
+@asynccontextmanager
+async def _null_get_session():
+    """get_session backed by the real test DB (NullPool), committing like
+    utils.database.get_session does."""
+    from tests.test_api.conftest import _NullSessionLocal
+
+    async with _NullSessionLocal() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
 
 
 def _make_request(path: str = "/api/v1/test", auth: str | None = None, token_qs: str | None = None) -> Request:
@@ -69,16 +91,29 @@ def test_create_access_token_has_jti_and_exp() -> None:
 async def test_revoke_token_success(mock_redis) -> None:
     get_security_settings()
     token = create_access_token({"sub": "u1", "email": "a@b.com"})
-    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)), \
+         patch("utils.auth.get_session", _fake_get_session):
         assert await revoke_token(token) is True
         mock_redis.setex.assert_awaited()
 
 
 @pytest.mark.asyncio
 async def test_revoke_token_no_redis() -> None:
+    """No cache AND no DB: revocation is not durable, so False."""
     token = create_access_token({"sub": "u1", "email": "a@b.com"})
-    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
+         patch("utils.auth.get_session", side_effect=RuntimeError("db down")):
         assert await revoke_token(token) is False
+
+
+@pytest.mark.asyncio
+async def test_revoke_token_db_only_no_cache_succeeds() -> None:
+    """DB is authoritative: a durable row alone makes revocation succeed
+    even when the cache fast path is unavailable."""
+    token = create_access_token({"sub": "u1", "email": "a@b.com"})
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
+         patch("utils.auth.get_session", _fake_get_session):
+        assert await revoke_token(token) is True
 
 
 @pytest.mark.asyncio
@@ -96,7 +131,8 @@ async def test_revoke_expired_token_noop() -> None:
 
 @pytest.mark.asyncio
 async def test_invalidate_all_user_tokens(mock_redis) -> None:
-    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)), \
+         patch("utils.auth.get_session", _fake_get_session):
         assert await invalidate_all_user_tokens(str(uuid.uuid4())) is True
 
 
@@ -161,7 +197,10 @@ async def test_get_current_user_uses_header_when_no_query_token(mock_redis) -> N
     req = _make_request()
     creds = MagicMock(credentials=token)
 
-    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
+    blocklist_session = AsyncMock()
+    blocklist_session.get = AsyncMock(return_value=None)
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)), \
+         patch("utils.auth.get_session", lambda: _fake_get_session(blocklist_session)):
         info = await get_current_user(req, credentials=creds, db=db)
     assert info["email"] == "ok@example.com"
 
@@ -197,16 +236,31 @@ async def test_revoke_token_missing_jti() -> None:
 
 @pytest.mark.asyncio
 async def test_invalidate_all_user_tokens_no_redis() -> None:
-    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
+    """No cache AND no DB: invalidation is not durable, so False."""
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
+         patch("utils.auth.get_session", side_effect=RuntimeError("db down")):
         assert await invalidate_all_user_tokens(str(uuid.uuid4())) is False
 
 
 @pytest.mark.asyncio
 async def test_invalidate_all_user_tokens_redis_error() -> None:
+    """Cache write failing alongside the DB write fails the call."""
     mock_redis = AsyncMock()
     mock_redis.set = AsyncMock(side_effect=RuntimeError("fail"))
-    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)), \
+         patch("utils.auth.get_session", side_effect=RuntimeError("db down")):
         assert await invalidate_all_user_tokens(str(uuid.uuid4())) is False
+
+
+@pytest.mark.asyncio
+async def test_invalidate_all_user_tokens_db_success_despite_cache_error() -> None:
+    """DB is authoritative: a cache-marker failure alone does not fail
+    the call when the durable write succeeded."""
+    mock_redis = AsyncMock()
+    mock_redis.set = AsyncMock(side_effect=RuntimeError("fail"))
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)), \
+         patch("utils.auth.get_session", _fake_get_session):
+        assert await invalidate_all_user_tokens(str(uuid.uuid4())) is True
 
 
 @pytest.mark.asyncio
@@ -228,10 +282,43 @@ async def test_get_current_user_with_complete_profile_ok() -> None:
 
 @pytest.mark.asyncio
 async def test_is_token_revoked_when_redis_unavailable() -> None:
+    """Cache unavailable + DB unavailable: fail closed."""
     from utils.auth import _is_token_revoked
 
-    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
+         patch("utils.auth.get_session", side_effect=RuntimeError("db down")):
         assert await _is_token_revoked("jti-123") is True
+
+
+@pytest.mark.asyncio
+async def test_is_token_revoked_db_fallback_when_cache_misses() -> None:
+    """Cache miss falls through to the DB row; no row means not revoked."""
+    from models.database import RevokedToken
+    from utils.auth import _is_token_revoked
+
+    row = RevokedToken(
+        jti="jti-db",
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    session = AsyncMock()
+    session.get = AsyncMock(return_value=row)
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
+         patch("utils.auth.get_session", lambda: _fake_get_session(session)):
+        assert await _is_token_revoked("jti-db") is True
+
+    expired = RevokedToken(
+        jti="jti-old",
+        expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
+    )
+    session.get = AsyncMock(return_value=expired)
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
+         patch("utils.auth.get_session", lambda: _fake_get_session(session)):
+        assert await _is_token_revoked("jti-old") is False
+
+    session.get = AsyncMock(return_value=None)
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
+         patch("utils.auth.get_session", lambda: _fake_get_session(session)):
+        assert await _is_token_revoked("jti-unknown") is False
 
 
 @pytest.mark.asyncio
@@ -269,7 +356,10 @@ async def test_validate_jwt_rejects_pre_invalidation_token(mock_redis) -> None:
 
     uid = uuid.uuid4()
     token = create_access_token({"sub": str(uid), "email": "a@b.com"})
-    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
+    blocklist_session = AsyncMock()
+    blocklist_session.get = AsyncMock(return_value=None)
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)), \
+         patch("utils.auth.get_session", lambda: _fake_get_session(blocklist_session)):
         mock_redis.get = AsyncMock(side_effect=[None, str(int(datetime.now(timezone.utc).timestamp()) + 100)])
         assert await _validate_jwt_token(token, AsyncMock()) is None
 
@@ -305,7 +395,8 @@ async def test_validate_jwt_rejects_on_invalidation_check_error() -> None:
 async def test_invalidate_all_user_tokens_ttl_covers_remember_me(mock_redis) -> None:
     """Marker TTL must outlive the longest (remember-me ×30) token lifetime."""
     sec = get_security_settings()
-    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)):
+    with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)), \
+         patch("utils.auth.get_session", _fake_get_session):
         assert await invalidate_all_user_tokens(str(uuid.uuid4())) is True
     _key, _value, kwargs = mock_redis.set.await_args.args[0], mock_redis.set.await_args.args[1], mock_redis.set.await_args.kwargs
     expected = sec.jwt_config["expire_hours"] * 30 * 3600 + 60
@@ -424,3 +515,230 @@ async def test_validate_jwt_unexpected_error() -> None:
     with patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)), \
          patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
         assert await _validate_jwt_token(token, db) is None
+
+
+# ---------------------------------------------------------------------------
+# Durable (DB-backed) revocation — restart survival (schema v5)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_is_token_revoked_db_row_survives_cache_clear() -> None:
+    """Seeded revoked_tokens row still revokes after LocalKV is cleared
+    (simulated restart); an unknown jti does not."""
+    from sqlalchemy import delete
+
+    from models.database import RevokedToken
+    from tests.test_api.conftest import _NullSessionLocal
+    from utils.auth import _is_token_revoked
+    from utils.local_kv import reset_local_kv
+
+    jti = str(uuid.uuid4())
+    async with _NullSessionLocal() as db:
+        db.add(
+            RevokedToken(
+                jti=jti,
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            )
+        )
+        await db.commit()
+    try:
+        reset_local_kv()
+        with patch("utils.auth.get_session", _null_get_session):
+            assert await _is_token_revoked(jti) is True
+            assert await _is_token_revoked(str(uuid.uuid4())) is False
+    finally:
+        async with _NullSessionLocal() as db:
+            await db.execute(delete(RevokedToken).where(RevokedToken.jti == jti))
+            await db.commit()
+        reset_local_kv()
+
+
+@pytest.mark.asyncio
+async def test_revoke_token_persists_row_surviving_cache_clear() -> None:
+    """revoke_token writes a durable row: after clearing LocalKV the jti
+    is still reported revoked via the DB fallback."""
+    import jwt as _jwt
+
+    from sqlalchemy import delete
+
+    from config.settings import get_security_settings as _sec_settings
+    from models.database import RevokedToken
+    from tests.test_api.conftest import _NullSessionLocal
+    from utils.auth import _is_token_revoked
+    from utils.local_kv import reset_local_kv
+
+    sec = _sec_settings()
+    token = create_access_token({"sub": str(uuid.uuid4()), "email": "a@b.com"})
+    jti = _jwt.decode(
+        token, sec.jwt_config["secret_key"], algorithms=[sec.jwt_config["algorithm"]]
+    )["jti"]
+    reset_local_kv()
+    try:
+        with patch("utils.auth.get_session", _null_get_session):
+            assert await revoke_token(token) is True
+        async with _NullSessionLocal() as db:
+            assert await db.get(RevokedToken, jti) is not None
+        reset_local_kv()
+        with patch("utils.auth.get_session", _null_get_session):
+            assert await _is_token_revoked(jti) is True
+    finally:
+        async with _NullSessionLocal() as db:
+            await db.execute(delete(RevokedToken).where(RevokedToken.jti == jti))
+            await db.commit()
+        reset_local_kv()
+
+
+@pytest.mark.asyncio
+async def test_invalidate_all_user_tokens_durable_restart_and_same_second() -> None:
+    """invalidate_all_user_tokens persists users.tokens_valid_after;
+    after a simulated restart (LocalKV cleared) pre-invalidation tokens
+    are rejected by the DB check, while same-second and fresh tokens
+    still validate."""
+    from sqlalchemy import delete, select
+
+    from models.database import User
+    from tests.test_api.conftest import _NullSessionLocal
+    from utils.auth import _validate_jwt_token
+    from utils.local_kv import reset_local_kv
+
+    sec = get_security_settings()
+    uid = uuid.uuid4()
+    email = f"durable-{uid.hex[:8]}@example.com"
+
+    def _encode(iat: int) -> str:
+        return jwt.encode(
+            {
+                "sub": str(uid),
+                "email": email,
+                "type": "access",
+                "iat": iat,
+                "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+                "jti": str(uuid.uuid4()),
+            },
+            sec.jwt_config["secret_key"],
+            algorithm=sec.jwt_config["algorithm"],
+        )
+
+    async with _NullSessionLocal() as db:
+        db.add(
+            User(
+                id=uid,
+                email=email,
+                password_hash="hash",
+                auth_method="local",
+                full_name="Durable User",
+                profile_completed=True,
+            )
+        )
+        await db.commit()
+    try:
+        old_token = _encode(int(datetime.now(timezone.utc).timestamp()) - 10)
+        reset_local_kv()
+        with patch("utils.auth.get_session", _null_get_session):
+            # Sanity: the old token validates before invalidation.
+            async with _NullSessionLocal() as db:
+                assert await _validate_jwt_token(old_token, db) is not None
+            assert await invalidate_all_user_tokens(str(uid)) is True
+
+        async with _NullSessionLocal() as db:
+            user = (
+                await db.execute(select(User).where(User.id == uid))
+            ).scalar_one()
+            assert user.tokens_valid_after is not None
+            tva = user.tokens_valid_after
+            if tva.tzinfo is None:
+                tva = tva.replace(tzinfo=timezone.utc)
+            tva_ts = int(tva.timestamp())
+
+        # Simulate restart: LocalKV fast paths are gone, DB state remains.
+        reset_local_kv()
+        with patch("utils.auth.get_session", _null_get_session):
+            async with _NullSessionLocal() as db:
+                assert await _validate_jwt_token(old_token, db) is None
+                same_second = _encode(tva_ts)
+                assert await _validate_jwt_token(same_second, db) is not None
+                fresh = create_access_token({"sub": str(uid), "email": email})
+                assert await _validate_jwt_token(fresh, db) is not None
+    finally:
+        async with _NullSessionLocal() as db:
+            await db.execute(delete(User).where(User.id == uid))
+            await db.commit()
+        reset_local_kv()
+
+
+@pytest.mark.asyncio
+async def test_db_user_tokens_valid_after_paths() -> None:
+    """Invalid UUID short-circuits to None; a valid UUID reads the column."""
+    from utils.auth import _db_user_tokens_valid_after
+
+    assert await _db_user_tokens_valid_after("not-a-uuid") is None
+
+    expected = datetime.now(timezone.utc)
+    session = MagicMock()
+    session.execute = AsyncMock(
+        return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=expected))
+    )
+
+    @asynccontextmanager
+    async def _fake():
+        yield session
+
+    with patch("utils.auth.get_session", _fake):
+        assert await _db_user_tokens_valid_after(str(uuid.uuid4())) is expected
+
+
+def test_token_predates_valid_after_non_datetime() -> None:
+    from utils.auth import _token_predates_valid_after
+
+    assert _token_predates_valid_after(100, "2026-01-01") is False
+    assert _token_predates_valid_after(100, None) is False
+    assert _token_predates_valid_after(None, datetime.now(timezone.utc)) is False
+    assert (
+        _token_predates_valid_after(
+            100, datetime.fromtimestamp(200, tz=timezone.utc)
+        )
+        is True
+    )
+
+
+@pytest.mark.asyncio
+async def test_invalidate_all_user_tokens_invalid_user_id() -> None:
+    assert await invalidate_all_user_tokens("not-a-uuid") is False
+
+
+@pytest.mark.asyncio
+async def test_revoke_token_cache_write_failure_still_durable() -> None:
+    """A failing LocalKV write is logged but the DB row still revokes."""
+    import jwt as _jwt
+
+    from sqlalchemy import delete
+
+    from config.settings import get_security_settings as _sec_settings
+    from models.database import RevokedToken
+    from tests.test_api.conftest import _NullSessionLocal
+    from utils.local_kv import reset_local_kv
+
+    sec = _sec_settings()
+    token = create_access_token({"sub": str(uuid.uuid4()), "email": "a@b.com"})
+    jti = _jwt.decode(
+        token, sec.jwt_config["secret_key"], algorithms=[sec.jwt_config["algorithm"]]
+    )["jti"]
+    broken_cache = MagicMock()
+    broken_cache.setex = AsyncMock(side_effect=RuntimeError("cache down"))
+    try:
+        with (
+            patch("utils.auth.get_session", _null_get_session),
+            patch(
+                "utils.local_kv.get_redis_client",
+                AsyncMock(return_value=broken_cache),
+            ),
+        ):
+            assert await revoke_token(token) is True
+        async with _NullSessionLocal() as db:
+            assert await db.get(RevokedToken, jti) is not None
+    finally:
+        async with _NullSessionLocal() as db:
+            await db.execute(delete(RevokedToken).where(RevokedToken.jti == jti))
+            await db.commit()
+        reset_local_kv()

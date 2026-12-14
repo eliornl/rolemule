@@ -165,6 +165,7 @@ class TestVerifyWebsocketToken:
         with (
             patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
             patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)),
+            patch("utils.auth._db_user_tokens_valid_after", AsyncMock(return_value=None)),
         ):
             payload = await verify_websocket_token(token)
         assert payload is not None
@@ -196,6 +197,68 @@ class TestVerifyWebsocketToken:
         with (
             patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
             patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)),
+        ):
+            assert await verify_websocket_token(token) is None
+
+    @pytest.mark.asyncio
+    async def test_db_invalidation_timestamp_rejects_token_on_cache_miss(self):
+        # LocalKV marker lost (e.g. restart): the durable
+        # users.tokens_valid_after fallback must still reject.
+        uid = str(uuid.uuid4())
+        token = _valid_token(uid)
+        future = datetime.now(timezone.utc) + timedelta(seconds=100)
+        mock_redis = AsyncMock()
+        mock_redis.get = AsyncMock(return_value=None)
+        with (
+            patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
+            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)),
+            patch(
+                "utils.auth._db_user_tokens_valid_after",
+                AsyncMock(return_value=future),
+            ),
+        ):
+            assert await verify_websocket_token(token) is None
+
+    @pytest.mark.asyncio
+    async def test_db_invalidation_same_second_token_accepted(self):
+        # iat in the same whole second as tokens_valid_after survives
+        # (strict < on int seconds).
+        uid = str(uuid.uuid4())
+        token = _valid_token(uid)
+        sec = get_security_settings()
+        iat = jwt.decode(
+            token,
+            sec.jwt_config["secret_key"],
+            algorithms=[sec.jwt_config["algorithm"]],
+        )["iat"]
+        # Pin the invalidation point to the token's exact iat second.
+        same_second = datetime.fromtimestamp(int(iat), tz=timezone.utc)
+        mock_redis = AsyncMock()
+        mock_redis.get = AsyncMock(return_value=None)
+        with (
+            patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
+            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)),
+            patch(
+                "utils.auth._db_user_tokens_valid_after",
+                AsyncMock(return_value=same_second),
+            ),
+        ):
+            payload = await verify_websocket_token(token)
+        assert payload is not None
+
+    @pytest.mark.asyncio
+    async def test_db_invalidation_check_fails_closed_on_error(self):
+        uid = str(uuid.uuid4())
+        token = _valid_token(uid)
+        mock_redis = AsyncMock()
+        mock_redis.get = AsyncMock(return_value=None)
+        with (
+            patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
+            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)),
+            patch(
+                "utils.auth._db_user_tokens_valid_after",
+                AsyncMock(side_effect=RuntimeError("db down")),
+            ),
         ):
             assert await verify_websocket_token(token) is None
 

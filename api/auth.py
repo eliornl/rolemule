@@ -907,7 +907,7 @@ async def change_password(
 
         # Verify current password
         if not user.password_hash:
-            raise validation_error("No password set for this account. Please use 'Forgot Password' to set one.")
+            raise validation_error("No password set for this account. Ask the instance operator to reset it (scripts/reset_password.py).")
 
         if not await asyncio.to_thread(
             _verify_password_safe, request_data.current_password, user.password_hash

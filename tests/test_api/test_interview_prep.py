@@ -582,6 +582,65 @@ class TestInterviewPrepDbEndpoints:
         err_broadcast.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_background_degraded_result_broadcasts_error_without_persisting(
+        self, authed_client_with_user,
+    ):
+        """Filtered/parse-error generations must not be persisted or cached."""
+        from api.interview_prep import _generate_interview_prep_background
+        from contextlib import asynccontextmanager
+
+        token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
+        sec = get_security_settings()
+        uid = uuid.UUID(
+            jwt.decode(
+                token,
+                sec.jwt_config["secret_key"],
+                algorithms=[sec.jwt_config["algorithm"]],
+            )["sub"]
+        )
+        sid = str(uuid.uuid4())
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uid,
+                    job_analysis={"job_title": "Dev"},
+                )
+            )
+            await db.commit()
+
+        mock_agent = MagicMock()
+        mock_agent.generate = AsyncMock(return_value={"filtered": True})
+
+        @asynccontextmanager
+        async def _null_get_session():
+            async with _NullSessionLocal() as db:
+                yield db
+
+        with (
+            patch("api.interview_prep.get_session", _null_get_session),
+            patch("api.interview_prep.InterviewPrepAgent", return_value=mock_agent),
+            patch("api.interview_prep.broadcast_interview_prep_started", AsyncMock()),
+            patch("api.interview_prep.broadcast_interview_prep_error", AsyncMock()) as err_broadcast,
+            patch("api.interview_prep.broadcast_interview_prep_complete", AsyncMock()) as done_broadcast,
+            patch("api.interview_prep.cache_interview_prep", AsyncMock()) as cache_mock,
+            patch("api.interview_prep.clear_interview_prep_generating", AsyncMock()),
+        ):
+            await _generate_interview_prep_background(sid, user_id=str(uid))
+
+        err_broadcast.assert_awaited_once()
+        done_broadcast.assert_not_called()
+        cache_mock.assert_not_called()
+
+        async with _NullSessionLocal() as db:
+            from sqlalchemy import select
+
+            row = await db.execute(
+                select(WorkflowSession).where(WorkflowSession.session_id == sid)
+            )
+            assert row.scalar_one().interview_prep is None
+
+    @pytest.mark.asyncio
     async def test_get_internal_error_returns_500(self, authed_client):
         mock_db = AsyncMock()
         mock_db.execute = AsyncMock(side_effect=RuntimeError("db fail"))

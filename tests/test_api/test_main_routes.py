@@ -264,6 +264,42 @@ class TestCacheStats:
         assert resp.status_code == 200
         assert resp.json()["status"] == "unavailable"
 
+    @pytest.mark.asyncio
+    async def test_cache_stats_llm_usage_failure_defaults_empty(self, admin_client):
+        with (
+            patch("utils.cache.get_cache_stats", AsyncMock(return_value={"status": "ok"})),
+            patch(
+                "utils.llm.client.get_llm_usage_stats",
+                side_effect=RuntimeError("usage boom"),
+            ),
+        ):
+            resp = await admin_client.get("/api/v1/cache/stats")
+        assert resp.status_code == 200
+        assert resp.json()["llm_usage"] == {}
+
+    @pytest.mark.asyncio
+    async def test_cache_stats_llm_usage_awaitable_and_non_dict(self, admin_client):
+        usage = {"by_model": {"gemini": {"total_calls": 1}}}
+        with (
+            patch("utils.cache.get_cache_stats", AsyncMock(return_value={"status": "ok"})),
+            patch(
+                "utils.llm.client.get_llm_usage_stats",
+                AsyncMock(return_value=usage),
+            ),
+        ):
+            resp = await admin_client.get("/api/v1/cache/stats")
+        assert resp.json()["llm_usage"] == usage
+
+        with (
+            patch("utils.cache.get_cache_stats", AsyncMock(return_value={"status": "ok"})),
+            patch(
+                "utils.llm.client.get_llm_usage_stats",
+                MagicMock(return_value="not-a-dict"),
+            ),
+        ):
+            resp = await admin_client.get("/api/v1/cache/stats")
+        assert resp.json()["llm_usage"] == {}
+
 
 # ---------------------------------------------------------------------------
 # HTML page routes
@@ -953,3 +989,96 @@ class TestMainExtended:
         with patch.object(main.settings, "allowed_hosts", MagicMock(side_effect=RuntimeError("bad hosts"))):
             app2 = create_app()
             assert app2 is not None
+
+
+class TestMainInternals:
+    """Direct unit tests for main.py helpers/middleware branches."""
+
+    @pytest.mark.asyncio
+    async def test_gemini_health_cache_hit_short_circuits(self):
+        import time as _time
+
+        main._gemini_health_cache["value"] = True
+        main._gemini_health_cache["expires_at"] = _time.monotonic() + 60
+        try:
+            with patch(
+                "main.check_gemini_health",
+                AsyncMock(side_effect=AssertionError("must not be called")),
+            ):
+                assert await main._check_gemini_health_cached() is True
+        finally:
+            main._gemini_health_cache["value"] = None
+            main._gemini_health_cache["expires_at"] = 0.0
+
+    @pytest.mark.asyncio
+    async def test_periodic_cleanup_loop_survives_errors_then_cancel(self):
+        import asyncio as _asyncio
+
+        calls = {"sleep": 0}
+
+        async def _fake_sleep(_seconds):
+            calls["sleep"] += 1
+            if calls["sleep"] > 1:
+                raise _asyncio.CancelledError
+
+        with (
+            patch.object(main.asyncio, "sleep", _fake_sleep),
+            patch(
+                "main._cleanup_orphaned_sessions",
+                AsyncMock(side_effect=RuntimeError("cleanup boom")),
+            ),
+        ):
+            with pytest.raises(_asyncio.CancelledError):
+                await main._periodic_cleanup_loop()
+        assert calls["sleep"] == 2
+
+    @pytest.mark.asyncio
+    async def test_request_body_limit_passes_non_http_scope(self):
+        seen = {}
+
+        async def _app(scope, receive, send):
+            seen["scope_type"] = scope["type"]
+
+        middleware = main.RequestBodySizeLimitMiddleware(_app, max_bytes=10)
+        await middleware(
+            {"type": "websocket", "headers": []},
+            AsyncMock(return_value={"type": "websocket.connect"}),
+            AsyncMock(),
+        )
+        assert seen["scope_type"] == "websocket"
+
+    @pytest.mark.asyncio
+    async def test_request_body_limit_disconnect_returns_early(self):
+        called = False
+
+        async def _app(scope, receive, send):  # pragma: no cover - must not run
+            nonlocal called
+            called = True
+
+        middleware = main.RequestBodySizeLimitMiddleware(_app, max_bytes=10)
+        await middleware(
+            {"type": "http", "headers": []},
+            AsyncMock(return_value={"type": "http.disconnect"}),
+            AsyncMock(),
+        )
+        assert called is False
+
+    @pytest.mark.asyncio
+    async def test_periodic_cleanup_loop_cancelled_from_cleanup(self):
+        import asyncio as _asyncio
+
+        with (
+            patch.object(main.asyncio, "sleep", AsyncMock(return_value=None)),
+            patch(
+                "main._cleanup_orphaned_sessions",
+                AsyncMock(side_effect=_asyncio.CancelledError),
+            ),
+        ):
+            with pytest.raises(_asyncio.CancelledError):
+                await main._periodic_cleanup_loop()
+
+    @pytest.mark.asyncio
+    async def test_dist_asset_cache_header(self, api_client):
+        resp = await api_client.get("/static/dist/missing-abc123.css")
+        assert resp.status_code == 404
+        assert resp.headers.get("cache-control") == "public, max-age=31536000, immutable"

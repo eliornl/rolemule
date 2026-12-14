@@ -1359,6 +1359,72 @@ class TestAccountDataCoverage:
             await _delete_user_data(uid)
 
     @pytest.mark.asyncio
+    async def test_export_second_application_unreadable_resume_and_missing_checkpoint(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        """Second+ application comma, unreadable resume file, missing checkpoint."""
+        import json
+
+        import api.profile as profile_module
+
+        uid, email = await _create_user_with_password()
+        try:
+            monkeypatch.setattr(
+                profile_module.settings, "user_resume_storage_dir", str(tmp_path)
+            )
+            (tmp_path / "cvdir").mkdir()
+            async with _NullSessionLocal() as db:
+                db.add(
+                    UserResumeAsset(
+                        user_id=uid,
+                        storage_relative_path="cvdir",
+                        original_filename="cv.pdf",
+                        mime_type="application/pdf",
+                        byte_size=10,
+                    )
+                )
+                for title in ("Engineer One", "Engineer Two"):
+                    db.add(
+                        JobApplication(
+                            id=uuid.uuid4(),
+                            user_id=uid,
+                            job_title=title,
+                            company_name="Acme",
+                            status="completed",
+                        )
+                    )
+                db.add(
+                    WorkflowSession(
+                        user_id=uid,
+                        session_id=str(uuid.uuid4()),
+                        workflow_status="awaiting_confirmation",
+                    )
+                )
+                await db.commit()
+                with patch(
+                    "workflows.job_application_workflow.get_session_checkpoint",
+                    AsyncMock(return_value=None),
+                ):
+                    resp = await export_user_data(_current_user(uid, email), db)
+                parts = []
+                async for chunk in resp.body_iterator:
+                    parts.append(
+                        chunk.decode("utf-8") if isinstance(chunk, bytes) else chunk
+                    )
+                body = "".join(parts)
+            data = json.loads(body)
+            assert data["statistics"]["total_applications"] == 2
+            assert sorted(a["job_title"] for a in data["applications"]) == [
+                "Engineer One",
+                "Engineer Two",
+            ]
+            assert data["resume"]["content_base64"] is None
+            assert data["workflow_checkpoints"] == []
+            assert data["statistics"]["workflow_checkpoints"] == 0
+        finally:
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
     async def test_export_internal_error(self) -> None:
         uid = uuid.uuid4()
         async with _NullSessionLocal() as db:

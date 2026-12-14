@@ -66,6 +66,8 @@ async def test_reset_local_user_password(_patched_session) -> None:
             ).scalar_one()
             assert user.auth_method == "local"
             assert bcrypt.checkpw(b"new-password-123", user.password_hash.encode())
+            # Durable JWT invalidation point is set by the reset (schema v5).
+            assert user.tokens_valid_after is not None
             from models.database import PersonalAccessToken
 
             pat = (

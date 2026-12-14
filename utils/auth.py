@@ -13,13 +13,14 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi import status
 import jwt
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import noload
 
 from config.settings import get_security_settings
-from utils.database import get_database
+from utils.database import get_database, get_session
 from utils.error_responses import APIError, ErrorCode, forbidden_error
-from models.database import User
+from models.database import RevokedToken, User
 from utils.logging_config import sanitize_log_value
 
 # =============================================================================
@@ -33,6 +34,43 @@ security_settings = get_security_settings()
 # Redis key prefix and buffer for the JWT blocklist
 _BLOCKLIST_PREFIX: str = "jwt_blocklist:"
 _BLOCKLIST_TTL_BUFFER: int = 60  # extra seconds beyond token expiry
+
+
+def _as_aware_utc(value: datetime) -> datetime:
+    """Return ``value`` as timezone-aware UTC (SQLite loads naive datetimes)."""
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def _token_predates_valid_after(iat: Any, tokens_valid_after: Any) -> bool:
+    """True when a token was issued (whole seconds) before the user's
+    durable invalidation point.
+
+    Strict ``<`` on int seconds: a token issued in the same second as the
+    invalidation (e.g. the fresh token from change-password) survives,
+    matching the integer encoding of the LocalKV marker.
+    """
+    if iat is None or tokens_valid_after is None:
+        return False
+    if not isinstance(tokens_valid_after, datetime):
+        return False
+    return int(iat) < int(_as_aware_utc(tokens_valid_after).timestamp())
+
+
+async def _db_user_tokens_valid_after(user_id: str) -> Optional[datetime]:
+    """Fetch ``users.tokens_valid_after`` in its own session.
+
+    Returns None when the user does not exist (or the id is not a UUID).
+    DB exceptions propagate — callers fail closed.
+    """
+    try:
+        uid = uuid.UUID(str(user_id))
+    except (ValueError, TypeError):
+        return None
+    async with get_session() as db:
+        result = await db.execute(
+            select(User.tokens_valid_after).where(User.id == uid)
+        )
+        return result.scalar_one_or_none()
 
 # =============================================================================
 # AUTHENTICATION DEPENDENCIES
@@ -234,15 +272,18 @@ async def revoke_token(token: str) -> bool:
     """
     Add a JWT to the blocklist so it cannot be used again.
 
-    Stores the token's `jti` in Redis with a TTL equal to the remaining
-    token lifetime plus a small buffer.  If Redis is unavailable the revocation
-    silently fails (fail-open) — log the event so operators can investigate.
+    The ``revoked_tokens`` DB row (schema v5) is authoritative and durable
+    across restarts; the LocalKV ``jwt_blocklist:{jti}`` key is written
+    best-effort afterwards as an in-process fast path. DB first: returns
+    True only when the durable row was persisted (a cache-only revocation
+    would silently resurrect on restart) — callers (logout/refresh) treat
+    False as a logged warning and proceed regardless.
 
     Args:
         token: The raw JWT string to revoke.
 
     Returns:
-        True if the token was successfully blocklisted, False otherwise.
+        True if the token was durably blocklisted, False otherwise.
     """
     try:
         from utils.local_kv import get_redis_client
@@ -258,14 +299,47 @@ async def revoke_token(token: str) -> bool:
             logger.warning("Cannot revoke token: missing jti or exp claim")
             return False
 
-        ttl = max(1, int(exp - datetime.now(timezone.utc).timestamp()) + _BLOCKLIST_TTL_BUFFER)
-        redis_client = await get_redis_client()
-        if redis_client:
-            await redis_client.setex(f"{_BLOCKLIST_PREFIX}{jti}", ttl, "1")
-            logger.info('JWT %s… added to blocklist (TTL %ss)', sanitize_log_value(sanitize_log_value(jti)[:8]), sanitize_log_value(ttl))
-            return True
+        expires_at = datetime.fromtimestamp(exp, tz=timezone.utc)
+        db_ok = False
+        try:
+            async with get_session() as db:
+                await db.execute(
+                    sqlite_insert(RevokedToken)
+                    .values(jti=jti, expires_at=expires_at)
+                    .on_conflict_do_nothing()
+                )
+            db_ok = True
+        except Exception as e:
+            logger.error(
+                "Failed to persist token revocation to DB (jti=%s): %s",
+                sanitize_log_value(sanitize_log_value(jti)[:8]),
+                sanitize_log_value(str(e)),
+                exc_info=True,
+            )
 
-        logger.warning("Cannot revoke token: cache unavailable")
+        cache_ok = False
+        try:
+            ttl = max(1, int(exp - datetime.now(timezone.utc).timestamp()) + _BLOCKLIST_TTL_BUFFER)
+            redis_client = await get_redis_client()
+            if redis_client:
+                await redis_client.setex(f"{_BLOCKLIST_PREFIX}{jti}", ttl, "1")
+                cache_ok = True
+                logger.info('JWT %s… added to blocklist (TTL %ss)', sanitize_log_value(sanitize_log_value(jti)[:8]), sanitize_log_value(ttl))
+            else:
+                logger.warning("Token revocation cache unavailable (DB row is authoritative)")
+        except Exception as e:
+            logger.warning(
+                "Token revocation cache write failed (jti=%s): %s",
+                sanitize_log_value(sanitize_log_value(jti)[:8]),
+                sanitize_log_value(str(e)),
+            )
+
+        if db_ok:
+            return True
+        logger.warning(
+            "Token revocation not durable: DB write failed (cache write ok=%s)",
+            sanitize_log_value(str(cache_ok)),
+        )
         return False
 
     except jwt.ExpiredSignatureError:
@@ -281,9 +355,19 @@ _INVALIDATED_PREFIX = "user_invalidated_before:"
 
 async def invalidate_all_user_tokens(user_id: str) -> bool:
     """
-    Record a per-user invalidation timestamp in Redis.
-    Any token whose `iat` (issued-at) is earlier than this timestamp will be
-    rejected, effectively revoking all tokens issued before this point.
+    Record a per-user invalidation point, durably and in cache.
+    Any token whose `iat` (issued-at, whole seconds) is strictly earlier
+    than this point will be rejected, effectively revoking all tokens
+    issued before it.
+
+    Ordering: DB first (``users.tokens_valid_after`` — authoritative and
+    restart-safe), then the LocalKV marker best-effort as a fast path.
+    The cache marker is attempted even when the DB write fails, so the
+    in-process check still protects until restart; the return value
+    nevertheless reflects the DB write (True only when durable — a
+    cache-only invalidation would silently resurrect on restart).
+    Updating a nonexistent user affects zero rows and counts as success
+    (nothing to invalidate durably), preserving the cache-marker result.
 
     Used on password change and account compromise recovery.
 
@@ -291,11 +375,45 @@ async def invalidate_all_user_tokens(user_id: str) -> bool:
         user_id: UUID string of the user whose tokens should be invalidated.
 
     Returns:
-        True if the key was stored, False on Redis error.
+        True if the durable DB write succeeded, False on DB error
+        (including an unparseable user id).
     """
+    from utils.local_kv import get_redis_client
+
+    # Integer seconds to match PyJWT's integer `iat` encoding (see
+    # _token_predates_valid_after): tokens issued in the same second as
+    # the invalidation must survive.
+    now = datetime.now(timezone.utc)
+    now_ts = int(now.timestamp())
+
+    db_ok = False
     try:
-        from utils.local_kv import get_redis_client
-        from datetime import datetime, timezone
+        uid = uuid.UUID(str(user_id))
+    except (ValueError, TypeError) as e:
+        logger.warning(
+            "Cannot invalidate user tokens: invalid user id %s: %s",
+            sanitize_log_value(str(user_id)[:8]),
+            sanitize_log_value(str(e)),
+        )
+    else:
+        try:
+            async with get_session() as db:
+                await db.execute(
+                    update(User)
+                    .where(User.id == uid)
+                    .values(tokens_valid_after=now)
+                )
+            db_ok = True
+        except Exception as e:
+            logger.error(
+                "Failed to persist token invalidation to DB (user=%s): %s",
+                sanitize_log_value(sanitize_log_value(str(user_id))[:8]),
+                sanitize_log_value(str(e)),
+                exc_info=True,
+            )
+
+    cache_ok = False
+    try:
         redis_client = await get_redis_client()
         if redis_client:
             key = f"{_INVALIDATED_PREFIX}{user_id}"
@@ -304,47 +422,72 @@ async def invalidate_all_user_tokens(user_id: str) -> bool:
             # expired earlier would let pre-invalidation tokens resurrect.
             max_lifetime_hours = security_settings.jwt_config["expire_hours"] * 30
             ttl_seconds = max_lifetime_hours * 3600 + _BLOCKLIST_TTL_BUFFER
-            # Store as integer seconds to match PyJWT's integer `iat` encoding.
-            # Floats would be fractionally larger than the new token's `iat` (also
-            # issued at "now"), causing the new token to be rejected immediately.
-            now_ts = int(datetime.now(timezone.utc).timestamp())
             await redis_client.set(key, str(now_ts), ex=ttl_seconds)
-            logger.info(
-                "Invalidated all tokens for user %s",
-                sanitize_log_value(sanitize_log_value(str(user_id))[:8]),
-            )
-            return True
-        logger.warning("Cannot invalidate user tokens: cache unavailable")
-        return False
+            cache_ok = True
+        else:
+            logger.warning("User token invalidation cache unavailable (DB row is authoritative)")
     except Exception as e:
-        logger.warning("Failed to invalidate user tokens: %s", sanitize_log_value(str(e)))
-        return False
+        logger.warning(
+            "Failed to write user invalidation cache marker (user=%s): %s",
+            sanitize_log_value(sanitize_log_value(str(user_id))[:8]),
+            sanitize_log_value(str(e)),
+        )
+
+    if db_ok:
+        logger.info(
+            "Invalidated all tokens for user %s",
+            sanitize_log_value(sanitize_log_value(str(user_id))[:8]),
+        )
+        return True
+    logger.warning(
+        "User token invalidation not durable: DB write failed (cache write ok=%s)",
+        sanitize_log_value(str(cache_ok)),
+    )
+    return False
 
 
 async def _is_token_revoked(jti: str) -> bool:
     """
     Check whether a token JTI is in the blocklist.
 
-    Fails **closed** when Redis is unavailable — treats the token as revoked
-    so that a Redis outage cannot be exploited to bypass revocation.
-    Monitor Redis availability separately.
+    Fast path: a LocalKV hit (or any cache error) decides immediately —
+    cache errors fail **closed**. On a cache miss (or unavailable cache)
+    the authoritative ``revoked_tokens`` DB row decides: an unexpired row
+    revokes, no/expired row does not. Any DB error fails **closed**, so a
+    store outage cannot be exploited to bypass revocation. This DB
+    fallback is what makes revocation survive a server restart.
 
     Args:
         jti: The JWT ID to look up.
 
     Returns:
-        True if the token has been revoked (or Redis is unreachable), False otherwise.
+        True if the token has been revoked (or a store is unreachable), False otherwise.
     """
     try:
         from utils.local_kv import get_redis_client
         redis_client = await get_redis_client()
-        if redis_client:
+        if redis_client is not None:
             result = await redis_client.get(f"{_BLOCKLIST_PREFIX}{jti}")
-            return result is not None
-        logger.warning("Blocklist check: cache unavailable — failing closed (token treated as revoked)")
-        return True
+            if result is not None:
+                return True
+            # Cache miss: fall through to the DB fallback below.
+        else:
+            logger.debug("Blocklist check: cache unavailable — falling back to DB")
     except Exception as e:
         logger.warning("Blocklist check failed (cache error): %s — failing closed (token treated as revoked)", sanitize_log_value(str(e)))
+        return True
+
+    try:
+        async with get_session() as db:
+            row = await db.get(RevokedToken, jti)
+        if row is None:
+            return False
+        if _as_aware_utc(row.expires_at) <= datetime.now(timezone.utc):
+            # Expired blocklist row: the token itself is expired too.
+            return False
+        return True
+    except Exception as e:
+        logger.warning("Blocklist check failed (DB error): %s — failing closed (token treated as revoked)", sanitize_log_value(str(e)))
         return True
 
 
@@ -450,6 +593,18 @@ async def _validate_jwt_token(
 
         if not user:
             logger.warning("User not found in database: %s", sanitize_log_value(str(user_id)))
+            return None
+
+        # Durable per-user invalidation check (schema v5): the LocalKV
+        # marker above is only a fast path and does not survive restarts.
+        # Strict int-second comparison — same-second tokens survive.
+        if iat is not None and _token_predates_valid_after(
+            iat, getattr(user, "tokens_valid_after", None)
+        ):
+            logger.warning(
+                "Rejected token issued before user invalidation (DB) (user=%s)",
+                sanitize_log_value(sanitize_log_value(str(user_id))[:8]),
+            )
             return None
 
         # Return comprehensive user information

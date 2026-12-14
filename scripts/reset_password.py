@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import getpass
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -39,10 +40,13 @@ async def _reset(email: str, password: str) -> bool:
         if user is None:
             return False
         user.password_hash = _hash_password(password)
+        # Durable JWT invalidation (schema v5): writing the DB column from
+        # this separate process kills every JWT issued before now, across
+        # restarts (the LocalKV marker cannot be reached from here).
+        user.tokens_valid_after = datetime.now(timezone.utc)
         await session.commit()
 
-        # A password reset must also kill long-lived PATs (JWT revocation
-        # lives in this process's cache and cannot be reached from here).
+        # A password reset must also kill long-lived PATs.
         from utils.personal_access_tokens import revoke_all_user_pats
 
         await revoke_all_user_pats(session, user.id)

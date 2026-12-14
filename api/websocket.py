@@ -295,8 +295,15 @@ async def verify_websocket_token(token: str) -> Optional[Dict[str, Any]]:
         logger.warning("WebSocket rejected: token with wrong type (type=%s)", sanitize_log_value(str(token_type)))
         return None
 
-    # Check jti blocklist (covers individual token revocation and logout)
-    from utils.auth import _is_token_revoked, _INVALIDATED_PREFIX
+    # Check jti blocklist (covers individual token revocation and logout).
+    # _is_token_revoked falls back to the durable revoked_tokens DB row on
+    # a cache miss, so revocation survives restarts here too.
+    from utils.auth import (
+        _db_user_tokens_valid_after,
+        _is_token_revoked,
+        _token_predates_valid_after,
+        _INVALIDATED_PREFIX,
+    )
     jti: Optional[str] = payload.get("jti")
     if jti and await _is_token_revoked(jti):
         logger.warning('WebSocket rejected: revoked token (jti=%s)', sanitize_log_value(jti[:8]))
@@ -317,6 +324,18 @@ async def verify_websocket_token(token: str) -> Optional[Dict[str, Any]]:
         except Exception as e:
             # Fail closed, matching the HTTP validator and the blocklist check.
             logger.warning('WebSocket user invalidation check failed (cache error): %s — rejecting token', sanitize_log_value(e))
+            return None
+
+        # Durable fallback (the LocalKV marker lost on restart): compare
+        # against users.tokens_valid_after, strict int-second semantics.
+        try:
+            tokens_valid_after = await _db_user_tokens_valid_after(user_id_str)
+        except Exception as e:
+            # Fail closed, matching the other revocation checks.
+            logger.warning('WebSocket user invalidation check failed (DB error): %s — rejecting token', sanitize_log_value(e))
+            return None
+        if _token_predates_valid_after(iat, tokens_valid_after):
+            logger.warning("WebSocket rejected: token issued before user invalidation (DB)")
             return None
 
     return payload

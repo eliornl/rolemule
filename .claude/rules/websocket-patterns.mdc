@@ -16,7 +16,7 @@ GET /api/v1/ws/stats                          (admin only)
 ```
 `extract_token_from_request` (`utils/auth.py`) allows query-param tokens only for paths starting `/api/v1/ws/`. WS handlers never call it: they take `?token=` and call async `verify_websocket_token()`, which accepts **JWT or PAT** (`rm_pat_*` via `authenticate_pat`). Query-param token is the **only** URL-token exception in the codebase; HTTP always requires `Authorization: Bearer`.
 - **Session ownership fail-closed:** `/ws/workflow/{session_id}` verifies `_user_owns_session()` before `connect()`; DB error → close 1008. A valid token must never subscribe to another user's session (PII).
-- Revocation checks are **asymmetric** — preserve exactly: blocklist (`_is_token_revoked(jti)`, only when `jti` present) fails **closed**; per-user invalidation (`user_invalidated_before:{user_id}` in `utils/auth.py`, only when `iat` **and** a user id (`sub`/`user_id`/`id`) are present) fails **closed** on cache exception (missing client still skips — unreachable in production, `auth-patterns.mdc` canonical).
+- Revocation checks are **asymmetric** — preserve exactly: blocklist (`_is_token_revoked(jti)`, only when `jti` present, DB fallback on cache miss inside the helper) fails **closed**; per-user invalidation (LocalKV marker fast path, then durable `users.tokens_valid_after` fetch, only when `iat` **and** a user id (`sub`/`user_id`/`id`) are present) fails **closed** on cache or DB exception, strict int-second `<` (`auth-patterns.mdc` canonical).
 - Limits: **5/user, 3/session**; over-limit `connect()` returns `False` → close **4429**.
 
 ## Sending

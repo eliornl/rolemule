@@ -1408,3 +1408,50 @@ class TestLibreOfficeNoOutput:
                 await _markdown_cv_to_odt_via_libreoffice(
                     "# CV", "key", "/usr/bin/soffice"
                 )
+
+
+class TestCvHtmlGenerationCache:
+    """_generate_cv_html_from_markdown: cache hit + FIFO eviction."""
+
+    @pytest.mark.asyncio
+    async def test_second_identical_generation_serves_cache(self):
+        import api.cv_optimizer as mod
+
+        mod._CV_HTML_CACHE.clear()
+        try:
+            client = MagicMock()
+            client.generate = AsyncMock(
+                return_value={"response": "<html><body>CV</body></html>"}
+            )
+            with patch(
+                "utils.llm.get_gemini_client",
+                AsyncMock(return_value=client),
+            ):
+                first = await mod._generate_cv_html_from_markdown("# CV one", "key-1")
+                second = await mod._generate_cv_html_from_markdown("# CV one", "key-1")
+            assert first == second
+            assert client.generate.await_count == 1
+        finally:
+            mod._CV_HTML_CACHE.clear()
+
+    @pytest.mark.asyncio
+    async def test_cache_evicts_oldest_beyond_max_entries(self, monkeypatch):
+        import api.cv_optimizer as mod
+
+        mod._CV_HTML_CACHE.clear()
+        monkeypatch.setattr(mod, "_CV_HTML_CACHE_MAX_ENTRIES", 1)
+        try:
+            client = MagicMock()
+            client.generate = AsyncMock(
+                return_value={"response": "<html><body>CV</body></html>"}
+            )
+            with patch(
+                "utils.llm.get_gemini_client",
+                AsyncMock(return_value=client),
+            ):
+                await mod._generate_cv_html_from_markdown("# CV one", "key-1")
+                await mod._generate_cv_html_from_markdown("# CV two", "key-1")
+            assert client.generate.await_count == 2
+            assert len(mod._CV_HTML_CACHE) == 1
+        finally:
+            mod._CV_HTML_CACHE.clear()

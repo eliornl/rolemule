@@ -703,6 +703,35 @@ class TestWorkflowContinueAndGenerate:
         assert resp.status_code == 409
 
     @pytest.mark.asyncio
+    async def test_resume_failed_not_found(self, authed_client_with_user):
+        resp = await authed_client_with_user.post(
+            f"{BASE}/resume-failed/{uuid.uuid4()}"
+        )
+        assert resp.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_resume_failed_rate_limited(self, authed_client_with_user):
+        with patch(
+            "api.workflow.check_rate_limit",
+            AsyncMock(return_value=(False, 0)),
+        ):
+            resp = await authed_client_with_user.post(
+                f"{BASE}/resume-failed/{uuid.uuid4()}"
+            )
+        assert resp.status_code == 429
+
+    @pytest.mark.asyncio
+    async def test_resume_failed_internal_error(self, authed_client_with_user):
+        with patch(
+            "api.workflow.get_user_uuid",
+            side_effect=RuntimeError("boom"),
+        ):
+            resp = await authed_client_with_user.post(
+                f"{BASE}/resume-failed/{uuid.uuid4()}"
+            )
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
     async def test_generate_documents_from_analysis_complete(self, authed_client_with_user):
         from main import app
 

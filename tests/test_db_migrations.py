@@ -27,6 +27,7 @@ V1_DDL = ROOT / "tests" / "fixtures" / "v1_schema.sql"
 EXPECTED_TABLES = {
     "users",
     "personal_access_tokens",
+    "revoked_tokens",
     "user_profiles",
     "user_resume_assets",
     "user_workflow_preferences",
@@ -34,15 +35,19 @@ EXPECTED_TABLES = {
     "job_applications",
 }
 
-# Pinned v4 column inventory — update deliberately when the schema changes.
+# Pinned v5 column inventory — update deliberately when the schema changes.
 EXPECTED_COLUMNS = {
     "users": {
         "id", "email", "password_hash", "auth_method", "full_name",
-        "profile_completed", "gemini_api_key_encrypted", "openai_api_key_encrypted",
+        "profile_completed", "tokens_valid_after",
+        "gemini_api_key_encrypted", "openai_api_key_encrypted",
         "anthropic_api_key_encrypted", "deepseek_api_key_encrypted",
         "glm_api_key_encrypted", "meta_api_key_encrypted",
         "kimi_api_key_encrypted", "huggingface_api_key_encrypted", "last_login",
         "created_at", "updated_at",
+    },
+    "revoked_tokens": {
+        "jti", "expires_at", "created_at",
     },
     "personal_access_tokens": {
         "id", "user_id", "name", "token_prefix", "token_hash", "expires_at",
@@ -265,7 +270,7 @@ async def test_connect_to_database_stamps_version(_isolated) -> None:
 
 @pytest.mark.asyncio
 async def test_schema_inventory_drift_guard(_isolated) -> None:
-    """Pin exact v4 tables/columns so unreviewed schema drift fails here."""
+    """Pin exact v5 tables/columns so unreviewed schema drift fails here."""
     await init_db.initialize()
     shape = _shape(_db_path(_isolated))
     assert set(shape) == EXPECTED_TABLES
@@ -277,6 +282,7 @@ async def test_schema_inventory_drift_guard(_isolated) -> None:
         return tuple(c[0] for c in shape[table][0] if c[3] > 0)
 
     assert pk_cols("workflow_sessions") == ("session_id",)
+    assert pk_cols("revoked_tokens") == ("jti",)
     assert pk_cols("user_profiles") == ("user_id",)
     assert pk_cols("user_resume_assets") == ("user_id",)
     assert pk_cols("user_workflow_preferences") == ("user_id",)
@@ -441,6 +447,25 @@ async def test_current_shape_unversioned_db_is_stamped_not_migrated(_isolated) -
         conn.close()
 
 
+def test_detect_shape_version_ladder() -> None:
+    """Unversioned-shape sentinels: v1 -> 1, v2 -> 2, v3 (google_id kept)
+    -> 3, v4 (google_id dropped, no tokens_valid_after) -> 4, v5
+    (tokens_valid_after present) -> CURRENT. A v4 DB must not be
+    misclassified as current now that CURRENT is 5."""
+    detect = sv._detect_shape_version
+    assert detect({"workflow_sessions": {"completed_agents"}, "users": set()}) == 1
+    assert detect({"users": {"profile_completion_percentage"}}) == 1
+    assert detect({"workflow_sessions": {"session_id"}, "users": {"id"}}) == 2
+    assert detect({"users": {"google_id", "huggingface_api_key_encrypted"}}) == 3
+    assert detect({"users": {"huggingface_api_key_encrypted"}}) == 4
+    assert detect(
+        {"users": {"huggingface_api_key_encrypted", "tokens_valid_after"}}
+    ) == sv.CURRENT_VERSION
+    # No sentinel columns at all -> legacy baseline fallthrough.
+    assert detect({}) == 1
+    assert detect({"users": set(), "workflow_sessions": set()}) == 1
+
+
 @pytest.mark.asyncio
 async def test_failed_migration_rolls_back_atomically(_isolated, monkeypatch) -> None:
     """A failing 2nd statement must not leave the 1st applied or stamp bumped."""
@@ -531,6 +556,21 @@ def test_backup_keeps_only_three(_isolated) -> None:
     assert target is not None and target.exists()
     remaining = sorted(backup_dir.glob("rolemule-*.db"))
     assert len(remaining) == sv.BACKUP_KEEP
+
+
+def test_backup_pairs_checkpoint_db(_isolated) -> None:
+    """backup_database also copies a sibling checkpoints.db (same stamp)."""
+    db_path = _isolated / "rolemule.db"
+    db_path.write_bytes(b"sqlite-bytes")
+    (_isolated / "checkpoints.db").write_bytes(b"checkpoint-bytes")
+
+    target = sv.backup_database(db_path)
+
+    assert target is not None and target.exists()
+    paired = list(target.parent.glob("rolemule-*-checkpoints.db"))
+    assert len(paired) == 1
+    assert paired[0].read_bytes() == b"checkpoint-bytes"
+    assert paired[0].name.startswith(target.stem)
 
 
 async def _make_user_tree(db) -> uuid.UUID:

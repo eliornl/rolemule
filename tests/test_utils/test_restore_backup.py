@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import sqlite3
+import sys
 import tarfile
 from pathlib import Path
 
@@ -193,3 +194,22 @@ def test_restore_main_success_via_runpy_without_root_on_path(_env, monkeypatch, 
     assert "Restored" in out
     assert "Safety copy" in out
     assert json.loads((data_dir / "secrets.json").read_text())["JWT_SECRET"] == _JWT_SECRET
+
+
+def test_restore_main_default_data_dir_and_warnings(_env, monkeypatch, capsys, tmp_path) -> None:
+    """main() without --data-dir resolves ROLEMULE_DATA_DIR and prints warnings."""
+    _, data_dir = _env
+    tar = tmp_path / "external.tar.gz"
+    _write_tar(
+        tar,
+        {
+            "__external__/my_resumes/cv.pdf": b"%PDF-ext",
+            "secrets.json": b'{"JWT_SECRET": "restored"}',
+        },
+    )
+    monkeypatch.setattr(sys, "argv", ["restore_backup.py", str(tar), "--force"])
+    restore.main()
+    out = capsys.readouterr().out
+    assert "Restored" in out
+    assert "WARNING:" in out
+    assert (data_dir / "my_resumes" / "cv.pdf").read_bytes() == b"%PDF-ext"

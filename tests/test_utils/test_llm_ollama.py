@@ -114,3 +114,43 @@ async def test_ollama_health_check_ok_and_fail() -> None:
         "utils.llm.providers.ollama.httpx.AsyncClient", return_value=mock_client
     ):
         assert await OllamaProvider().health_check() is False
+
+
+@pytest.mark.asyncio
+async def test_ollama_generate_stream_json_mode_sets_format() -> None:
+    class _Resp:
+        status_code = 200
+        headers = {}
+
+        async def aiter_lines(self):
+            yield '{"message":{"content":"he"},"done":false}'
+            yield '{"message":{"content":"llo"},"done":true}'
+
+    class _CM:
+        async def __aenter__(self):
+            return _Resp()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    captured = {}
+
+    def _stream(method, url, json=None):
+        captured["payload"] = json
+        return _CM()
+
+    fake_client = MagicMock()
+    fake_client.stream = MagicMock(side_effect=_stream)
+
+    with patch("utils.llm.providers.ollama.get_settings", return_value=_settings()):
+        provider = OllamaProvider()
+    with patch.object(
+        provider, "_get_http_client", AsyncMock(return_value=fake_client)
+    ):
+        chunks = [
+            chunk
+            async for chunk in provider.generate_stream(prompt="hi", json_mode=True)
+        ]
+    assert "".join(chunks) == "hello"
+    assert captured["payload"]["format"] == "json"
+    assert captured["payload"]["stream"] is True

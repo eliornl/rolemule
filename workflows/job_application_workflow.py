@@ -35,7 +35,7 @@ through the same interrupt — see ``continue_workflow_after_gate``.
 import logging
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from time import perf_counter
 from typing import AsyncIterator, Dict, Any, Optional, Tuple
 import asyncio
@@ -210,6 +210,59 @@ async def get_session_checkpoint(session_id: str) -> Optional[Dict[str, Any]]:
     except Exception as exc:
         logger.debug('Checkpoint read skipped: %s', sanitize_log_value(exc), exc_info=True)
         return None
+
+
+async def sweep_stale_paused_checkpoints(max_age_days: int = 90, limit: int = 100) -> int:
+    """Delete checkpoint threads for long-abandoned paused sessions.
+
+    Paused sessions (``awaiting_confirmation`` at the gate,
+    ``analysis_complete`` at the deferred-documents interrupt) keep their
+    LangGraph thread so the user can resume — but threads whose session
+    row has not been updated for ``max_age_days`` are swept. The
+    ``workflow_sessions`` row is left untouched: both resume paths detect
+    the missing thread (empty snapshot) and re-seed from the DB row via
+    ``_seed_thread_from_db``, so a swept pause remains resumable.
+
+    Best-effort for the periodic cleanup loop: never raises; returns the
+    number of threads deleted before any failure.
+    """
+    deleted = 0
+    try:
+        # Local import: utils.database pulls in app-wide DB setup that this
+        # module otherwise avoids at import time.
+        from utils.database import get_session
+
+        cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
+        async with get_session() as db:
+            result = await db.execute(
+                select(WorkflowSessionModel.session_id)
+                .where(
+                    WorkflowSessionModel.workflow_status.in_(
+                        [
+                            WorkflowStatus.AWAITING_CONFIRMATION.value,
+                            WorkflowStatus.ANALYSIS_COMPLETE.value,
+                        ]
+                    ),
+                    WorkflowSessionModel.updated_at < cutoff,
+                )
+                .order_by(WorkflowSessionModel.updated_at.asc())
+                .limit(limit)
+            )
+            stale_ids = [str(row[0]) for row in result.all()]
+        if stale_ids:
+            deleted = await delete_session_checkpoints(stale_ids)
+            if deleted:
+                logger.info(
+                    'Swept %s stale paused checkpoint thread(s)',
+                    sanitize_log_value(deleted),
+                )
+    except Exception as exc:
+        logger.warning(
+            'Stale paused checkpoint sweep skipped: %s',
+            sanitize_log_value(exc),
+            exc_info=True,
+        )
+    return deleted
 
 
 # =============================================================================
@@ -779,7 +832,10 @@ class JobApplicationWorkflow:
         checkpoint; retention is bounded by manual restart (a new
         application supersedes the failed one) and by the orphan sweep in
         ``main.py``. Paused threads (``awaiting_confirmation``,
-        ``analysis_complete``) likewise stay resumable. Deleting only on
+        ``analysis_complete``) likewise stay resumable — threads untouched
+        for 90 days are swept by ``sweep_stale_paused_checkpoints`` and
+        resume then re-seeds from the DB row (``_seed_thread_from_db``).
+        Deleting only on
         completion keeps ``checkpoints.db`` from growing without bound on
         long-lived installs.
         """
@@ -802,7 +858,8 @@ class JobApplicationWorkflow:
     ) -> None:
         """Rebuild a checkpoint thread from the ``workflow_sessions`` row.
 
-        Used only for sessions paused before checkpointing existed. Seeds
+        Used for sessions paused before checkpointing existed and for
+        paused threads already swept by the TTL cleanup. Seeds
         state as of ``seed_node`` (the last node whose side effects are
         already reflected in the row), then invokes with ``None`` input so
         execution runs into the following interrupt and pauses normally.

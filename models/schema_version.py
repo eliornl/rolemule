@@ -37,7 +37,7 @@ from sqlalchemy.engine import make_url
 logger = logging.getLogger(__name__)
 
 # Bump this and add MIGRATIONS entry when the schema changes.
-CURRENT_VERSION = 4
+CURRENT_VERSION = 5
 LEGACY_BASELINE_VERSION = 1
 BACKUP_KEEP = 3
 
@@ -326,6 +326,20 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE users_new RENAME TO users",
         "CREATE UNIQUE INDEX ix_users_email ON users (email)",
     ],
+    # v5: durable JWT revocation state (restart-safe auth) — per-user
+    # invalidation point on users + a revoked-token blocklist table.
+    # CREATE ... IF NOT EXISTS: ensure_schema() runs create_all before
+    # migrations, which pre-creates revoked_tokens on pre-v5 DBs.
+    5: [
+        "ALTER TABLE users ADD COLUMN tokens_valid_after DATETIME",
+        """CREATE TABLE IF NOT EXISTS revoked_tokens (
+	jti VARCHAR(64) NOT NULL,
+	expires_at DATETIME NOT NULL,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	PRIMARY KEY (jti)
+)""",
+        "CREATE INDEX IF NOT EXISTS ix_revoked_tokens_expires_at ON revoked_tokens (expires_at)",
+    ],
 }
 
 
@@ -425,16 +439,21 @@ def _detect_shape_version(columns_by_table: dict[str, set[str]]) -> int:
     would run the v1→v2 rebuild on a current-shape DB. Sentinel markers:
     v1 has ``workflow_sessions.completed_agents`` /
     ``users.profile_completion_percentage``; v3 added
-    ``users.huggingface_api_key_encrypted``; v4 dropped ``users.google_id``.
+    ``users.huggingface_api_key_encrypted``; v4 dropped ``users.google_id``;
+    v5 added ``users.tokens_valid_after``.
     Extend when CURRENT_VERSION bumps.
     """
     ws_columns = columns_by_table.get("workflow_sessions", set())
     user_columns = columns_by_table.get("users", set())
     if "completed_agents" in ws_columns or "profile_completion_percentage" in user_columns:
         return LEGACY_BASELINE_VERSION
+    if "tokens_valid_after" in user_columns:
+        # v5 shape built by create_all but never stamped.
+        return CURRENT_VERSION
     if "huggingface_api_key_encrypted" in user_columns:
-        # v3 shape still carries google_id; v4 dropped it.
-        return LEGACY_BASELINE_VERSION + 2 if "google_id" in user_columns else CURRENT_VERSION
+        # v3 shape still carries google_id; v4 dropped it (and has no
+        # tokens_valid_after yet, handled above).
+        return LEGACY_BASELINE_VERSION + 2 if "google_id" in user_columns else LEGACY_BASELINE_VERSION + 3
     if ws_columns or user_columns:
         return LEGACY_BASELINE_VERSION + 1
     return LEGACY_BASELINE_VERSION
