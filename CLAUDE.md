@@ -41,7 +41,7 @@ All detailed rules live in `.claude/rules/` (Cursor: `.cursor/rules/` symlink â†
 | `.claude/rules/settings-page.mdc` | settings tabs/deep-links, AI Setup pointers, three auto-save timers |
 | `.claude/rules/frontend-build-pipeline.mdc` | Vite/esbuild pipeline, `tsconfig.ci.json` gate, `asset_url()` fallback |
 | `.claude/rules/cli.mdc` | CLI commands/helpers (`require_client`, `make_client` auth exception), PAT, parity non-goals, `serve` + pip packaging |
-| `.claude/rules/mobile-responsive.mdc` | breakpoint ladder, 4 navbar variants, tab-bar variants |
+| `.claude/rules/mobile-responsive.mdc` | breakpoint ladder, 3 navbar variants, tab-bar variants |
 | `.claude/rules/unit-testing.mdc` | pytest suites (collect command, no frozen counts), CI coverage gate, fixtures, live-server split |
 | `.claude/rules/e2e-testing.mdc` | Playwright â€” run modes/webServer, mocked-vs-live auth branching, unmocked-404 guard |
 

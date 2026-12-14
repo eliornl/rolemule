@@ -56,6 +56,12 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - dependencies
+    # codeql-action steps must stay version-aligned (v4 fails mixed
+    # init/autobuild/analyze versions) — bump them in one PR.
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action"
 
   - package-ecosystem: docker
     directory: /
