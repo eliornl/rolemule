@@ -1428,16 +1428,16 @@ class TestWorkflowRegenerateExtended:
         await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
         sid = await _create_session_row(uid)
 
-        mock_client = AsyncMock()
-        mock_client.generate = AsyncMock(
-            return_value={"response": '{"interview_stages": []}', "filtered": False}
-        )
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=mock_client)):
+        with patch(
+            "agents.interview_prep.InterviewPrepAgent.generate",
+            AsyncMock(return_value={"interview_stages": []}),
+        ):
             resp = await authed_client_with_user.post(
                 f"{BASE}/generate-interview-prep/{sid}"
             )
         assert resp.status_code == 200
-        assert "result" in resp.json()
+        assert resp.json()["result"] == {"interview_stages": []}
+        assert resp.headers.get("Deprecation") == "true"
 
 
 class TestWorkflowContinueGenerateExtended:

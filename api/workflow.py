@@ -28,6 +28,7 @@ from fastapi import (
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, update, func
+from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError
 
 from utils.auth import get_current_user, get_current_user_with_complete_profile
@@ -763,20 +764,18 @@ async def start_workflow(
         if not resolved_url and not resolved_text and not file_content:
             raise validation_error("At least one input method is required: job_url, job_text, or job_file")
 
-        # Get user profile data
-        profile_result = await db.execute(
-            select(UserProfile).where(UserProfile.user_id == user_id)
+        # Get user + profile data in one query (profile via selectinload;
+        # the user's API key is resolved by require_user_llm_context below)
+        user_result = await db.execute(
+            select(User)
+            .options(selectinload(User.profile))
+            .where(User.id == user_id)
         )
-        user_profile = profile_result.scalar_one_or_none()
+        user = user_result.scalar_one_or_none()
+        user_profile = user.profile if user else None
 
         if not user_profile:
             raise validation_error("User profile not found. Please complete your profile setup.")
-
-        # Get user's API key if available (BYOK mode)
-        user_result = await db.execute(
-            select(User).where(User.id == user_id)
-        )
-        user = user_result.scalar_one_or_none()
 
         from utils.llm_context import require_user_llm_context
 
@@ -830,7 +829,9 @@ async def start_workflow(
             content_fingerprint: Optional[str] = None
         elif file_content:
             input_method = InputMethod.FILE.value
-            job_input = _job_text_from_uploaded_file_with_ext(file_content, matched_ext)
+            job_input = await asyncio.to_thread(
+                _job_text_from_uploaded_file_with_ext, file_content, matched_ext
+            )
             content_fingerprint = _fingerprint_job_content(job_input)
         elif source == "extension":
             input_method = InputMethod.EXTENSION.value
@@ -1001,31 +1002,52 @@ async def get_workflow_status(
             if cached_state.get("user_id") == str(user_id):
                 return WorkflowStatusResponse(**cached_state)
 
-        # Query for workflow session from database
+        # Query only the columns the status response uses
         result = await db.execute(
-            select(WorkflowSession).where(
+            select(
+                WorkflowSession.workflow_status,
+                WorkflowSession.current_phase,
+                WorkflowSession.current_agent,
+                WorkflowSession.agent_status,
+                WorkflowSession.error_messages,
+                WorkflowSession.agent_durations,
+                WorkflowSession.created_at,
+                WorkflowSession.updated_at,
+            ).where(
                 and_(
                     WorkflowSession.session_id == session_id,
                     WorkflowSession.user_id == user_id
                 )
             )
         )
-        workflow_session = result.scalar_one_or_none()
+        row = result.one_or_none()
 
-        if not workflow_session:
+        if not row:
             raise not_found_error("Workflow session not found")
+
+        (
+            workflow_status,
+            current_phase,
+            current_agent,
+            agent_status,
+            error_messages,
+            agent_durations,
+            created_at,
+            updated_at,
+        ) = row
+        agent_status = agent_status or {}
+        completed_agents = [
+            name for name, value in agent_status.items() if str(value) == "completed"
+        ]
 
         # Calculate progress
         # analysis_complete means all 3 analysis agents ran successfully — show 100%
-        workflow_status_val = workflow_session.workflow_status
-        if workflow_status_val == "analysis_complete":
+        if workflow_status == "analysis_complete":
             progress = 100
         else:
             total_agents = 5
-            completed_count = len(workflow_session.agents_with_status("completed"))
-            progress = int((completed_count / total_agents) * 100)
+            progress = int((len(completed_agents) / total_agents) * 100)
 
-        workflow_status = workflow_session.workflow_status
         status_display = STATUS_DISPLAY_MAP.get(workflow_status, workflow_status)
 
         response_data = {
@@ -1033,19 +1055,19 @@ async def get_workflow_status(
             "user_id": str(user_id),  # For cache ownership verification
             "status": workflow_status,
             "status_display": status_display,
-            "current_phase": workflow_session.current_phase,
-            "current_agent": workflow_session.current_agent,
-            "agent_status": workflow_session.agent_status or {},
-            "completed_agents": workflow_session.agents_with_status("completed"),
-            "error_messages": workflow_session.error_messages or [],
+            "current_phase": current_phase,
+            "current_agent": current_agent,
+            "agent_status": agent_status,
+            "completed_agents": completed_agents,
+            "error_messages": error_messages or [],
             "progress_percentage": progress,
-            "started_at": isoformat_utc(workflow_session.created_at),
+            "started_at": isoformat_utc(created_at),
             "completed_at": (
-                isoformat_utc(workflow_session.updated_at)
+                isoformat_utc(updated_at)
                 if workflow_status in ("completed", "failed")
                 else None
             ),
-            "agent_durations": workflow_session.agent_durations or {},
+            "agent_durations": agent_durations or {},
         }
 
         # Cache if workflow is still in progress (frequently polled)
@@ -1113,6 +1135,28 @@ async def get_workflow_results(
             if isinstance(raw_detected, str) and raw_detected.strip():
                 detected_company = raw_detected.strip()
 
+        # Sanitization is CPU-bound recursive cleaning — offload from the loop.
+        sanitized_job_analysis = (
+            await asyncio.to_thread(sanitize_llm_output, workflow_session.job_analysis)
+            if workflow_session.job_analysis else None
+        )
+        sanitized_company_research = (
+            await asyncio.to_thread(sanitize_llm_output, workflow_session.company_research)
+            if workflow_session.company_research else None
+        )
+        sanitized_profile_matching = (
+            await asyncio.to_thread(sanitize_llm_output, workflow_session.profile_matching)
+            if workflow_session.profile_matching else None
+        )
+        sanitized_resume_recommendations = (
+            await asyncio.to_thread(sanitize_llm_output, workflow_session.resume_recommendations)
+            if workflow_session.resume_recommendations else None
+        )
+        sanitized_cover_letter = (
+            await asyncio.to_thread(sanitize_llm_output, workflow_session.cover_letter)
+            if workflow_session.cover_letter else None
+        )
+
         return WorkflowResultsResponse(
             session_id=session_id,
             status=workflow_status,
@@ -1121,11 +1165,11 @@ async def get_workflow_results(
             notes=application.notes if application else None,
             application_company_name=application.company_name if application else None,
             detected_company=detected_company,
-            job_analysis=sanitize_llm_output(workflow_session.job_analysis) if workflow_session.job_analysis else None,
-            company_research=sanitize_llm_output(workflow_session.company_research) if workflow_session.company_research else None,
-            profile_matching=sanitize_llm_output(workflow_session.profile_matching) if workflow_session.profile_matching else None,
-            resume_recommendations=sanitize_llm_output(workflow_session.resume_recommendations) if workflow_session.resume_recommendations else None,
-            cover_letter=sanitize_llm_output(workflow_session.cover_letter) if workflow_session.cover_letter else None,
+            job_analysis=sanitized_job_analysis,
+            company_research=sanitized_company_research,
+            profile_matching=sanitized_profile_matching,
+            resume_recommendations=sanitized_resume_recommendations,
+            cover_letter=sanitized_cover_letter,
             error_messages=workflow_session.error_messages or [],
         )
 
@@ -1205,6 +1249,11 @@ async def regenerate_cover_letter(
         )
         user_api_key = llm_ctx.user_api_key
         llm_provider = llm_ctx.provider
+        from utils.llm_preferences import load_preferred_model
+
+        preferred_model = await load_preferred_model(
+            db, user_id, user_api_key, has_credentials=True
+        )
 
         # Build minimal workflow state for the cover letter agent
         from agents.cover_letter_writer import CoverLetterWriterAgent
@@ -1221,6 +1270,10 @@ async def regenerate_cover_letter(
             "session_id": session_id,
             "user_api_key": user_api_key,
             "llm_provider": llm_provider,
+            "workflow_preferences": {
+                "preferred_model": preferred_model,
+                "preferred_provider": llm_provider,
+            },
             "cover_letter": None,
             "error_messages": [],
             "warning_messages": [],
@@ -1320,6 +1373,11 @@ async def regenerate_resume(
         )
         user_api_key = llm_ctx.user_api_key
         llm_provider = llm_ctx.provider
+        from utils.llm_preferences import load_preferred_model
+
+        preferred_model = await load_preferred_model(
+            db, user_id, user_api_key, has_credentials=True
+        )
 
         from agents.resume_advisor import ResumeAdvisorAgent
         from utils.llm_client import get_gemini_client
@@ -1335,6 +1393,10 @@ async def regenerate_resume(
             "session_id": session_id,
             "user_api_key": user_api_key,
             "llm_provider": llm_provider,
+            "workflow_preferences": {
+                "preferred_model": preferred_model,
+                "preferred_provider": llm_provider,
+            },
             "resume_recommendations": None,
             "error_messages": [],
             "warning_messages": [],
@@ -1377,27 +1439,33 @@ async def generate_interview_prep(
     response: Response,
     current_user: Dict[str, Any] = Depends(get_current_user_with_complete_profile),
     db: AsyncSession = Depends(get_database),
+    regenerate: bool = False,
 ) -> RegenerateAgentResponse:
     """
-    Generate or regenerate detailed interview preparation materials.
+    Synchronous legacy facade over the canonical interview-prep agent.
 
-    Uses job analysis, company research, and profile matching to create
-    comprehensive, personalized interview prep.
+    The application-detail page's generate buttons expect prep content in
+    this response, so generation runs inline — but everything else is the
+    canonical path (``POST /interview-prep/{id}/generate``): same
+    ``InterviewPrepAgent``, preferred-model resolution, generating lock,
+    rate-limit bucket, and storage (``interview_prep`` column, mirrored
+    into ``company_research["interview_preparation"]`` for the legacy
+    render source). Prefer the canonical async endpoint + polling/WS.
     """
+    import copy
+
+    from agents.interview_prep import InterviewPrepAgent
+    from utils.cache import (
+        cache_interview_prep,
+        clear_interview_prep_generating,
+        set_interview_prep_generating,
+    )
+    from utils.llm_context import require_user_llm_context
+    from utils.llm_preferences import load_preferred_model
+
     try:
         user_id_raw = current_user.get("id") or current_user.get("_id")
         user_id = uuid.UUID(user_id_raw) if isinstance(user_id_raw, str) else user_id_raw
-
-        rate_result = await check_rate_limit_with_headers(
-            identifier=f"{user_id}:gen_interview_prep",
-            limit=5,
-            window_seconds=3600,
-        )
-        response.headers["X-RateLimit-Limit"] = str(rate_result.limit)
-        response.headers["X-RateLimit-Remaining"] = str(rate_result.remaining)
-        response.headers["X-RateLimit-Reset"] = str(rate_result.reset_seconds)
-        if not rate_result.allowed:
-            raise rate_limit_error("Rate limit exceeded. Maximum 5 generations per hour.")
 
         result = await db.execute(
             select(WorkflowSession).where(
@@ -1419,124 +1487,82 @@ async def generate_interview_prep(
         ]:
             raise validation_error("Can only generate for completed workflows")
 
-        # Get user profile for personalization
-        profile_result = await db.execute(select(UserProfile).where(UserProfile.user_id == user_id))
-        user_profile = profile_result.scalar_one_or_none()
-
-        # Get user's API key if available
-        user_result = await db.execute(select(User).where(User.id == user_id))
-        user_record = user_result.scalar_one_or_none()
-        from utils.llm_context import require_user_llm_context
-        _u, llm_ctx, _prefs = await require_user_llm_context(
-            db, user_record.id if user_record else workflow_session.user_id,
-            user=user_record,
+        # Already generated (either storage shape)? Return it with no LLM
+        # call and no rate-limit spend, mirroring the canonical endpoint.
+        _company_research = workflow_session.company_research
+        mirrored_prep = (
+            _company_research.get("interview_preparation")
+            if isinstance(_company_research, dict)
+            else None
         )
-        user_api_key = llm_ctx.user_api_key
-        llm_provider = llm_ctx.provider
+        stored_prep = workflow_session.interview_prep or mirrored_prep
+        if stored_prep and not regenerate:
+            response.headers["Deprecation"] = "true"
+            return RegenerateAgentResponse(
+                session_id=session_id,
+                result=stored_prep,
+                message="Interview prep already exists. Use regenerate=true to regenerate.",
+            )
 
-        from utils.llm_client import get_gemini_client
-        import json
+        # Same bucket as the canonical endpoint: one shared 5/hour budget.
+        rate_result = await check_rate_limit_with_headers(
+            identifier=f"{user_id}:interview_prep",
+            limit=5,
+            window_seconds=3600,
+        )
+        response.headers["X-RateLimit-Limit"] = str(rate_result.limit)
+        response.headers["X-RateLimit-Remaining"] = str(rate_result.remaining)
+        response.headers["X-RateLimit-Reset"] = str(rate_result.reset_seconds)
+        response.headers["Deprecation"] = "true"
+        if not rate_result.allowed:
+            raise rate_limit_error("Rate limit exceeded. Maximum 5 generations per hour.")
 
-        gemini_client = await get_gemini_client()
-
-        job = workflow_session.job_analysis or {}
-        company = workflow_session.company_research or {}
-        matching = workflow_session.profile_matching or {}
-        profile_dict = user_profile.to_dict() if user_profile and hasattr(user_profile, 'to_dict') else {}
-
-        prompt = f"""You are an expert career coach. Generate comprehensive, personalized interview preparation materials for this candidate.
-
-## Job Information
-- Title: {job.get('job_title', 'Unknown')}
-- Company: {job.get('company_name', 'Unknown')}
-- Requirements: {json.dumps(job.get('requirements', [])[:10], default=str)}
-- Responsibilities: {json.dumps(job.get('responsibilities', [])[:10], default=str)}
-- Skills needed: {json.dumps(job.get('required_skills', [])[:15], default=str)}
-
-## Company Context
-- Industry: {company.get('industry', 'Unknown')}
-- Size: {company.get('company_size', 'Unknown')}
-- Culture values: {json.dumps(company.get('company_values', []), default=str)}
-- What they look for: {json.dumps(company.get('what_they_look_for', []), default=str)}
-- Hiring timeline: {company.get('hiring_timeline', 'Unknown')}
-
-## Candidate Profile
-- Title: {profile_dict.get('professional_title', 'Unknown')}
-- Experience: {profile_dict.get('years_experience', 'Unknown')} years
-- Key skills: {json.dumps(profile_dict.get('skills', [])[:10], default=str)}
-- Match score: {matching.get('overall_match_score', matching.get('overall_score', 'Unknown'))}%
-- Strengths: {json.dumps(matching.get('key_strengths', [])[:5], default=str)}
-- Gaps: {json.dumps(matching.get('gaps_to_address', matching.get('areas_for_improvement', []))[:5], default=str)}
-
-Return a JSON object with:
-{{
-  "interview_format": "Expected format (e.g., 4 rounds over 2-3 weeks)",
-  "hiring_timeline": "Expected timeline",
-  "interview_stages": [
-    {{
-      "stage": "Stage name (e.g., Recruiter Screen)",
-      "description": "What to expect",
-      "duration": "30-45 min",
-      "tips": "How to prepare for this stage"
-    }}
-  ],
-  "likely_questions": [
-    {{
-      "question": "The interview question",
-      "category": "behavioral|technical|situational|company-specific",
-      "why_they_ask": "Why this matters for the role",
-      "suggested_approach": "How to structure your answer using your experience"
-    }}
-  ],
-  "technical_topics": ["Topic to review 1", "Topic to review 2"],
-  "what_they_evaluate": ["Evaluation criteria 1", "Evaluation criteria 2"],
-  "your_strengths_to_highlight": ["Strength 1 with specific example to use", "Strength 2"],
-  "gaps_to_address": [
-    {{
-      "gap": "The gap or concern",
-      "strategy": "How to address it positively in the interview"
-    }}
-  ],
-  "questions_to_ask": [
-    {{
-      "question": "Question to ask the interviewer",
-      "why": "Why this is a good question to ask",
-      "when": "Which stage to ask this in"
-    }}
-  ],
-  "preparation_checklist": ["Action item 1", "Action item 2"],
-  "day_of_tips": ["Tip for interview day 1", "Tip 2"]
-}}
-
-Generate 4-6 interview stages, 8-10 likely questions with personalized suggested approaches, 5-8 technical topics, and 5-6 questions to ask. Make everything specific to this role, company, and candidate's background."""
-
-        response = await asyncio.wait_for(
-            gemini_client.generate(
-                prompt=prompt,
-                system="You are an expert interview coach. Return only valid JSON.",
-                temperature=0.7,
-                max_tokens=16000,
-                user_api_key=user_api_key,
-                provider=llm_provider,
-            ),
-            timeout=180.0,
+        _u, llm_ctx, _prefs = await require_user_llm_context(db, user_id)
+        preferred_model = await load_preferred_model(
+            db, user_id, llm_ctx.user_api_key, has_credentials=True
         )
 
-        from utils.llm_parsing import parse_json_from_llm_response
-        interview_prep = parse_json_from_llm_response(response.get("response", ""))
+        claimed = await set_interview_prep_generating(session_id)
+        if not claimed:
+            raise APIError(
+                ErrorCode.RESOURCE_CONFLICT,
+                "Interview prep generation is already in progress for this session.",
+                status_code=409,
+            )
+        try:
+            agent = InterviewPrepAgent()
+            interview_prep = await agent.generate(
+                job_analysis=copy.deepcopy(workflow_session.job_analysis or {}),
+                company_research=copy.deepcopy(workflow_session.company_research or {}),
+                profile_matching=copy.deepcopy(workflow_session.profile_matching or {}),
+                user_profile=copy.deepcopy(workflow_session.user_data or {}),
+                user_api_key=llm_ctx.user_api_key,
+                model=preferred_model,
+                llm_provider=llm_ctx.provider,
+            )
+            if isinstance(interview_prep, dict) and (
+                interview_prep.get("filtered") or interview_prep.get("parse_error")
+            ):
+                raise internal_error(
+                    "Interview prep generation failed (filtered or unparseable "
+                    "response). Please try again."
+                )
+            _raise_if_agent_soft_failure(interview_prep)
+            interview_prep = sanitize_llm_output(interview_prep)
 
-        if not interview_prep:
-            interview_prep = {"raw_response": response.get("response", ""), "parse_error": True}
+            from sqlalchemy.orm.attributes import flag_modified
 
-        # Sanitize before persisting and returning to prevent XSS from LLM output
-        interview_prep = sanitize_llm_output(interview_prep)
+            workflow_session.interview_prep = interview_prep
+            flag_modified(workflow_session, "interview_prep")
+            if workflow_session.company_research is None:
+                workflow_session.company_research = {}
+            workflow_session.company_research["interview_preparation"] = interview_prep
+            flag_modified(workflow_session, "company_research")
+            await db.commit()
+        finally:
+            await clear_interview_prep_generating(session_id)
 
-        from sqlalchemy.orm.attributes import flag_modified
-        if workflow_session.company_research is None:
-            workflow_session.company_research = {}
-        workflow_session.company_research["interview_preparation"] = interview_prep
-        flag_modified(workflow_session, "company_research")
-        await db.commit()
+        await cache_interview_prep(session_id, interview_prep)
 
         logger.info('Generated interview prep for session %s', sanitize_log_value(session_id))
 

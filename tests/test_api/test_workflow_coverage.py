@@ -760,25 +760,26 @@ class TestRegenerateDirect:
     async def test_generate_interview_prep_direct(self, wf_user_bundle):
         uid, _, user_dict = wf_user_bundle
         sid = await self._completed_session(uid)
-        mock_client = AsyncMock()
-        mock_client.generate = AsyncMock(
-            return_value={"response": '{"interview_stages": []}', "filtered": False}
-        )
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=mock_client)):
+        with patch(
+            "agents.interview_prep.InterviewPrepAgent.generate",
+            AsyncMock(return_value={"interview_stages": []}),
+        ):
             async with _NullSessionLocal() as db:
                 out = await generate_interview_prep(sid, Response(), user_dict, db)
-        assert out.result
+        assert out.result == {"interview_stages": []}
 
     @pytest.mark.asyncio
-    async def test_generate_interview_prep_parse_fallback(self, wf_user_bundle):
+    async def test_generate_interview_prep_parse_fallback_rejected(self, wf_user_bundle):
+        """Agent parse-failure blobs are rejected, not persisted as success."""
         uid, _, user_dict = wf_user_bundle
         sid = await self._completed_session(uid)
-        mock_client = AsyncMock()
-        mock_client.generate = AsyncMock(return_value={"response": "not json", "filtered": False})
-        with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=mock_client)):
+        with patch(
+            "agents.interview_prep.InterviewPrepAgent.generate",
+            AsyncMock(return_value={"parse_error": True, "raw_response_preview": "not json"}),
+        ):
             async with _NullSessionLocal() as db:
-                out = await generate_interview_prep(sid, Response(), user_dict, db)
-        assert out.result.get("parse_error") or out.result.get("raw_response")
+                with pytest.raises(APIError):
+                    await generate_interview_prep(sid, Response(), user_dict, db)
 
     @pytest.mark.asyncio
     async def test_generate_interview_prep_rate_limit(self, wf_user_bundle):
@@ -1895,16 +1896,15 @@ class TestWorkflowBranchCompletion:
                 )
             )
             await db.commit()
-        mock_client = AsyncMock()
-        mock_client.generate = AsyncMock(
-            return_value={"response": '{"interview_stages": []}', "filtered": False}
-        )
         with patch("utils.encryption.decrypt_api_key", return_value="key"), \
-             patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=mock_client)), \
+             patch(
+                 "agents.interview_prep.InterviewPrepAgent.generate",
+                 AsyncMock(return_value={"interview_stages": []}),
+             ), \
              patch("api.workflow.check_rate_limit_with_headers", AsyncMock(return_value=allowed)):
             async with _NullSessionLocal() as db:
                 out = await generate_interview_prep(sid2, Response(), user_dict, db)
-        assert out.result
+        assert out.result == {"interview_stages": []}
 
         sid3 = str(uuid.uuid4())
         async with _NullSessionLocal() as db:
@@ -1920,7 +1920,10 @@ class TestWorkflowBranchCompletion:
             )
             await db.commit()
         with patch("api.workflow.check_rate_limit_with_headers", AsyncMock(return_value=allowed)), \
-             patch("utils.llm_client.get_gemini_client", AsyncMock(side_effect=RuntimeError("llm"))):
+             patch(
+                 "agents.interview_prep.InterviewPrepAgent.generate",
+                 AsyncMock(side_effect=RuntimeError("llm")),
+             ):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError):
                     await generate_interview_prep(sid3, Response(), user_dict, db)
