@@ -46,7 +46,7 @@ Runs on your machine. No subscriptions — each user picks Gemini, OpenAI, Anthr
 
 ---
 
-[AI Agents](#ai-agents) · [Career Tools](#six-career-tools) · [Quick Start](#quick-start) · [CLI](#cli) · [AI Provider / API Key](#ai-provider--api-key) · [Chrome Extension](#chrome-extension) · [Highlights](#highlights) · [Optional Features](#optional-features) · [Developer Setup](#developer-setup) · [Environment Variables](#environment-variables) · [How It Works](#how-it-works) · [Project Structure](#project-structure) · [Contributing](#contributing) · [License](#license)
+[AI Agents](#ai-agents) · [Career Tools](#six-career-tools) · [Quick Start](#quick-start) · [CLI](#cli) · [AI Provider / API Key](#ai-provider--api-key) · [Chrome Extension](#chrome-extension) · [Highlights](#highlights) · [Developer Setup](#developer-setup) · [Environment Variables](#environment-variables) · [How It Works](#how-it-works) · [Project Structure](#project-structure) · [Contributing](#contributing) · [License](#license)
 
 ---
 
@@ -111,7 +111,7 @@ Same zero-config start (data in `./data`, **http://localhost:8000**). The Chrome
 ```bash
 git clone https://github.com/eliornl/rolemule.git
 cd rolemule
-make setup && make start-local    # Windows: just setup && just migrate && just dev
+make setup && make start-local    # Windows: just setup && just start-local
 ```
 
 First start auto-generates secrets into the data directory (`secrets.json`, mode `0600`), creates the SQLite database, and serves **http://localhost:8000** — no `.env` file needed.
@@ -128,60 +128,33 @@ make db-reset       # delete local SQLite files
 
 ## CLI
 
-Terminal client for the same API — useful for scripting, AI assistants (Cursor, Claude Code, Codex), and automation.
+Terminal client for the same API — scripting, AI assistants (Cursor, Claude Code, Codex), automation. With the pip package, `rolemule serve` also starts the bundled web server (see [Quick Start](#quick-start)).
 
-**Server too:** with the pip package, `rolemule serve` starts the bundled web server — see [Quick Start](#quick-start).
-
-**Installed automatically** by `make setup` and `just setup`. The command lives in the venv:
+**Install:** `make setup` / `just setup` installs it into the project venv — activate it (`source venv/bin/activate`) or use `venv/bin/rolemule` (Windows: `venv\Scripts\rolemule.exe`). Docker-only (`make start`)? Run `make setup` once on the host for a local CLI.
 
 ```bash
-source venv/bin/activate    # macOS/Linux
-rolemule doctor
-```
-
-Or without activating: `venv/bin/rolemule doctor` (Windows: `venv\Scripts\rolemule.exe`).
-
-**Docker only (`make start`):** the app runs in containers; run **`make setup` once on the host** if you also want the CLI on your machine (same venv + `rolemule` command).
-
-**First session** (server must be running):
-
-```bash
-rolemule auth login              # or: rolemule auth token set  (paste a browser JWT)
-rolemule profile status          # complete profile if needed
+rolemule doctor                          # check connectivity (server must be running)
+rolemule auth login                      # or: rolemule auth token set (paste a browser JWT)
+rolemule profile status
 rolemule --format json workflow analyze job.txt --wait
 rolemule apps list
-rolemule apps show APP_ID        # summary + workflow session link
-```
-
-**Automation / scripts:** create a personal access token (shown once) and save it locally:
-
-```bash
-rolemule auth token create --name "CI" --save
+rolemule apps show APP_ID
+rolemule auth token create --name "CI" --save        # personal access token for scripts (shown once)
+rolemule workflow watch SESSION_ID                  # live WebSocket progress
 rolemule workflow results SESSION_ID --section cover-letter --out letter.md
-rolemule workflow watch SESSION_ID   # live WebSocket progress
-rolemule config set --base-url https://your-server.example.com
 ```
 
-Use `--no-pager` when piping long human output. Destructive commands require `--confirm` (e.g. `profile resume delete --confirm`).
+Global flags go before the subcommand. Use `--no-pager` when piping long output; destructive commands require `--confirm`. Shell completion: `rolemule --install-completion`.
 
-**Shell completion:** run `rolemule --install-completion` from your terminal (auto-detects bash/zsh/fish).
-
-Full command reference: **[docs/cli-reference.md](docs/cli-reference.md)** (shell aliases included) · Tests: `make cli-test`
+Full reference: **[docs/cli-reference.md](docs/cli-reference.md)** · Tests: `make cli-test`
 
 ---
 
 ## AI Provider / API Key
 
-Each user **must** pick an AI provider in **Settings → AI Setup** (`gemini`, `openai`, `anthropic`, `deepseek`, `glm`, `meta`, `kimi`, `huggingface`, or `ollama`) and add a BYOK API key for cloud providers. Ollama needs no key. Model is optional (system default or pick from the provider list).
+Each user picks a provider in **Settings → AI Setup** (`gemini`, `openai`, `anthropic`, `deepseek`, `glm`, `meta`, `kimi`, `huggingface`, or `ollama`) and adds a BYOK API key for cloud providers; Ollama needs no key. Model choice is optional (system default, or pick from the provider's list).
 
-1. Open **Settings → AI Setup**
-2. Select a provider
-3. Paste your API key (Gemini / OpenAI / Anthropic / DeepSeek / GLM / Meta / Kimi / Hugging Face) — or choose Ollama for local inference
-4. Optionally pick a preferred model
-
-**`LLM_PROVIDER` / server API keys** are for health checks and server fallback only — they are **not** used as a substitute for user BYOK on generate paths.
-
-See [`.env.local.example`](.env.local.example) and `.claude/rules/llm-integration.mdc`.
+**`LLM_PROVIDER` / server API keys** are for health checks and server fallback only — never a substitute for a user's BYOK key on generate paths. Server-side defaults: [`.env.local.example`](.env.local.example).
 
 ---
 
@@ -196,14 +169,15 @@ See [`.env.local.example`](.env.local.example) and `.claude/rules/llm-integratio
 
 The extension appears in your Chrome toolbar. Browse jobs naturally. When you find one you like, use **Analyze This Job** to send the posting to your dashboard for the full AI workflow, or use **Match Form To Profile** to fill application forms from your profile (AI mapping plus deterministic rules for screening and contact fields — always review before submit).
 
+Details — self-hosted server URL override, supported sites, troubleshooting: [extension/README.md](extension/README.md).
+
 ---
 
 ## Highlights
 
-- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Local email+password accounts only — no email verification, no OAuth, no admin roles (maintenance mode and metrics are available to any signed-in user, so treat every account as operator-trusted).
+- **Local accounts only** — email+password, usable immediately; no email verification, OAuth, or admin roles (maintenance/metrics are available to any signed-in user, so treat every account as operator-trusted).
 - **Full profile system** — work experience, education, skills, career preferences (plus work authorization / resume for extension autofill); agents use your profile in every output.
-- **BYOK AI keys** — each user picks a provider and adds their own key via Settings (or uses Ollama).
-- **Multiple local users** — everyone on the same machine creates their own account in the browser; JWT auth, personal access tokens for the CLI, encrypted key storage, rate limiting per user, soft delete.
+- **Multiple local users** — each person on the machine creates their own account; JWT auth, personal access tokens for the CLI, encrypted key storage, per-user rate limiting, soft delete.
 - **No analytics** — none built in; nothing leaves your machine except calls to the AI provider you pick.
 - **Data ownership** — everything lives in `./data/` (SQLite database, checkpoint store, `secrets.json`, stored resumes). Stop the server, delete that directory, and it's gone.
 
@@ -211,23 +185,13 @@ The extension appears in your Chrome toolbar. Browse jobs naturally. When you fi
 
 ## Password recovery (operator-run)
 
-There is no email-based password reset and no Google sign-in in this build —
-accounts are local email+password, usable immediately after registering.
-If someone forgets their password, the instance operator resets it from
-the host:
-
-```bash
-# Native:
-python scripts/reset_password.py you@example.com
-# Docker:
-docker exec -it rolemule python scripts/reset_password.py you@example.com
-```
+No email-based reset and no Google sign-in in this build. The instance operator resets a forgotten password on the host — `python scripts/reset_password.py you@example.com` (`docker exec -it rolemule …` in Docker). See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md).
 
 ---
 
 ## Developer Setup
 
-**No Docker** — `make start-local` once, then:
+**No Docker** — `make setup && make start-local` once, then:
 
 ```bash
 make dev            # restart the FastAPI server (SQLite in ./data)
@@ -242,57 +206,39 @@ make build-frontend    # rebuilds dist/ and updates manifest.json
 
 **Linux / Windows without Docker** — `make setup` then `make migrate` then `make dev` (or `just` on Windows).
 
-### All make commands
+### Common make commands
 
 | Command | What it does |
 |---------|-------------|
-| `make start-local` | No Docker: setup + SQLite schema + start app |
-| `make stop-local` | Reminder only — stop the app with Ctrl+C |
-| `make start` / `just start` | Docker: build this checkout + start the app (background) |
-| `make start-image` / `just start-image` | Docker: pull the published image + start the app (background) |
-| `make docker-down` / `just docker-down` | Stop Docker services, keep data |
-| `make docker-reset` / `just docker-reset` | Stop Docker services, wipe data volumes |
-| `make docker-logs` / `just docker-logs` | Tail the Docker app log |
-| `make setup` / `just setup` | Dev setup: venv (Python ≥3.11) + Python/Node deps incl. dev tools + **CLI** + frontend build (`PYTHON3=python3.13 make setup` if default `python3` is older) |
-| `make dev` / `just dev` | Start FastAPI dev server with auto-reload (SQLite in `./data`) |
-| `make migrate` / `just migrate` | Create/upgrade the SQLite schema (`scripts/init_db.py`) |
-| `make build-frontend` / `just build-frontend` | Compile and content-hash JS/CSS assets |
-| `make test` / `just test` | Run the canonical in-process test suite (CI coverage gate; live-server root tests excluded — they need a server on `:8000`) |
-| `make cli-test` / `just cli-test` | Run CLI tests (`tests/test_cli/`) |
-| `make lint` / `just lint` | Run ruff linter |
-| `make clean` / `just clean` | Remove venv and compiled artefacts |
+| `make setup && make start-local` | No Docker: venv/deps, then schema + start app |
+| `make dev` / `just dev` | FastAPI dev server with auto-reload (SQLite in `./data`) |
+| `make setup` / `just setup` | Venv + Python/Node deps + CLI + frontend build |
+| `make build-frontend` | Compile and content-hash JS/CSS assets |
+| `make migrate` | Create/upgrade the SQLite schema |
+| `make test` | Canonical test suite (CI coverage gate; live-server tests excluded) |
+| `make cli-test` · `make lint` | CLI tests · ruff |
+| `make start` / `make start-image` | Docker: build this checkout / pull published image (background) |
+| `make docker-down` · `make docker-reset` | Stop Docker (keep data / wipe volumes) |
+| `make docker-logs` | Tail the Docker app log |
+
+Full list (`stop-local`, `package`, `backup`, `db-reset`, `clean`, …): [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
 ## Environment Variables
 
-No `.env` file is required: secrets are auto-generated into `<data>/secrets.json` on first start. Copy `.env.local.example` to `.env` only to override a default. There is no Redis/PostgreSQL configuration — SQLite and the in-process cache are the only backend.
+No `.env` file is required: secrets are auto-generated into `<data>/secrets.json` (mode `0600`) on first start. Copy `.env.local.example` to `.env` only to override a default. There is no Redis/PostgreSQL configuration — SQLite and the in-process cache are the only backend.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `JWT_SECRET` | Auto-generated | Signs auth tokens |
-| `ENCRYPTION_KEY` | Auto-generated | Encrypts stored API keys |
-| `ROLEMULE_DATA_DIR` | `./data` (`/app/data` in Docker) | Where the SQLite DB, secrets, resumes, and backups live |
-
-| `LLM_PROVIDER` | `gemini` | Health/admin fallback provider only (`gemini` \| `openai` \| `anthropic` \| `ollama` \| `deepseek` \| `glm` \| `meta` \| `kimi` \| `huggingface`) — users pick via **Settings → AI Setup** |
-| `GEMINI_API_KEY` | _(empty)_ | Server Gemini key for health/admin; users add BYOK in Settings |
-| `GEMINI_MODEL` | `gemini-3.8-flash` | Default Gemini model (overridable per user when BYOK) |
-| `OPENAI_API_KEY` | _(empty)_ | Server OpenAI key for health/admin; users add BYOK in Settings |
-| `OPENAI_MODEL` | `gpt-6-luna` | Default OpenAI model |
-| `ANTHROPIC_API_KEY` | _(empty)_ | Server Anthropic key for health/admin; users add BYOK in Settings |
-| `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Default Anthropic model |
-| `DEEPSEEK_API_KEY` | _(empty)_ | Server DeepSeek key for health/admin; users add BYOK in Settings |
-| `GLM_API_KEY` | _(empty)_ | Server GLM (Z.ai) key for health/admin; users add BYOK in Settings |
-| `META_API_KEY` | _(empty)_ | Server Meta key for health/admin; users add BYOK in Settings |
-| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama host when user selects Ollama |
-| `OLLAMA_MODEL` | `gemma4` | Default Ollama model |
-| `DEEPSEEK_MODEL` | `deepseek-flash` | Default DeepSeek model |
-| `GLM_MODEL` | `glm-5.3-flash` | Default GLM (Z.ai) model |
-| `META_MODEL` | `muse-spark-1.3` | Default Meta (Muse Spark) model |
-| `KIMI_MODEL` | `kimi-k3.1-pro` | Default Kimi (Moonshot) model; key via `KIMI_API_KEY` or `MOONSHOT_API_KEY` |
-| `HUGGINGFACE_MODEL` | `deepseek-ai/DeepSeek-V4.1-Flash` | Default Hugging Face Inference Providers model; key via `HUGGINGFACE_API_KEY` or `HF_TOKEN` |
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `ROLEMULE_DATA_DIR` | `./data` (`/app/data` in Docker) | DB, secrets, resumes, backups |
+| `JWT_SECRET`, `ENCRYPTION_KEY` | Auto-generated | Token signing; BYOK key encryption — back up `secrets.json` with the DB |
+| `LLM_PROVIDER`, `*_API_KEY`, `*_MODEL` | `gemini`, empty | Server health/admin fallback only; users pick provider/model via **Settings → AI Setup** |
 | `BASE_URL` | `http://localhost:8000` | Public origin for links (e.g. security.txt) |
-| `DEBUG` | `false` | Set `true` only for local development |
+| `DEBUG` | `false` | `true` only for local development |
+| `ALLOWED_HOSTS` | — | Add your LAN IP for LAN access |
+
+**Optional decision model** (`DECISION_MODEL_*`, off by default): a self-hosted Jev-compatible decision endpoint (e.g. Kev) the server may consult alongside the LLM. `DECISION_MODEL_MODE=off|shadow|active` — off never calls it, shadow only logs agreement with the LLM, active uses its answers at/above `DECISION_MODEL_MIN_CONFIDENCE`. Server-side only (users never configure it); any failure or low confidence falls back to the LLM path. Details and defaults: [`.env.local.example`](.env.local.example).
 
 Full reference with comments: [`.env.local.example`](.env.local.example)
 
@@ -321,11 +267,8 @@ Browser / Chrome Extension
                        ↓
         Resume Advisor + Cover Letter Writer  (parallel)
 
-        Interview Prep     ← on demand (static guide on Interview tab)
-        CV Optimizer       ← on demand after workflow (hiring manager ↔ reviser loop)
-        Mock Session       ← on demand timed conversational mock (HR/Pro/Manager)
-        Hiring Outreach    ← on demand public-web contacts + copy-only drafts
-        Six career tools   ← standalone (no job application required)
+         Interview Prep · CV Optimizer · Mock Session · Hiring Outreach  ← on demand
+         Six career tools  ← standalone (no job application required)
 ```
 
 Frontend: server-rendered HTML + **TypeScript** (Vite-bundled per page), no React/Vue. CSS is esbuild-minified; JS is built from `ui/src/` into content-hashed bundles. The Chrome extension uses Manifest V3 and posts directly to your local server.
@@ -344,9 +287,8 @@ rolemule/                   # GitHub: eliornl/rolemule (local folder may still b
 ├── workflows/              # LangGraph pipeline orchestration and state schema
 ├── api/                    # FastAPI route handlers (/api/v1/...)
 ├── config/                 # Settings (Pydantic BaseSettings + .env)
-├── models/                 # SQLAlchemy ORM models and database setup
-├── utils/                  # Auth, email, cache, encryption, multi-provider LLM (`utils/llm/`)
-├── models/schema_version.py     # SQLite schema versioning (PRAGMA user_version)
+├── models/                 # SQLAlchemy ORM models, DB setup, schema versioning (schema_version.py)
+├── utils/                  # Auth, cache, encryption, multi-provider LLM (`utils/llm/`)
 ├── extension/              # Chrome Extension (Manifest V3)
 ├── ui/                     # HTML templates + TypeScript frontend + CSS
 │   ├── src/                # TypeScript page entries + shared modules (Vite)
@@ -375,7 +317,7 @@ rolemule/                   # GitHub: eliornl/rolemule (local folder may still b
 ├── SECURITY.md             # Private vulnerability reporting
 ├── .github/                # Issue & PR templates, CI
 ├── USER_GUIDE.md           # End-user documentation
-└── .env.local.example      # Config template (make start copies this to .env)
+└── .env.local.example      # Optional config overrides (copy to .env only if needed)
 ```
 
 ---
