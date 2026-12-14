@@ -84,6 +84,8 @@ jobs:
       # codeql-security-scanning.mdc).
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
+      - name: Check rules docs drift
+        run: python scripts/check_rules.py
 
   python-tests:
     name: Python tests (coverage)
