@@ -5,17 +5,15 @@ refresh/logout revocation, account lockout, and registration edge cases.
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
-from unittest.mock import AsyncMock, MagicMock, patch
-from urllib.parse import urlparse
+from unittest.mock import AsyncMock, patch
 
 import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, update
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import _make_jwt, pwd_context, _SQLIntegrityError

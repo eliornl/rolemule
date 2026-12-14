@@ -4,16 +4,13 @@ Targeted coverage tests for api/auth.py — validators, helpers, error paths, OA
 
 from __future__ import annotations
 
-import json
 import uuid
-from datetime import datetime, timezone
 from typing import Optional
 from unittest.mock import AsyncMock, MagicMock, patch
-from urllib.parse import urlparse
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import delete, select, update
+from sqlalchemy import update
 
 from api.auth import (
     LoginRequest,
@@ -29,10 +26,9 @@ from api.auth import (
     logout_user,
     refresh_token,
     register_user,
-    pwd_context,
     _SQLIntegrityError,
 )
-from models.database import AuthMethod, User
+from models.database import User
 from tests.test_api.conftest import _NullSessionLocal
 from tests.test_api.test_auth_extended import (
     FakeRedis,
