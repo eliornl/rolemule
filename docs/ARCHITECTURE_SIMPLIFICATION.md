@@ -2,7 +2,7 @@
 
 > **Scope note:** this document is a **future product-scope proposal** (it removes features and UI tabs). The current effort is **infra-only**: every feature, tab, and flow stays. For the shipped self-hosted build, see [`SELF_HOSTING.md`](SELF_HOSTING.md).
 
-**Status:** proposal only — no code changes in this document.
+**Status:** proposal only — no code changes in this document. **Shipped since this was written (3.0.0):** local email+password accounts only (Google OAuth, SMTP/email verification/reset, admin role, server mode, and legacy `/api/*` mounts removed; schema v6) — the rows below marked accordingly no longer describe the tree. LangGraph is kept per the §6 decision.
 **Goal:** make RoleMule something a non-technical person can run and understand in under five minutes, without giving up the core product: *paste a job, understand your fit, get tailored application documents, track the application.*
 
 ---
@@ -17,16 +17,16 @@ Measurements from the current tree (2026-12):
 |---|---|
 | Python application code | ~51,000 LOC |
 | Python tests | ~68,100 LOC, 191 test files |
-| Playwright suite | ~21,000 LOC, 29 spec files, 1,461 chromium tests (7,341 all projects) |
+| Playwright suite | see [`e2e/README.md`](../e2e/README.md) (counts rot) |
 | TypeScript frontend | ~20,000 LOC |
-| API handlers | 94 route decorators, mounted twice (`/api/v1` + legacy `/api`) |
-| Database tables | 7 |
-| Alembic migrations | 0 (removed; `models/schema_version.py`, `CURRENT_VERSION` 3) |
+| API handlers | `/api/v1` only (legacy `/api` removed in 3.0.0) |
+| Database tables | 9 (incl. `revoked_tokens` + `login_lockouts` from schema v5/v6) |
+| Alembic migrations | 0 (removed; `models/schema_version.py`, `CURRENT_VERSION` 6) |
 | Pinned Python packages | 77 (26 direct) |
 | Agent modules | 16 (5 core + 4 standalone features + 6 tools + 1 internal evaluator) |
 | Application detail page | 10 tabs, 5,303-line template |
 | Cache module | 1,867 LOC with per-feature helpers |
-| Auth API | 2,403 LOC (OAuth, verification, reset, PAT, lockout, refresh) |
+| Auth API | password login, PAT, lockout (DB-backed), refresh (OAuth/email removed in 3.0.0) |
 
 Every optional feature is not "one more agent". It is a multiplicative stack:
 
@@ -56,7 +56,7 @@ Everything that does not serve that loop is either deleted or moved to a separat
 ### Non-goals for the core
 
 - No Redis, PostgreSQL, PostHog, SMTP, Google OAuth, Cloud Tasks, Cloud Scheduler.
-- No LangGraph, LangChain, LangSmith, checkpointing.
+- No LangGraph, LangChain, LangSmith, checkpointing. *(Superseded: LangGraph kept and modernized — see §6 decision.)*
 - No WebSocket layer.
 - No LibreOffice/ODT export.
 - No Node or `make` required to run the product.
@@ -541,7 +541,7 @@ The current final stage already ships without LibreOffice, libpq, or curl (ODT e
 ### Current
 
 - 7+ jobs: lint, Python tests at **97% coverage**, frontend build, security grep, CLI tests + CLI ASGI tests, dependency audit, conditional E2E smoke.
-- 68k LOC Python tests, 21k LOC Playwright across 1,461 chromium tests (7,341 all projects).
+- ~68k LOC Python tests; Playwright suite sized per [`e2e/README.md`](../e2e/README.md).
 - Separate CLI integration suite.
 
 ### Target
@@ -562,7 +562,7 @@ Test strategy after the rewrite:
 - Schema/validation tests for each agent output.
 - API contract tests for the ~18 endpoints.
 - Score arithmetic tests with fixture requirements.
-- 20 end-to-end tests, not 1,461.
+- 20 end-to-end tests, not the current full suite.
 - No tests for deleted features.
 
 ---

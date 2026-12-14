@@ -2,7 +2,7 @@
 
 End-to-end browser tests using [Playwright](https://playwright.dev/).
 
-**1,259 tests (chromium project, incl. setup) · 29 spec files + `global.setup.ts` · all projects: 6,293** — counts rot; truth is always `npx playwright test --list`.
+Test counts rot — the truth is always `npx playwright test --list`.
 
 ---
 
@@ -13,7 +13,7 @@ cd e2e
 npm install
 npx playwright install chromium   # first time only
 
-# PR smoke gate (what CI runs — 33 @smoke tests, ~15 s)
+# PR smoke gate (what CI runs)
 npm run test:smoke:ci
 
 # Full chromium suite, live mode (webServer auto-starts the app on the
@@ -39,7 +39,7 @@ Server notes:
 
 | Gate | Command | Where |
 |------|---------|-------|
-| PR smoke | `tests/smoke.spec.ts --grep @smoke --project=chromium` (33 tests) | `.github/workflows/ci.yml` (`npm run test:smoke:ci`) |
+| PR smoke | `tests/smoke.spec.ts --grep @smoke --project=chromium` | `.github/workflows/ci.yml` (`npm run test:smoke:ci`) |
 | Nightly full | all chromium + extension project | `.github/workflows/e2e-nightly.yml` (daily 03:17) |
 | Weekly browsers | `@smoke` on firefox/webkit/mobile-chrome/mobile-safari | `.github/workflows/e2e-weekly-browsers.yml` (Mon 04:23) |
 
@@ -55,7 +55,7 @@ Server notes:
 - `@smoke`/`@live` tags exist only in `smoke.spec.ts`. Run smoke via the
   grep form — bare `SMOKE=1 … tests/smoke.spec.ts` also collects `@live`.
 
-## Spec map (29 files)
+## Spec map
 
 | File | Covers |
 |------|--------|
@@ -102,7 +102,7 @@ models in `api/*.py` — when you change a response model, update the mock.
 ## Conventions (see `.claude/rules/e2e-testing.mdc`)
 
 - Auth/mocks before `goto`, always. Mocked JWT must be 3-part.
-- Prefer visibility waits over `waitForTimeout` (still ~240 legacy sleeps —
+- Prefer visibility waits over `waitForTimeout` (legacy sleeps exist —
   don't add new ones). Clicks that race JS delegation wiring: retry-click
   via `expect(...).toPass()` around click+visibility.
 - Array-typed mock fields must be real arrays or render throws → `showError()`.

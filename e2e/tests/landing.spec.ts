@@ -384,8 +384,8 @@ test.describe('5. Problem Section', () => {
     await expect(ai).toContainText(/6 minutes/i);
   });
 
-  test('"15x faster" summary text is present', async ({ page }) => {
-    await expect(page.locator('.problem-solution')).toContainText(/15x faster/i);
+  test('"Minutes of setup become seconds" summary text is present', async ({ page }) => {
+    await expect(page.locator('.problem-solution')).toContainText(/Minutes of setup become seconds/i);
   });
 
   test('problem section has exactly 5 manual task rows', async ({ page }) => {
@@ -639,7 +639,7 @@ test.describe('9. Example Section (Interactive Tabs)', () => {
 
   test('screenshot frame shows browser chrome and URL bar', async ({ page }) => {
     await expect(page.locator('.ss-browser-chrome')).toBeVisible();
-    await expect(page.locator('.ss-url-bar')).toContainText(/rolemule/i);
+    await expect(page.locator('.ss-url-bar')).toContainText(/localhost:8000\/dashboard\/application/i);
   });
 
   test('exactly 10 screenshot tabs are rendered', async ({ page }) => {

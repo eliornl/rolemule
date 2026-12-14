@@ -13,7 +13,7 @@ All detailed rules live in `.claude/rules/` (Cursor: `.cursor/rules/` symlink â†
 | `.claude/rules/rolemule-core.mdc` | any task â€” error system (`APIError`/`CFG_6001`/`RES_3002`), dedupe invariants, `get_session()` background tasks, route prefixes, workflow-failure invariant |
 | `.claude/rules/python-conventions.mdc` | writing or editing any Python file |
 | `.claude/rules/database-patterns.mdc` | models, schema versioning (`models/schema_version.py`, no alembic), mutable JSON columns, soft delete, upserts |
-| `.claude/rules/auth-patterns.mdc` | auth endpoints, JWT/PAT, revocation (fail-closed), lockout, enumeration/timing, LocalKV auth keys |
+| `.claude/rules/auth-patterns.mdc` | auth endpoints, JWT/PAT, revocation (fail-closed, DB-backed), lockout (DB-backed), enumeration/timing |
 | `.claude/rules/security-python.mdc` | XSS sanitization, file uploads (magic bytes, bounded read), SSRF reality, error safety |
 | `.claude/rules/codeql-security-scanning.mdc` | CodeQL/CI gates, ruff pin, query-filters, Pydantic v2 validators, JS decode split, test keys |
 | `.claude/rules/security-middleware.mdc` | headers/CSP (canonical), CORS, global rate limiting, middleware stack, maintenance mode |

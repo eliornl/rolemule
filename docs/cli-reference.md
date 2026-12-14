@@ -2,7 +2,7 @@
 
 Command-line client for a running RoleMule server. Commands covering auth, profile, workflows, applications, interview prep, CV optimization, career tools, extension autofill testing, and admin monitoring.
 
-**Status:** Merged / complete — 82 leaf commands, **386** mocked CLI tests + **6** ASGI integration tests.
+**Status:** Merged / complete. Test counts rot — run `make cli-test` for the current number.
 
 ---
 
@@ -136,7 +136,7 @@ rolemule config set --base-url https://apply.example.com --format json
 | `auth whoami` | `GET /api/v1/auth/verify` |
 | `auth refresh` | `POST /api/v1/auth/refresh` (PATs cannot refresh — re-login or mint a new PAT) |
 | `auth register` | `POST /api/v1/auth/register` (does **not** save JWT — run `auth login` afterwards) |
-| `auth change-password` | `PUT /api/v1/auth/change-password` |
+| `auth change-password` | `PUT /api/v1/auth/change-password` (stores the fresh token the server returns) |
 | `auth token set [--token TOKEN] [--from-stdin]` | Local only (paste, getpass, or stdin) |
 | `auth token show` | Local only (masked JWT) |
 | `auth token create --name LABEL [--expires-days N] [--save]` | `POST /api/v1/auth/tokens` (PAT shown once; `--save` writes to credentials) |
@@ -173,7 +173,7 @@ Password recovery is operator-run (`scripts/reset_password.py` on the host) — 
 **Workflow preferences flags:** `--file`, `--gate-threshold`, `--auto-generate-documents` / `--no-auto-generate-documents`, `--cover-letter-tone`, `--resume-length`, `--preferred-model`, `--preferred-provider`
 | `profile export [--out FILE]` | `GET /api/v1/profile/export` |
 | `profile clear-data --confirm` | `DELETE /api/v1/profile/clear-data` |
-| `profile delete-account --confirm` | `DELETE /api/v1/profile/delete-account` |
+| `profile delete-account --confirm` | `DELETE /api/v1/profile/delete-account` (clears local credentials on success) |
 
 JSON sections accept `--file path.json` or `--file -` (stdin).
 
@@ -379,8 +379,8 @@ apcover SESSION_ID_FROM_OUTPUT ~/cover-letters/acme.md
 ## Testing
 
 ```bash
-make cli-test                              # pytest tests/test_cli/ (386 tests)
-pytest tests/test_cli_integration/ -v      # ASGI integration (6 tests; needs DATABASE_URL set)
+make cli-test                              # pytest tests/test_cli/
+pytest tests/test_cli_integration/ -v      # ASGI integration (needs DATABASE_URL set)
 ./scripts/cli_smoke.sh                     # optional live server smoke
 ```
 

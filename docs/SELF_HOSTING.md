@@ -73,7 +73,7 @@ The Chrome extension is not in the Python package — clone the repo (or downloa
 
 ```bash
 docker compose pull && docker compose up -d    # Compose
-# or: docker pull ghcr.io/eliornl/rolemule:latest && docker restart rolemule
+# or (plain docker run): pull, remove the old container, re-run it with the same flags from Install above
 ```
 
 Upgrades are automatic: on startup the container applies any schema steps
@@ -176,5 +176,5 @@ Same zero-config behaviour; all data lands in `./data`.
 | Bind-mount permission errors on Linux | Use the named volume (default), or `mkdir -p data && sudo chown 1000:1000 data` for a `./data` bind mount. |
 | "Database schema version X is newer than this build" | Your data was written by a newer RoleMule. Update the image (`docker compose pull`) instead of downgrading. |
 | Lost `secrets.json` | Restore it from backup, or accept re-entering AI keys in Settings (logins also reset). |
-| Workflows marked failed after a restart | Expected: in-flight workflows cannot resume across a restart and are closed out on startup. Start a new application. |
+| Workflows marked failed after a restart | Expected: sessions orphaned by a restart (>2h in `initialized`/`in_progress`) are marked `failed` on cleanup, but stay resumable from their last checkpoint for 7 days (`POST /api/v1/workflow/resume-failed/{id}`, CLI `workflow resume`). After that window, start a new application. |
 | Page loads without styling | You are likely on an old cached page — hard-refresh. All assets (Bootstrap, fonts) are served locally; no internet is needed. |

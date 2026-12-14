@@ -9,8 +9,9 @@ alwaysApply: false
 Standalone agent (`agents/interview_prep.py`), static Interview tab on application detail — **not** Practice Interview (`mock-interview-feature.mdc`). Shared mechanics canonical elsewhere: two-phase background + lock pattern → `agent-patterns.mdc`; BYOK/CFG → `llm-integration.mdc`; WS transport → `websocket-patterns.mdc`; cache → `caching-redis.mdc`. This file keeps only diffs.
 
 ## Endpoints & guard order (`api/interview_prep.py`)
-`GET …/{session_id}` (ownership → cache → DB) · `POST …/{session_id}/generate?regenerate=` · `DELETE …/{session_id}`.
-Generate order (preserve): **`job_analysis` prerequisite first** → exists-no-op (already-generated + not regenerate ⇒ return cached result, no charge; before rate limit) → 5/hr rate limit (only when actually generating) → CFG gate (`load_preferred_model(..., has_credentials=True)` — Ollama model honored) → generating lock → run. Lock held ⇒ **409** (`ErrorCode.RESOURCE_CONFLICT` = `RES_3003` — `RES_3001` is NOT_FOUND; copying old snippets with 3001 breaks).
+`GET …/{session_id}` (ownership → cache → DB) · `GET …/{session_id}/status` · `POST …/{session_id}/generate?regenerate=` · `DELETE …/{session_id}`.
+Generate order (preserve): ownership 404 → **`job_analysis` prerequisite first** → exists-no-op (already-generated + not regenerate ⇒ `status="exists"`, no LLM/rate spend; before rate limit) → 5/hr rate limit (only when actually generating) → CFG gate (`require_user_llm_context` → `CFG_6001`, then `load_preferred_model(..., has_credentials=True)` — Ollama model honored) → generating lock → run. Lock held ⇒ **409** (`ErrorCode.RESOURCE_CONFLICT` = `RES_3003` — `RES_3001` is NOT_FOUND; copying old snippets with 3001 breaks).
+Legacy facade (`api/workflow.py` `POST /workflow/generate-interview-prep/{session_id}`): synchronous over the same agent/lock/5hr bucket/model resolution; guard = ownership → status ∈ {completed, awaiting_confirmation, analysis_complete} → exists (column **or** mirrored `company_research["interview_preparation"]`) → rate → CFG → lock 409; stores both shapes, `Deprecation: true` header, filtered/parse_error + soft-failure ⇒ 500; lock cleared in `finally`, cached after commit. Prefer the canonical async endpoint.
 ⚠️ Asymmetry: `DELETE` does **not** check the generating lock (unlike CV optimizer).
 
 ## Background diffs
