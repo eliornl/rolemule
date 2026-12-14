@@ -6,7 +6,7 @@ alwaysApply: false
 
 # CV Optimizer Feature
 
-Agents: `CVOptimizerAgent` + `CoverLetterFinalizer` (in `agents/cv_optimizer_loop.py`, orchestrated by `CVOptimizationOrchestrator`) + `HiringManagerAgent` (`agents/hiring_manager.py`, separate file). Shared mechanics: two-phase background → `agent-patterns.mdc`; BYOK/CFG → `llm-integration.mdc` (gate is `require_user_llm_context` → `CFG_6001`, **not** server-key checks — legacy `_get_user_api_key` is not the gate); WS → `websocket-patterns.mdc`. Tab: 7th, `data-tab="optimize"` (`ui-application-detail.mdc`).
+Agents: `CVOptimizerAgent` + `CoverLetterFinalizer` (in `agents/cv_optimizer_loop.py`, orchestrated by `CVOptimizationOrchestrator`) + `HiringManagerAgent` (`agents/hiring_manager.py`, separate file). Shared mechanics: two-phase background → `agent-patterns.mdc`; BYOK/CFG → `llm-integration.mdc` (gate is `require_user_llm_context` → `CFG_6001`, **not** server-key checks); WS → `websocket-patterns.mdc`. Tab: 7th, `data-tab="optimize"` (`ui-application-detail.mdc`).
 
 ## Loop invariants (`agents/cv_optimizer_loop.py`)
 Defaults: 5 iterations, threshold 8.5 (request ranges 2–7 iterations / 7.0–9.5). Last iteration **skips the revise step**. Quota exhaustion ⇒ `status="partial"` + cover letter skipped **only when iteration history is non-empty**; quota on iteration 0 re-raises into the background error path (no persisted partial). Iteration callback payload: strengths/gaps/action_items; complete payload: `final_score, stop_reason, iteration_count` (`websocket-patterns.mdc`).

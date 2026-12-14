@@ -1,4 +1,4 @@
-"""Tests for GET /api/v1/profile/llm-usage (+ legacy alias)."""
+"""Tests for GET /api/v1/profile/llm-usage (legacy alias removed)."""
 
 from unittest.mock import patch
 
@@ -26,7 +26,7 @@ class TestLlmUsageEndpoint:
     @pytest.mark.asyncio
     async def test_llm_usage_legacy_alias(self, authed_client):
         resp = await authed_client.get("/api/profile/llm-usage")
-        assert resp.status_code == 200
+        assert resp.status_code == 404
 
     @pytest.mark.asyncio
     async def test_llm_usage_stats_failure_returns_empty_shape(self, authed_client):
@@ -41,4 +41,6 @@ class TestLlmUsageEndpoint:
             "total_calls": 0,
             "total_input_tokens": 0,
             "total_output_tokens": 0,
+            "total_tokens": 0,
+            "total_cached_tokens": 0,
         }

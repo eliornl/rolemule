@@ -5,7 +5,7 @@ alwaysApply: false
 
 # Adding New Features
 
-Detail lives in the linked canonical files; checklists state only the touchpoints that are easy to miss. Delete-on-sight in any old copy: Alembic, `_maybe_fail_duplicate_job_after_analyzer`, `agents.{module}.genai` patching.
+Detail lives in the linked canonical files; checklists state only the touchpoints that are easy to miss. Delete-on-sight in any old copy: Alembic, `agents.{module}.genai` patching.
 
 ## New API endpoint
 1. Router function with ownership check (load → verify `user_id` → act), rate limit (`caching-redis.mdc`), typed `APIError` only.

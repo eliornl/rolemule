@@ -17,7 +17,6 @@ from utils.cache import (
     get_cached_interview_prep,
     get_login_attempts,
     get_rate_limit_remaining,
-    increment_rate_limit,
     invalidate_cv_optimization,
     invalidate_interview_prep,
     invalidate_user_llm_cache,
@@ -185,38 +184,12 @@ async def test_get_rate_limit_remaining_error() -> None:
         assert await get_rate_limit_remaining("id", limit=10) == 10
 
 
-@pytest.mark.asyncio
-async def test_increment_rate_limit_redis_new_key(mock_redis) -> None:
-    mock_redis.incr = AsyncMock(return_value=1)
-    mock_redis.expire = AsyncMock(return_value=True)
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=mock_redis)):
-        await increment_rate_limit("export:user:1", window_seconds=3600)
-    mock_redis.incr.assert_awaited_once()
-    mock_redis.expire.assert_awaited_once()
 
 
-@pytest.mark.asyncio
-async def test_increment_rate_limit_redis_existing_key(mock_redis) -> None:
-    mock_redis.incr = AsyncMock(return_value=3)
-    mock_redis.expire = AsyncMock(return_value=True)
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=mock_redis)):
-        await increment_rate_limit("export:user:2", window_seconds=3600)
-    mock_redis.incr.assert_awaited_once()
-    mock_redis.expire.assert_not_awaited()
 
 
-@pytest.mark.asyncio
-async def test_increment_rate_limit_no_redis_skips() -> None:
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=None)):
-        assert await increment_rate_limit("export:fallback", window_seconds=60) is None
 
 
-@pytest.mark.asyncio
-async def test_increment_rate_limit_redis_error_skips() -> None:
-    redis = AsyncMock()
-    redis.incr = AsyncMock(side_effect=RuntimeError("redis down"))
-    with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=redis)):
-        assert await increment_rate_limit("export:err", window_seconds=60) is None
 
 
 
@@ -253,7 +226,6 @@ async def test_get_cache_stats_connected(mock_redis) -> None:
     with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=mock_redis)):
         stats = await get_cache_stats()
         assert stats["status"] == "connected"
-        assert stats["fallback_rate_limiter"] == "standby"
         assert "key_counts" in stats
 
 

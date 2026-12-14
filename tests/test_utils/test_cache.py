@@ -199,7 +199,6 @@ async def test_get_cache_stats_unavailable() -> None:
     with patch.object(cache_mod, "get_redis_or_none", AsyncMock(return_value=None)):
         stats = await cache_mod.get_cache_stats()
         assert stats["status"] == "unavailable"
-        assert stats["fallback_rate_limiter"] == "active"
 
 
 @pytest.mark.asyncio

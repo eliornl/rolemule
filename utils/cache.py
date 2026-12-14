@@ -1596,27 +1596,6 @@ async def get_rate_limit_remaining(
         return limit
 
 
-async def increment_rate_limit(
-    identifier: str,
-    window_seconds: int = 60,
-) -> None:
-    """Record one rate-limit consumption event after a successful action."""
-    try:
-        redis = await get_redis_or_none()
-        if not redis:
-            logger.warning("Cache unavailable — rate limit increment skipped")
-            return
-
-        key = f"{CACHE_PREFIX_RATE_LIMIT}:{identifier}"
-        new_count = await redis.incr(key)
-        if new_count == 1:
-            await redis.expire(key, window_seconds)
-
-    except Exception as e:
-        logger.warning(
-            "Rate limit increment error: %s",
-            sanitize_log_value(str(e)),
-        )
 
 
 # =============================================================================
@@ -1769,7 +1748,6 @@ async def get_cache_stats() -> Dict[str, Any]:
                 "status": "unavailable",
                 "cache_version": CACHE_VERSION,
                 "hit_miss_metrics": _metrics.get_stats(),
-                "fallback_rate_limiter": "active",
             }
 
         info_memory = await redis.info("memory")
@@ -1813,7 +1791,6 @@ async def get_cache_stats() -> Dict[str, Any]:
             "cache_hit_rate": cache_hit_rate,
             "cache_evicted_keys": evicted_keys,
             "hit_miss_metrics": _metrics.get_stats(),
-            "fallback_rate_limiter": "standby",
         }
 
     except Exception as e:

@@ -137,6 +137,10 @@ def check(root: Path) -> list[str]:
                     continue
                 # 4. file paths
                 if FILE_TOKEN.match(tok):
+                    # Runtime-generated artifacts (DBs, secrets, checkpoints)
+                    # legitimately absent from a fresh checkout.
+                    if Path(tok).name in ("secrets.json", "checkpoints.db") or tok.startswith("data/"):
+                        continue
                     if Path(tok).name not in names:
                         findings.append(f"{doc_name}:{lineno}: file not found `{tok}`")
                     continue
