@@ -572,6 +572,8 @@ class TestUsageCounters:
             "total_calls": 0,
             "total_input_tokens": 0,
             "total_output_tokens": 0,
+            "total_cached_tokens": 0,
+            "total_tokens": 0,
         }
 
     @pytest.mark.asyncio
@@ -592,6 +594,8 @@ class TestUsageCounters:
             "total_calls": 0,
             "total_input_tokens": 0,
             "total_output_tokens": 0,
+            "total_cached_tokens": 0,
+            "total_tokens": 0,
         }
 
 
