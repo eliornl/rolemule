@@ -39,7 +39,7 @@ from utils.encryption import (
 )
 from utils.gemini_api_key_format import validate_gemini_api_key
 from utils.logging_config import get_structured_logger, mask_email, sanitize_log_value
-from utils.error_responses import APIError, ErrorCode, internal_error, not_found_error, not_implemented_error, rate_limit_error, validation_error
+from utils.error_responses import APIError, ErrorCode, internal_error, not_found_error, rate_limit_error, validation_error
 from models.database import User, UserProfile as UserProfileModel, JobApplication, WorkflowSession, UserWorkflowPreferences, UserResumeAsset
 
 logger = logging.getLogger(__name__)
@@ -2542,15 +2542,6 @@ class DeleteAccountRequest(BaseModel):
     password: str = Field(..., max_length=128, description="Current password to confirm deletion. Pass empty string for Google-only accounts.")
 
 
-class NotificationSettingsRequest(BaseModel):
-    """Request model for notification settings update."""
-
-    email_notifications: bool = Field(True, description="Enable email notifications")
-    application_updates: bool = Field(True, description="Receive application status updates")
-    weekly_summary: bool = Field(True, description="Receive weekly application summary")
-    tips_and_suggestions: bool = Field(True, description="Receive tips and suggestions")
-
-
 @router.get("/export")
 async def export_user_data(
     current_user: Dict[str, Any] = Depends(get_current_user),
@@ -2889,22 +2880,3 @@ async def clear_user_data(
         await db.rollback()
         logger.error("Failed to clear user data: %s", sanitize_log_value(str(e)), exc_info=True)
         raise internal_error("Failed to clear data. Please try again.")
-
-
-@router.put("/notifications")
-async def update_notification_settings(
-    settings_data: NotificationSettingsRequest,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-    db: AsyncSession = Depends(get_database),
-):
-    """
-    Update user notification preferences.
-
-    Not yet implemented — notification settings persistence requires a dedicated
-    database column or table that has not been created yet.
-    Returns 501 until fully implemented.
-    """
-    raise not_implemented_error(
-        "Notification settings persistence is not yet implemented. "
-        "This endpoint will be available in a future release."
-    )

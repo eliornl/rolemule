@@ -909,7 +909,7 @@ class TestAccountManagement:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_notifications_not_implemented_returns_501(self):
+    async def test_notifications_endpoint_removed(self):
         uid, email = await _create_user_with_password()
         client = await _client_for(uid, email)
         try:
@@ -917,7 +917,7 @@ class TestAccountManagement:
                 f"{BASE}/notifications",
                 json={"email_notifications": True},
             )
-            assert resp.status_code == 501
+            assert resp.status_code == 404
         finally:
             await client.aclose()
             app.dependency_overrides.clear()

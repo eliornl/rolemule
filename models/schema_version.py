@@ -365,6 +365,28 @@ async def _apply_migration(db_path: Path, statements: list[str], version: int) -
             await conn.execute("PRAGMA foreign_keys=ON")
 
 
+def _detect_shape_version(columns_by_table: dict[str, set[str]]) -> int:
+    """Infer the schema shape of an unversioned (``user_version=0``) DB.
+
+    ``create_all`` (test engines, ad-hoc scripts) builds current-shape
+    tables without stamping ``user_version``; treating those as legacy v1
+    would run the v1→v2 rebuild on a current-shape DB. Sentinel markers:
+    v1 has ``workflow_sessions.completed_agents`` /
+    ``users.profile_completion_percentage``; v3 added
+    ``users.huggingface_api_key_encrypted``. Extend when CURRENT_VERSION
+    bumps.
+    """
+    ws_columns = columns_by_table.get("workflow_sessions", set())
+    user_columns = columns_by_table.get("users", set())
+    if "completed_agents" in ws_columns or "profile_completion_percentage" in user_columns:
+        return LEGACY_BASELINE_VERSION
+    if "huggingface_api_key_encrypted" in user_columns:
+        return CURRENT_VERSION
+    if ws_columns or user_columns:
+        return LEGACY_BASELINE_VERSION + 1
+    return LEGACY_BASELINE_VERSION
+
+
 async def ensure_schema(engine) -> None:
     """Create/stamp/upgrade all tables on ``engine`` to CURRENT_VERSION.
 
@@ -383,6 +405,13 @@ async def ensure_schema(engine) -> None:
                 )
             ).all()
         }
+        sentinel_columns: dict[str, set[str]] = {}
+        for sentinel in ("workflow_sessions", "users"):
+            if sentinel in existing:
+                rows = (
+                    await conn.execute(text(f"PRAGMA table_info({sentinel})"))
+                ).all()
+                sentinel_columns[sentinel] = {row[1] for row in rows}
     if version > CURRENT_VERSION:
         raise RuntimeError(
             f"Database schema version {version} is newer than this build "
@@ -399,8 +428,12 @@ async def ensure_schema(engine) -> None:
         logger.info("Schema ready at version %s (fresh database)", CURRENT_VERSION)
         return
 
-    baseline = version if version > 0 else LEGACY_BASELINE_VERSION
+    baseline = version if version > 0 else _detect_shape_version(sentinel_columns)
     if baseline == CURRENT_VERSION:
+        if version != CURRENT_VERSION:
+            # Current shape built by create_all but never stamped.
+            async with engine.begin() as conn:
+                await conn.execute(text(f"PRAGMA user_version = {CURRENT_VERSION}"))
         logger.info("Schema already at version %s", baseline)
         return
 

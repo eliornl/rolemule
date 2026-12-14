@@ -15,9 +15,29 @@ from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy import delete
 
-# Load environment variables before importing app modules
+# Load environment variables before importing app modules.
+# Test-DB isolation: unless DATABASE_URL was explicitly provided in the
+# process environment (CI sets data/test.db), point the app at a fresh
+# throwaway SQLite file so local test runs never touch the dev database
+# (./data/rolemule.db). Must happen before `main`/`get_settings()` import.
+import os
+import shutil
+import tempfile
+
 from dotenv import load_dotenv
+
+_explicit_database_url = os.environ.get("DATABASE_URL")
 load_dotenv()
+_TEST_DB_DIR: str | None = None
+if not _explicit_database_url:
+    _TEST_DB_DIR = tempfile.mkdtemp(prefix="rolemule-pytest-")
+    os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DB_DIR}/test.db"
+
+
+def pytest_sessionfinish(session, exitstatus) -> None:
+    if _TEST_DB_DIR:
+        shutil.rmtree(_TEST_DB_DIR, ignore_errors=True)
+
 
 from main import app
 from models.database import User, AuthMethod

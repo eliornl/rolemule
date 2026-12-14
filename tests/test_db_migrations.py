@@ -356,6 +356,48 @@ async def test_v1_database_upgrades_preserving_data(_isolated) -> None:
 
 
 @pytest.mark.asyncio
+async def test_current_shape_unversioned_db_is_stamped_not_migrated(_isolated) -> None:
+    """create_all-built DB (current shape, user_version=0) must be stamped,
+    not treated as legacy v1 and rebuilt. Regression: test engines create
+    tables via create_all without stamping, and the first real
+    connect_to_database() then ran MIGRATIONS[2] on a v3-shaped DB."""
+    db_path = _db_path(_isolated)
+    from sqlalchemy import create_engine as _sync_engine
+
+    from models.database import Base
+
+    engine = _sync_engine(f"sqlite:///{db_path}")
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    # Even a row that would fail the v1->v2 FK check must survive: no
+    # migration runs at all on a current-shape DB.
+    import uuid as _uuid
+
+    orphan_id = _uuid.uuid4().hex
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO user_workflow_preferences (user_id) VALUES (?)",
+            (orphan_id,),
+        )
+        conn.commit()
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+    await init_db.initialize()
+
+    assert _user_version(db_path) == sv.CURRENT_VERSION
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT user_id FROM user_workflow_preferences"
+        ).fetchone() == (orphan_id,)
+    finally:
+        conn.close()
+
+
+@pytest.mark.asyncio
 async def test_failed_migration_rolls_back_atomically(_isolated, monkeypatch) -> None:
     """A failing 2nd statement must not leave the 1st applied or stamp bumped."""
     db_path = _db_path(_isolated)
