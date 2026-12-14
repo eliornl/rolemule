@@ -766,7 +766,8 @@ class ProfileMatchingAgent:
         formatted_job: str = self._format_job_analysis(job_analysis)
 
         # Build the prompt
-        prompt: str = PROFILE_MATCHING_PROMPT.format(  # codeql[py/str-format/surplus-named-argument]
+        # codeql[py/str-format/surplus-named-argument]
+        prompt: str = PROFILE_MATCHING_PROMPT.format(
             user_profile=formatted_profile, job_analysis=formatted_job
         )
 

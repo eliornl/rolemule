@@ -145,10 +145,13 @@ class TestCompanyResearchInit:
     def test_init_rejects_redis_client_kwarg(self, mock_gemini_client, mock_redis_client):
         """redis_client param removed (caching via utils/cache.py helpers)."""
         with pytest.raises(TypeError, match="redis_client"):
-            # codeql[py/call/wrong-named-class-argument] -- intentional: guards the removed redis_client param
+            # Intentional wrong kwarg (dict-unpacked so static analysis
+            # does not flag this negative test): guards the removed param.
             CompanyResearchAgent(
-                gemini_client=mock_gemini_client,
-                redis_client=mock_redis_client,
+                **{
+                    "gemini_client": mock_gemini_client,
+                    "redis_client": mock_redis_client,
+                }
             )
 
     def test_init_with_none_gemini_raises_error(self, mock_redis_client):
