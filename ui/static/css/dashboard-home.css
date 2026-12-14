@@ -557,6 +557,13 @@ body {
         }
 @media (max-width: 768px) {.dashboard-container { margin: 1rem auto; padding: 0 0.5rem; }
 .welcome-card { padding: 1.25rem; }
+/* Keep the greeting on one line on mobile: an async-loaded long name
+   wrapping the h1 to 2-3 lines shifts everything below it (CLS). */
+#welcomeMessage {
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
 .welcome-card .col-md-4 { display: none; }
 .stats-cards { grid-template-columns: 1fr 1fr; gap: 0.75rem; }
 .action-buttons { grid-template-columns: 1fr; }

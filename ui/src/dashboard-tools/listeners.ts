@@ -55,6 +55,26 @@ export function attachEventListeners(): void {
     showTool(link.dataset.tool ?? '', e as MouseEvent);
   });
 
+  // Arrow-key navigation across nav pills (APG tabs pattern, activation on
+  // focus move — mirrors application-detail sub-tabs).
+  document.querySelector('.tools-nav')?.addEventListener('keydown', (e) => {
+    const ev = e as KeyboardEvent;
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(ev.key)) return;
+    const links = Array.from(
+      document.querySelectorAll<HTMLElement>('.tools-nav a[data-tool]'),
+    );
+    const idx = links.indexOf(document.activeElement as HTMLElement);
+    if (idx < 0) return;
+    ev.preventDefault();
+    let next = idx;
+    if (ev.key === 'ArrowRight') next = (idx + 1) % links.length;
+    if (ev.key === 'ArrowLeft') next = (idx - 1 + links.length) % links.length;
+    if (ev.key === 'Home') next = 0;
+    if (ev.key === 'End') next = links.length - 1;
+    links[next]?.focus();
+    links[next]?.click();
+  });
+
   document.querySelector('.tools-content')?.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
 

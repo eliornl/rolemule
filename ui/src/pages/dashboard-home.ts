@@ -1028,6 +1028,11 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                     return false;
                 }
                 const fullName   = data.user_info?.full_name || 'User';
+                try {
+                    const cached = JSON.parse(localStorage.getItem('user') || '{}') as Record<string, unknown>;
+                    cached['full_name'] = fullName;
+                    localStorage.setItem('user', JSON.stringify(cached));
+                } catch { /* storage unavailable — greeting still updates below */ }
                 const userNameEl = document.getElementById('userName');
                 if (userNameEl) userNameEl.textContent = fullName;
                 else {
@@ -1060,6 +1065,18 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
 
     document.addEventListener('DOMContentLoaded', async function () {
         if (!checkAuthentication()) return;
+
+        // Seed the greeting from the cached login user synchronously so a
+        // long full name doesn't wrap the <h1> to extra lines ~2s later
+        // when /profile/ resolves (mobile CLS: content below shifted 67px).
+        try {
+            const cached = JSON.parse(localStorage.getItem('user') || '{}') as { full_name?: string };
+            const cachedName = (cached.full_name || '').trim();
+            if (cachedName) {
+                const el = document.getElementById('userName');
+                if (el) el.textContent = cachedName;
+            }
+        } catch { /* no cached user — fetch below fills it in */ }
 
         // ── Navbar/action delegation FIRST — logout must work even while
         // profile/applications are loading (or if they fail), so wire this
