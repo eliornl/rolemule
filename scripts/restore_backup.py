@@ -74,7 +74,7 @@ def restore_backup(tarball: Path, data_dir: Path, *, force: bool = False) -> dic
         with tarfile.open(tarball) as archive:
             members = archive.getmembers()
             _validate_members(members)
-            archive.extractall(staging)
+            archive.extractall(staging, filter="data")
 
         warnings: list[str] = []
         for db_file in sorted(staging.rglob("*.db")):

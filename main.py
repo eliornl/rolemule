@@ -324,7 +324,7 @@ async def lifespan(app: FastAPI):
     try:
         await cleanup_task
     except asyncio.CancelledError:
-        pass
+        logger.debug("Periodic cleanup task cancelled during shutdown", exc_info=True)
     try:
         # Close database connections
         await close_database_connection()
