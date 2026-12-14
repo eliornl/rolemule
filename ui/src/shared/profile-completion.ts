@@ -27,7 +27,13 @@ export async function syncProfileCompletionFromApi(): Promise<boolean> {
       window.location.href = '/profile/setup?edit=true';
       return false;
     }
-    if (!response.ok) return false;
+    if (!response.ok) {
+      // Transient failure (429/5xx): proceed with whatever local state we
+      // have — individual API calls handle their own 401s. Bailing here
+      // would leave the whole page unwired with no feedback.
+      console.warn('profile-completion sync failed (status %s); continuing with local state', response.status);
+      return true;
+    }
 
     const data = (await response.json()) as ProfileCompletionResponse;
     const completed = Boolean(data.completion_status?.profile_completed);
@@ -39,7 +45,7 @@ export async function syncProfileCompletionFromApi(): Promise<boolean> {
     }
     return true;
   } catch (e) {
-    console.error('syncProfileCompletionFromApi:', e);
-    return false;
+    console.warn('syncProfileCompletionFromApi network error; continuing with local state:', e);
+    return true;
   }
 }

@@ -270,6 +270,8 @@ export const mockResumeAdvice = {
 };
 
 export const mockCoverLetter = {
+  content: 'Dear Hiring Manager,\n\nI am excited to apply for the Senior Software Engineer position at TechCorp Inc. With over 8 years of experience in software development and a proven track record of building scalable systems, I am confident I would be a valuable addition to your team.\n\nIn my current role at Tech Innovations Inc, I have led the development of microservices architecture that improved system performance by 40%.\n\nI would welcome the opportunity to discuss how my skills and experience align with your needs. Thank you for considering my application.\n\nSincerely,\nMock Test User',
+  letter: 'Dear Hiring Manager,\n\nI am excited to apply for the Senior Software Engineer position at TechCorp Inc.',
   subject_line: 'Application for Senior Software Engineer Position',
   greeting: 'Dear Hiring Manager,',
   opening_paragraph: 'I am excited to apply for the Senior Software Engineer position at TechCorp Inc. With over 8 years of experience in software development and a proven track record of building scalable systems, I am confident I would be a valuable addition to your team.',
@@ -635,8 +637,8 @@ export async function setupAuthMocks(page: Page): Promise<void> {
         body: JSON.stringify({
           access_token: MOCK_JWT,
           token_type: 'bearer',
-          user_id: mockUser.id,
-          email: body.email,
+          expires_in: 86400,
+          user: { id: mockUser.id, email: body.email, full_name: mockUser.full_name, auth_method: 'local' },
           profile_completed: true,
         }),
       });
@@ -659,9 +661,9 @@ export async function setupAuthMocks(page: Page): Promise<void> {
       body: JSON.stringify({
         access_token: MOCK_JWT,
         token_type: 'bearer',
-        user_id: mockUser.id,
-        email: body?.email || mockUser.email,
-        message: 'Registration successful',
+        expires_in: 86400,
+        user: { id: mockUser.id, email: body?.email || mockUser.email, full_name: mockUser.full_name, auth_method: 'local' },
+        profile_completed: false,
       }),
     });
   });
@@ -688,6 +690,9 @@ export async function setupAuthMocks(page: Page): Promise<void> {
       body: JSON.stringify({
         access_token: MOCK_JWT,
         token_type: 'bearer',
+        expires_in: 86400,
+        user: { id: mockUser.id, email: mockUser.email, full_name: mockUser.full_name, auth_method: 'local' },
+        profile_completed: true,
       }),
     });
   });
@@ -923,7 +928,7 @@ export async function setupWorkflowMocks(page: Page): Promise<void> {
         job_analysis: mockJobAnalysis,
         profile_matching: mockProfileMatching,
         company_research: mockCompanyResearch,
-        resume_advice: mockResumeAdvice,
+        resume_recommendations: mockResumeAdvice,
         cover_letter: mockCoverLetter,
       }),
     });
@@ -972,7 +977,7 @@ export async function setupWorkflowMocks(page: Page): Promise<void> {
         job_analysis: mockJobAnalysis,
         profile_matching: mockProfileMatching,
         company_research: mockCompanyResearch,
-        resume_advice: mockResumeAdvice,
+        resume_recommendations: mockResumeAdvice,
         cover_letter: mockCoverLetter,
       }),
     });
@@ -1082,11 +1087,11 @@ export async function setupMiscMocks(page: Page): Promise<void> {
           applications: [
             {
               id: 'app-uuid-1',
-              session_id: mockWorkflowSession.session_id,
+              workflow_session_id: mockWorkflowSession.session_id,
               job_title: mockJobAnalysis.job_title,
               company_name: mockJobAnalysis.company_name,
               status: 'completed',
-              match_score: mockProfileMatching.overall_score,
+              match_score: mockProfileMatching.overall_score / 100,
               created_at: new Date().toISOString(),
             },
           ],
@@ -1107,11 +1112,11 @@ export async function setupMiscMocks(page: Page): Promise<void> {
         job_title: mockJobAnalysis.job_title,
         company_name: mockJobAnalysis.company_name,
         status: 'completed',
-        match_score: mockProfileMatching.overall_score,
+        match_score: mockProfileMatching.overall_score / 100,
         job_analysis: mockJobAnalysis,
         profile_matching: mockProfileMatching,
         cover_letter: mockCoverLetter,
-        resume_advice: mockResumeAdvice,
+        resume_recommendations: mockResumeAdvice,
       }),
     });
   });
@@ -1125,12 +1130,22 @@ export async function setupMiscMocks(page: Page): Promise<void> {
     });
   });
   
-  // Admin endpoints (for completeness)
+  // Admin-ish endpoints: local-auth model has no admin role — any
+  // authenticated caller passes; anonymous gets 401.
   await page.route('**/api/v1/admin/**', async (route) => {
+    const auth = route.request().headers()['authorization'];
+    if (!auth) {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'Authentication required' }),
+      });
+      return;
+    }
     await route.fulfill({
-      status: 403,
+      status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ detail: 'Admin access required' }),
+      body: JSON.stringify({ maintenance_mode: false, status: 'ok' }),
     });
   });
 }

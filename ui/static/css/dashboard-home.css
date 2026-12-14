@@ -128,7 +128,7 @@ body {
             background: var(--accent-gradient);
         }
 
-        .welcome-card h2 { color: var(--text-primary); font-weight: 700; }
+        .welcome-card h1 { color: var(--text-primary); font-weight: 700; }
         .welcome-card p  { color: var(--text-secondary); }
 
         /* ── Alert container ─────────────────────────────────────────────────── */

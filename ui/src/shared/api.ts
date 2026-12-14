@@ -73,9 +73,10 @@ export async function fetchApiKeyStatus(
   opts: { redirectOn401?: boolean } = {},
 ): Promise<ApiKeyStatusLike | null> {
   try {
+    const token = getAuthToken();
     const res = await fetch(`${getApiBase()}/profile/api-key/status`, {
       credentials: 'same-origin',
-      headers: { Authorization: `Bearer ${getAuthToken()}` },
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (opts.redirectOn401 !== false) redirectIfUnauthorized(res);
     if (!res.ok) return null;

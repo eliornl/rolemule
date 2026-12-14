@@ -606,7 +606,7 @@ test.describe('Security — Mocked', () => {
   test.describe('Dashboard Content Security', () => {
     test('settings API key input is type=password (masked)', async ({ page }) => {
       await setupAuth(page);
-      await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
       await page.goto('/dashboard/settings');
       await page.waitForLoadState('domcontentloaded');
       await page.locator('[data-section="apiKeys"]').click();

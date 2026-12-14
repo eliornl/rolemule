@@ -33,20 +33,27 @@ function displaySalaryResult(data: Record<string, unknown>): void {
                     <div class="salary-stat-label"><i class="fas fa-arrows-alt-h"></i>Negotiation Room</div>
                     <div class="salary-stat-value">${escapeHtml(ma.negotiation_room ?? '')}</div>
                 </div>
+                <div class="salary-stat-card">
+                    <div class="salary-stat-label"><i class="fas fa-balance-scale"></i>Your Leverage</div>
+                    <div class="salary-stat-value">${escapeHtml(ma.leverage_assessment ?? '')}</div>
+                </div>
             </div>`;
   }
 
-  const so = (data.strategy_overview ?? {}) as Record<string, string>;
+  const so = (data.strategy_overview ?? {}) as Record<string, unknown>;
   const stratCard = el('strategyCard');
   if (stratCard) {
-    const confRaw = (so.confidence_level ?? '').toUpperCase();
+    const confRaw = String(so.confidence_level ?? '').toUpperCase();
     const confClass = confRaw.includes('HIGH')
       ? 'high'
       : confRaw.includes('LOW')
         ? 'low'
         : 'medium';
+    const keyMessages = (so.key_messages as string[] | undefined) ?? [];
     stratCard.innerHTML = `
-                <p class="salary-strategy-text">${escapeHtml(so.approach ?? '')}</p>
+                <p class="salary-strategy-text">${escapeHtml(String(so.approach ?? ''))}</p>
+                ${keyMessages.length ? `<ul class="salary-key-messages">${keyMessages.map((m) => `<li>${escapeHtml(String(m))}</li>`).join('')}</ul>` : ''}
+                ${so.timing_recommendation ? `<p class="salary-strategy-text"><strong>Timing:</strong> ${escapeHtml(String(so.timing_recommendation))}</p>` : ''}
                 <span class="salary-confidence-badge salary-confidence-badge--${escapeHtml(confClass)}">
                     <i class="fas fa-signal"></i>${escapeHtml(confRaw)}
                 </span>`;
@@ -128,6 +135,30 @@ function displaySalaryResult(data: Record<string, unknown>): void {
                 <div class="walk-away-header"><i class="fas fa-door-open"></i>Walk Away Point</div>
                 <div class="walk-away-text">${escapeHtml(String(data.walk_away_point ?? ''))}</div>
             </div>`;
+  }
+
+  const et = (data.email_template ?? {}) as Record<string, string>;
+  const etEl = el('salaryEmailTemplate');
+  if (etEl) {
+    etEl.innerHTML = et.subject || et.body ? `
+            <div class="salary-email-template">
+                <div class="salary-script-label"><i class="fas fa-envelope"></i>Subject: ${escapeHtml(et.subject ?? '')}</div>
+                <div class="salary-script-text">${escapeHtml(et.body ?? '')}</div>
+            </div>` : '<p class="text-muted-sm">No email template returned.</p>';
+  }
+
+  const rfEl = el('salaryRedFlags');
+  if (rfEl) {
+    rfEl.innerHTML = ((data.red_flags as string[] | undefined) ?? [])
+      .map((r) => `<div class="dont-item"><i class="fas fa-flag"></i><span>${escapeHtml(String(r))}</span></div>`)
+      .join('');
+  }
+
+  const ftEl = el('salaryFinalTips');
+  if (ftEl) {
+    ftEl.innerHTML = ((data.final_tips as string[] | undefined) ?? [])
+      .map((t) => `<div class="dos-item"><i class="fas fa-star"></i><span>${escapeHtml(String(t))}</span></div>`)
+      .join('');
   }
 
   showOutput('salaryOutput');

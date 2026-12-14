@@ -9,9 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (frontend adaptation to 3.0.0 local-auth — `fd2d680`, `0858da9`)
+
+- Removed Google sign-in, email-verification, and password-reset flows from the web UI (pages, bundles, settings card, OAuth exchange helpers); register stores the session immediately, login no longer redirects to verification.
+- Five-scan frontend audit fixes: match-gate CTA under parallel research, resume expiry (7-day checkpoint retention) in the failed banner, unified 401/429 handling with Retry-After, poller hidden-tab pausing + backoff, XSS-sink escaping, password-policy parity with the backend, keyboard-operable upload zones, focus-visible navigation, landmark/skip-link/heading fixes, contrast fixes (primary buttons, toasts), decision-model score threaded into the CV optimizer tab, salary/comparison/tool sections fully rendered, application notes + report download + resume delete in the web UI, extension LAN auth-sync registration and exact-origin checks.
+- Version strings aligned to 3.0.0 (extension, landing, JSON-LD).
+
 ---
 
 ## [3.0.0] - 2026-12-13
+
+### Added
+
+#### Backup & restore tooling
+
+`scripts/backup.py` (`make backup`) writes `data/backups/rolemule-backup-<timestamp>.tar.gz` (mode `0600`): every SQLite file (including `checkpoints.db`) is snapshotted through the SQLite backup API so the archive is consistent even while the server runs, alongside `secrets.json`, resumes, and a `backup-manifest.json`; the newest 10 archives are kept. `scripts/restore_backup.py <tarball> --force` (server stopped) integrity-checks every database in the archive, snapshots the current data directory to `data/backups/pre-restore-<timestamp>/` before replacing anything, and refuses unsafe archives.
+
+#### Data export v2
+
+`GET /api/v1/profile/export` is now a streamed export (`export_version: "2.0"`): account, profile, applications, workflow sessions, the stored resume (metadata + base64 content), personal-access-token metadata (never token hashes), and the latest LangGraph checkpoint state for paused sessions. Encrypted BYOK keys are excluded by design. Rate-limited to 5/hour per user.
+
+#### LLM model-tier routing & usage telemetry
+
+`LLM_EFFICIENCY_MODE=cheap` (the default; any other value disables it) lets secondary calls — job analysis, profile matching, company research, hiring-manager scoring, CV-optimizer markdown, resume parsing, rejection analysis — run on each provider's lite/fast model (`tier="lite"`), escalating once to the selected model when a lite response fails the caller's validation check. Providers report token usage, and per-model counters (calls plus input/output/total/cached tokens) for the current server run are exposed at `GET /api/v1/profile/llm-usage` and embedded in the cache-stats response.
+
+#### Workflow failure-resume & checkpoint retention
+
+Failed workflows can resume from their last pre-failure checkpoint (`POST /api/v1/workflow/resume-failed/{id}`, CLI `workflow resume`; failed sessions only). Checkpoint threads for failed sessions are retained 7 days; threads for paused sessions (`awaiting_confirmation` / `analysis_complete`) untouched for 90 days are swept, after which resume re-seeds state from the database row. Sessions orphaned by a restart (>2h in `initialized`/`in_progress`) are marked `failed` by startup/periodic cleanup with a "resume it from the failed step" message.
+
+#### Durable auth state (schema v5/v6)
+
+Schema v5 adds `revoked_tokens` and `users.tokens_valid_after`: JWT revocation and per-user invalidation are now DB-first and fail-closed, so they survive restarts (the in-process LocalKV entries remain a fast path). Schema v6 adds `login_lockouts`: the 5-failure/900s login-lockout counters are DB-backed (sliding window, keyed by normalized email including unknown accounts) and also survive restarts. `scripts/reset_password.py` sets `tokens_valid_after` and clears the account's lockout row, so an operator reset durably kills existing sessions.
+
+#### Optional server-side decision model
+
+`DECISION_MODEL_MODE=off|shadow|active` (default `off`) optionally consults a Jev-compatible `/v1/systemone` decision endpoint during profile matching, company research, and CV scoring. Server-side only — users never configure it — and any failure or low confidence falls back to the LLM path.
 
 ### Removed
 
@@ -42,6 +74,10 @@ All PostHog analytics removed (self-hosted-only product surface): `POSTHOG_*` se
 #### Vertex AI Gemini backend
 
 `USE_VERTEX_AI` / `VERTEX_AI_PROJECT` / `VERTEX_AI_LOCATION` removed. Gemini always runs via Google AI Studio with a BYOK (or server) API key; instances that relied on Vertex/ADC must add a Gemini API key per user in **Settings → AI Setup**. The `use_vertex_ai` / `server_has_key` fields are gone from the API-key status response.
+
+#### Dead code deletions
+
+Deleted with no remaining callers: the `utils/llm_client.py` facade shim (import from `utils.llm` directly), `utils/tracing.py` and `utils/error_reporting.py` (always no-ops in the shipped image), and dead log helpers plus the unused `not_implemented_error` factory.
 
 ## [2.1.0] - 2026-12-13
 

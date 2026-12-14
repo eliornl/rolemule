@@ -76,7 +76,7 @@ body {
             background: var(--accent-gradient);
         }
 
-        .tools-header h2 {
+        .tools-header h1 {
             color: var(--text-primary);
         }
 
@@ -109,12 +109,16 @@ body {
             color: var(--accent-primary);
         }
 
-        .tools-nav .nav-link:focus,
-        .tools-nav .nav-link:focus-visible,
         .tools-nav .nav-link:active {
             outline: none !important;
             box-shadow: none !important;
             border: none !important;
+        }
+
+        .tools-nav .nav-link:focus-visible {
+            outline: 2px solid var(--accent-primary) !important;
+            outline-offset: 2px;
+            box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25) !important;
         }
 
         .tools-nav .nav-link.active {
@@ -125,7 +129,7 @@ body {
             box-shadow: none !important;
         }
 
-        .tools-nav *:focus {
+        .tools-nav *:focus:not(:focus-visible) {
             outline: none !important;
             box-shadow: none !important;
         }
@@ -990,3 +994,15 @@ body {
             background: var(--bg-tertiary);
             border-color: var(--border-color);
         }
+
+/* Comparison per-job score chips + salary key messages (round-4 fills) */
+.comp-scores-row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.5rem; }
+.comp-score-chip {
+    font-size: 0.78rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: var(--bg-tertiary, rgba(255,255,255,0.06));
+    color: var(--text-secondary);
+}
+.salary-key-messages { margin: 0.5rem 0; padding-left: 1.25rem; }
+.salary-email-template .salary-script-text { white-space: pre-wrap; }

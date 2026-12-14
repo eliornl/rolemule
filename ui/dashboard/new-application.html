@@ -10,7 +10,7 @@
 {% endblock %}
 {% block content %}
 <!-- Main Form -->
-    <div class="form-container" role="main" aria-label="New Application">
+    <div class="form-container" id="main-content" role="main" aria-label="New Application">
         <div class="form-card">
             <div class="form-header">
                 <h2><i class="fas fa-plus-circle me-2"></i>Create New Application</h2>
@@ -81,7 +81,7 @@ Requirements:
                 <!-- File Upload Tab -->
                 <div id="fileTab" class="tab-content">
                     <div class="form-section">
-                        <div class="file-upload-area" id="fileUploadArea" data-action="trigger-file-input">
+                        <div class="file-upload-area" id="fileUploadArea" data-action="trigger-file-input" role="button" tabindex="0" aria-label="Upload a job file (PDF, TXT, or DOCX)">
 
                             <i class="fas fa-cloud-upload-alt file-upload-icon"></i>
                             <h6>Drop your file here or click to browse</h6>

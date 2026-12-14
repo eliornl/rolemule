@@ -10,7 +10,11 @@ export async function loadAccountStatus(): Promise<void> {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
     redirectIfUnauthorized(response);
-    if (!response.ok) return;
+    if (!response.ok) {
+      const ps = el('passwordSection');
+      if (ps) ps.style.display = 'block';
+      return;
+    }
     const data = (await response.json()) as UserProfilePayload;
     const userInfo = data.user_info || {};
     const hasPassword =
@@ -22,5 +26,7 @@ export async function loadAccountStatus(): Promise<void> {
     }
   } catch (error) {
     console.error('Error loading account status:', error);
+    const ps = el('passwordSection');
+    if (ps) ps.style.display = 'block';
   }
 }

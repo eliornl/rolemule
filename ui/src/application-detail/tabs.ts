@@ -23,7 +23,11 @@ export function switchSubTab(
     document.getElementById(`${parentId}Content`);
   if (!parent) return;
   parent.querySelectorAll(`.sub-tabs[data-parent="${parentId}"] .sub-tab`).forEach((btn) => {
-    btn.classList.toggle('active', (btn as HTMLElement).dataset.subtab === subTabId);
+    const el = btn as HTMLElement;
+    const selected = el.dataset.subtab === subTabId;
+    el.classList.toggle('active', selected);
+    el.setAttribute('aria-selected', String(selected));
+    el.tabIndex = selected ? 0 : -1;
   });
   parent.querySelectorAll('.sub-pane').forEach((pane) => {
     pane.classList.toggle('active', pane.id === `sub-${parentId}-${subTabId}`);

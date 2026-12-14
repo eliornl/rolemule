@@ -27,10 +27,7 @@ A Chrome extension that connects your browsing to RoleMule in two ways: **Analyz
    - Enable **Developer mode** (top-right toggle)
    - Click **Load unpacked** and select the `extension/` folder
 
-3. **Configure for local dev** (already the default):
-   - `popup.js` and `service-worker.js` both contain an `IS_DEV` flag at the top.
-   - `IS_DEV = true` targets `http://localhost:8000`.
-   - Before deploying to production, set `IS_DEV = false` and fill in `PRODUCTION_URL`.
+3. **Server URL**: by default the extension targets `http://localhost:8000`. To use a LAN or custom-domain server instead, enter it in the popup's server-URL field at sign-in (stored as `jaa_api_url`; the extension requests host permission for it then).
 
 4. **After any code change**: go to `chrome://extensions/` and click the ↺ refresh icon.
 
@@ -75,13 +72,7 @@ Optimised content selectors exist for many employer career sites and application
 
 ### Switching environments
 
-Both `popup.js` and `service-worker.js` expose a toggle at the top of the file:
-
-```javascript
-const IS_DEV = true;                     // ← change to false for production
-const DEV_URL = 'http://localhost:8000';
-const PRODUCTION_URL = 'https://YOUR_CLOUD_RUN_URL.a.run.app';  // ← fill in your server URL
-```
+Default is self-hosted: `IS_DEV = true` in both `popup/popup.js` and `background/service-worker.js` targets `http://localhost:8000`. Only for a hosted instance, set `IS_DEV = false` and fill in `PRODUCTION_URL` at the top of both files (keep them in sync), then reload the extension.
 
 You can also override the API URL at runtime without reloading the extension (useful for testing):
 ```javascript
@@ -104,7 +95,7 @@ extension/
 │   ├── popup.css           # Mirrors main app's CSS variables & design system
 │   └── popup.js            # Auth, job detection, extraction, autofill API calls
 ├── content/
-│   ├── content.js          # Injected into job pages to extract content
+│   ├── content.js          # Auth-sync script (manifest match: RoleMule localhost origin; popup also registers the configured server origin dynamically) — not the job-page extractor (that is lib/extract-page-content.js, injected on demand)
 │   └── content.css
 ├── background/
 │   └── service-worker.js   # Token refresh (every 55 min) + API proxy
@@ -140,7 +131,7 @@ The popup is pixel-matched to the main app:
 **"Not authenticated"** — Log out and back in from the extension popup.  
 **Job not detected** — Make sure you're on the job detail page, not search results.  
 **Extension not loading** — Check `chrome://extensions/` for errors; verify all icon files exist.  
-**API errors (dev)** — Confirm the server is running at `http://localhost:8000` and that `IS_DEV = true` in both JS files.
+**API errors (dev)** — Confirm the server is running at the configured URL (`http://localhost:8000` by default, or your popup server-URL override).
 
 ## Privacy & Security
 

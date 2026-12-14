@@ -31,6 +31,7 @@ function displayComparisonResult(data: Record<string, unknown>): void {
                         <span class="comp-confidence-badge comp-confidence-badge--${escapeHtml(confClass)}">${escapeHtml(confClass)} confidence</span>
                     </div>
                     <div class="comp-recommendation-text">${escapeHtml(String(data.executive_summary ?? ''))}</div>
+                    ${data.recommendation_reasoning ? `<div class="comp-recommendation-text"><strong>Reasoning:</strong> ${escapeHtml(String(data.recommendation_reasoning))}</div>` : ''}
                 </div>`;
   }
 
@@ -46,6 +47,8 @@ function displayComparisonResult(data: Record<string, unknown>): void {
         const cons = job.cons as string[] | undefined ?? [];
         const idealFor = String(job.ideal_for ?? '');
         const score = escapeHtml(String(job.overall_score ?? ''));
+        const concerns = job.concerns as string[] | undefined ?? [];
+        const jobScores = Object.entries((job.scores as Record<string, unknown> | undefined) ?? {});
         return `
                 <div class="comp-job-card${isRec ? ' comp-job-card--recommended' : ''}">
                     <div class="comp-job-body">
@@ -58,6 +61,8 @@ function displayComparisonResult(data: Record<string, unknown>): void {
                         <div class="comp-cons-header"><i class="fas fa-minus"></i> Cons</div>
                         <ul class="comp-job-list">${cons.map((c) => `<li>${escapeHtml(String(c))}</li>`).join('')}</ul>
                         ${idealFor ? `<div class="comp-ideal-for">Ideal for: ${escapeHtml(idealFor)}</div>` : ''}
+                        ${jobScores.length ? `<div class="comp-scores-row">${jobScores.map(([k, v]) => `<span class="comp-score-chip">${escapeHtml(k)}: ${escapeHtml(String(v))}</span>`).join('')}</div>` : ''}
+                        ${concerns.length ? `<div class="comp-cons-header"><i class="fas fa-exclamation-triangle"></i> Concerns</div><ul class="comp-job-list">${concerns.map((c) => `<li>${escapeHtml(String(c))}</li>`).join('')}</ul>` : ''}
                     </div>
                 </div>`;
       })
@@ -94,6 +99,18 @@ function displayComparisonResult(data: Record<string, unknown>): void {
           `<div class="rejection-item"><div class="rejection-item-icon"><i class="fas fa-question-circle"></i></div><span>${escapeHtml(String(q))}</span></div>`,
       )
       .join('');
+  }
+
+  const matrixEl = el('comparisonMatrix');
+  if (matrixEl) {
+    const matrix = (data.comparison_matrix ?? {}) as Record<string, unknown>;
+    const entries = Object.entries(matrix);
+    matrixEl.innerHTML = entries.length > 0
+      ? entries.map(([criterion, values]) => {
+          const vals = Array.isArray(values) ? values.map((v) => String(v)).join(' · ') : String(values ?? '');
+          return `<div class="decision-factor-row"><div class="decision-factor-left"><span class="decision-factor-name">${escapeHtml(criterion)}</span></div><div class="decision-factor-explanation">${escapeHtml(vals)}</div></div>`;
+        }).join('')
+      : '<span class="text-muted-sm">No comparison matrix available.</span>';
   }
 
   const advEl = el('comparisonAdvice');

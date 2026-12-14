@@ -238,7 +238,7 @@ test.describe('Dashboard Visual Structure', () => {
   });
 
   test('settings page sidebar uses consistent nav structure', async ({ page }) => {
-    await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+    await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('domcontentloaded');
     const navLinks = page.locator('[data-section]');

@@ -1,4 +1,5 @@
 import { getApiBase, getAuthToken, getLoginUrl } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { escapeHtml } from '../shared/dom-security';
 import { formatWorkflowFailureDetail } from '../shared/workflow-errors';
 import { showApplicationToast } from './toast';
@@ -224,6 +225,42 @@ function renderFailedBanner(data: WorkflowResults): void {
   });
 }
 
+async function downloadApplicationReport(applicationId: string): Promise<void> {
+  try {
+    const res = await fetch(
+      `${API_BASE}/applications/${encodeURIComponent(applicationId)}/download`,
+      { headers: { Authorization: `Bearer ${getAuthToken()}` } },
+    );
+    redirectIfUnauthorized(res);
+    if (!res.ok) throw new Error('Could not download the report.');
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') ?? '';
+    const quoted = /filename="([^"]+)"/i.exec(disposition);
+    const filename = quoted?.[1] ?? `application-${applicationId}.txt`;
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  } catch {
+    showApplicationToast('Could not download the report. Please try again.', 'error');
+  }
+}
+
+function wireDownloadReport(applicationId: string | null | undefined): void {
+  const btn = document.getElementById('downloadReportBtn') as HTMLButtonElement | null;
+  if (!btn || !applicationId) return;
+  btn.classList.remove('is-hidden');
+  if (btn.dataset.wired === '1') return;
+  btn.dataset.wired = '1';
+  btn.addEventListener('click', () => {
+    void downloadApplicationReport(applicationId);
+  });
+}
+
 export function renderApplication(): void {
   const ls = document.getElementById('loadingState');
   const mc = document.getElementById('mainContent');
@@ -249,7 +286,8 @@ export function renderApplication(): void {
   }
 
   renderHeader(job, match);
-  renderMainContent(job, company, match);
+  renderMainContent(job, company, match, data.notes ?? null);
+  wireDownloadReport(data.application_id);
   renderCoverLetter(cover, job);
   renderResumeTips(resume);
   renderInterviewPrep(company, job);

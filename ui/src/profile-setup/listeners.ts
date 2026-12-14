@@ -8,6 +8,12 @@ import { educationContainer, experienceContainer } from './dom';
 export function initializeEventListeners(): void {
   initializeResumeUpload();
 
+  // Wizard sections are <form>s for semantics only — never submit natively
+  // (Enter in a text field would reload and lose unsaved step state).
+  document.querySelectorAll('form').forEach((form) => {
+    form.addEventListener('submit', (e) => e.preventDefault());
+  });
+
   const skillsInput = document.getElementById(
     'skills-input',
   ) as HTMLInputElement | null;

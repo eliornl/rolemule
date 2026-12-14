@@ -343,7 +343,7 @@ async function ashbyResumeUploadFailedOnTab(tabId) {
  */
 async function fetchProfileEducationCount() {
   try {
-    const res = await fetch(`${CONFIG.API_BASE_URL}/profile`, {
+    const res = await fetch(`${CONFIG.API_BASE_URL}/profile/`, {
       headers: { Authorization: 'Bearer ' + state.token }
     });
     if (!res.ok) return 0;
@@ -389,7 +389,6 @@ const elements = {
 
   // Buttons
   extractBtn: document.getElementById('extractBtn'),
-  copyBtn: document.getElementById('copyBtn'),
   openDashboardBtn: document.getElementById('openDashboardBtn'),
   retryBtn: document.getElementById('retryBtn'),
 
@@ -534,7 +533,7 @@ function originPatternFor(serverBase) {
  * are always permitted via manifest host_permissions).
  */
 /** Register the auth-sync content script for a LAN/custom origin at runtime
- * (manifest matches only cover localhost/*.a.run.app). See service-worker. */
+ * (manifest matches only cover localhost). See service-worker. */
 async function ensureAuthSyncScript(serverBase) {
   const pattern = originPatternFor(serverBase);
   if (!pattern || !chrome.scripting?.registerContentScripts) return;
@@ -1010,7 +1009,6 @@ async function matchFormToProfile() {
 
 function showExtracting() {
   elements.extractBtn.disabled = true;
-  if (elements.copyBtn) elements.copyBtn.disabled = true;
   if (elements.matchProfileBtn) elements.matchProfileBtn.disabled = true;
   elements.extractionStatus.classList.remove('hidden');
   elements.successMessage.classList.add('hidden');
@@ -1020,7 +1018,6 @@ function showExtracting() {
 
 function hideExtracting() {
   elements.extractBtn.disabled = false;
-  if (elements.copyBtn) elements.copyBtn.disabled = false;
   if (elements.matchProfileBtn) elements.matchProfileBtn.disabled = false;
   elements.extractionStatus.classList.add('hidden');
   state.isExtracting = false;
@@ -1291,41 +1288,6 @@ async function extractAndSubmitJob() {
   }
 }
 
-async function copyPageContent() {
-  if (state.isExtracting) return;
-
-  try {
-    elements.copyBtn.disabled = true;
-
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab) throw new Error('No active tab found');
-
-    const extracted = await runExtractPageContent(tab.id);
-
-    if (!extracted || extracted.error || !extracted.content) {
-      throw new Error('Failed to extract content from page');
-    }
-
-    if (extracted.diagnostics) {
-      console.info('[RoleMule] extract diagnostics — copy this object when reporting bugs:', extracted.diagnostics);
-    }
-
-    await navigator.clipboard.writeText(extracted.content);
-    showToast('Copied to clipboard!', 'success');
-
-    // Brief visual feedback on icon
-    elements.copyBtn.classList.add('copied');
-    setTimeout(() => {
-      elements.copyBtn.classList.remove('copied');
-    }, 2000);
-
-  } catch (error) {
-    console.error('Copy failed:', error);
-    showToast('Failed to copy content', 'error');
-  } finally {
-    elements.copyBtn.disabled = false;
-  }
-}
 
 // =============================================================================
 // EVENT LISTENERS
@@ -1355,9 +1317,6 @@ function setupEventListeners() {
 
   // Extract & copy buttons
   elements.extractBtn.addEventListener('click', () => extractAndSubmitJob());
-  if (elements.copyBtn) {
-    elements.copyBtn.addEventListener('click', () => copyPageContent());
-  }
 
   // Open dashboard
   elements.openDashboardBtn.addEventListener('click', () => {

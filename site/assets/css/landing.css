@@ -1160,7 +1160,8 @@ section {
 }
 
 .task-time.bonus {
-    color: var(--accent-secondary);
+    /* Lighter violet: --accent-secondary is 3.47:1 here (fails at 0.85rem) */
+    color: #a78bfa;
     font-family: var(--font-primary);
     font-weight: 700;
 }

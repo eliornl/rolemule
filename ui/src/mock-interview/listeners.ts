@@ -136,6 +136,7 @@ export function startPollingFallback(): void {
     attempts += 1;
     if (attempts > 120) {
       stopPolling();
+      notify('Mock session status check timed out. Reopen the Practice tab to refresh.', 'error');
       return;
     }
     try {

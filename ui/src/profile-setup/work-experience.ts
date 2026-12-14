@@ -1,4 +1,3 @@
-import type { WorkExperienceEntry } from './types';
 import { getWorkExperience } from './state-access';
 import { experienceContainer } from './dom';
 import {

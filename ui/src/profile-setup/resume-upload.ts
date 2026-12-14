@@ -1,6 +1,7 @@
 import type { ParsedResumeData } from './types';
 import { escapeHtml } from '../shared/dom-security';
-import { redirectIfUnauthorized } from '../shared/api';
+import { apiKeyStatusReady, fetchApiKeyStatus, redirectIfUnauthorized } from '../shared/api';import { preferredScrollBehavior } from '../shared/dom-security';
+
 import { API_BASE } from './state';
 import {
   getEducationHistory,
@@ -34,6 +35,13 @@ export function initializeResumeUpload() {
             return;
         }
         fileInput.click();
+    });
+    dropZone.addEventListener("keydown", (e) => {
+        const ev = e as KeyboardEvent;
+        if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            dropZone.click();
+        }
     });
 
     // File input change (triggered after click passes the key check)
@@ -73,19 +81,18 @@ export function initializeResumeUpload() {
 }
 
 export async function checkApiKeyStatus() {
-    try {
-        const token = getAuthToken();
-        if (!token) return;
-        const res = await fetch(`${API_BASE}/profile/api-key/status`, {
-            headers: { 'Authorization': `Bearer ${token}` }
-        });
-        redirectIfUnauthorized(res);
-        if (!res.ok) return;
-        const data = await res.json();
-        setHasApiKey(!!(data.has_credentials || data.has_user_key));
-    } catch (_e) {
-        // Non-fatal — assume key available so we never block upload incorrectly
-    }
+    if (!getAuthToken()) return;
+    const data = await fetchApiKeyStatus();
+    if (data) setHasApiKey(apiKeyStatusReady(data));
+    // null (transient failure): leave flag untouched — assume key available
+    // so we never block upload incorrectly.
+}
+
+function inferProviderFromKey(key: string): string {
+    if (key.startsWith('AIzaSy')) return 'gemini';
+    if (key.startsWith('sk-ant-')) return 'anthropic';
+    if (key.startsWith('hf_')) return 'huggingface';
+    return 'gemini';
 }
 
 export function showApiKeyPrompt() {
@@ -94,7 +101,7 @@ export function showApiKeyPrompt() {
     prompt.style.display = 'flex';
     const input = (document.getElementById('setup-api-key-input'));
     if (input) input.focus();
-    prompt.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    prompt.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'nearest' });
 }
 
 export function setupInlineApiKey() {
@@ -124,28 +131,35 @@ export function setupInlineApiKey() {
 
         try {
             const token = getAuthToken();
+            // Respect an already-configured provider; otherwise infer from
+            // the pasted key's prefix (wizard prompt defaults to Gemini).
+            const status = await fetchApiKeyStatus();
+            const configuredProvider = status?.preferred_provider || null;
+            const provider = configuredProvider ?? inferProviderFromKey(key);
             const res = await fetch(`${API_BASE}/profile/api-key`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({ api_key: key, provider: 'gemini' })
+                body: JSON.stringify({ api_key: key, provider })
             });
             redirectIfUnauthorized(res);
 
             const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.message || data.detail || 'Failed to save key.');
 
-            const _prefRes = await fetch(`${API_BASE}/profile/preferences`, {
-                method: 'PATCH',
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ preferred_provider: 'gemini' })
-            });
-            redirectIfUnauthorized(_prefRes);
+            if (!configuredProvider) {
+                const _prefRes = await fetch(`${API_BASE}/profile/preferences`, {
+                    method: 'PATCH',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ preferred_provider: provider })
+                });
+                redirectIfUnauthorized(_prefRes);
+            }
 
             // Mark key as available so next interaction goes straight to upload
             setHasApiKey(true);

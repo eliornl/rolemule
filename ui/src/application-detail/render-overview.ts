@@ -60,10 +60,19 @@ export function wireContinueWorkflow(handler: ContinueWorkflowHandler): void {
   continueWorkflowHandler = handler;
 }
 
+type NotesSaveHandler = (notes: string) => void;
+let notesSaveHandler: NotesSaveHandler | null = null;
+
+/** Wire after `saveApplicationNotes` is defined in the page entry. */
+export function wireNotesSave(handler: NotesSaveHandler): void {
+  notesSaveHandler = handler;
+}
+
 export function renderMainContent(
     job: JobAnalysis,
     company: CompanyResearch,
     match: ProfileMatching,
+    notes?: string | null,
 ): void {
     // Merge skills
     const allSkillsSet = new Set<string>();
@@ -830,7 +839,23 @@ export function renderMainContent(
     if (!jobDetailsHtml) {
         jobDetailsHtml = '<div class="empty-state"><i class="fas fa-briefcase"></i><p>Job details not available.</p></div>';
     }
+    if (notes !== undefined) {
+        jobDetailsHtml += `
+            <div class="content-section">
+                <h2 class="section-title"><i class="fas fa-sticky-note"></i> Your Notes</h2>
+                <p class="text-muted-sm">Private notes on this application (saved to the server, included in exports).</p>
+                <textarea class="form-control" id="notesText" rows="4" maxlength="10000" aria-label="Application notes" placeholder="Add notes about this role, contacts, deadlines…">${escapeHtml(notes ?? '')}</textarea>
+                <button type="button" class="regen-btn mt-2" id="saveNotesBtn"><span class="btn-text"><i class="fas fa-save me-1" aria-hidden="true"></i>Save Notes</span></button>
+            </div>`;
+    }
     const jdEl = document.getElementById('jobDetailsContent');
-    if (jdEl) jdEl.innerHTML = jobDetailsHtml;
+    if (jdEl) {
+        jdEl.innerHTML = jobDetailsHtml;
+        const saveBtn = jdEl.querySelector<HTMLButtonElement>('#saveNotesBtn');
+        const notesEl = jdEl.querySelector<HTMLTextAreaElement>('#notesText');
+        if (saveBtn && notesEl && notesSaveHandler) {
+            saveBtn.addEventListener('click', () => notesSaveHandler!(notesEl.value));
+        }
+    }
 }
 

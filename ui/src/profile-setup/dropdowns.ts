@@ -118,6 +118,7 @@ export function createProfileStyledDropdown(
     function onEsc(ev: KeyboardEvent): void {
         if (ev.key === "Escape") {
             closePanel();
+            toggle.focus();
         }
     }
 

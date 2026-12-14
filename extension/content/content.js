@@ -236,29 +236,7 @@ function observeDOMChanges() {
 
 
 // =============================================================================
-// AUTH SYNC (listen for login events from the web app)
-// =============================================================================
-
-window.addEventListener('message', (event) => {
-  // Only accept messages from the same origin (our web app)
-  if (event.origin !== window.location.origin) return;
-  
-  const message = event.data;
-  if (!message || message.type !== 'JAA_AUTH_SUCCESS') return;
-  
-  console.log('[JAA] Received auth token from web app');
-  
-  // Relay to the extension's service worker
-  chrome.runtime.sendMessage({
-    type: 'SAVE_CREDENTIALS',
-    token: message.token,
-    user: message.user,
-    apiUrl: message.apiUrl
-  }).then(() => {
-    console.log('[JAA] Auth token synced to extension');
-  }).catch((error) => {
-    console.error('[JAA] Failed to sync auth token:', error);
-  });
-});
+// Auth sync between web app and extension happens via the service worker's
+// tabs.onUpdated localStorage scrape (no page postMessage poster exists).
 
 

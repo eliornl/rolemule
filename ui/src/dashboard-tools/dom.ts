@@ -1,3 +1,4 @@
+import { preferredScrollBehavior } from '../shared/dom-security';
 export function el(id: string): HTMLElement | null {
   return document.getElementById(id);
 }
@@ -15,5 +16,5 @@ export function showOutput(id: string): void {
   const out = el(id);
   if (!out) return;
   out.style.display = 'block';
-  out.scrollIntoView({ behavior: 'smooth' });
+  out.scrollIntoView({ behavior: preferredScrollBehavior() });
 }

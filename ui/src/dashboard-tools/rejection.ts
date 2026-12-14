@@ -42,7 +42,7 @@ function displayRejectionResult(data: Record<string, unknown>): void {
 
   const followUpSection = el('followUpSection');
   if (followUpSection) {
-    if (data.follow_up_recommended && (data.follow_up_body || data.follow_up_subject)) {
+    if (data.follow_up_recommended && (data.follow_up_body || data.follow_up_subject || data.follow_up_template)) {
       const subjEl = el('followUpSubject');
       if (subjEl) {
         subjEl.innerHTML =
@@ -50,8 +50,9 @@ function displayRejectionResult(data: Record<string, unknown>): void {
       }
       const tmplEl = el('followUpTemplate');
       if (tmplEl) {
+        const tmplText = String(data.follow_up_body ?? data.follow_up_template ?? '');
         tmplEl.innerHTML =
-          `<div class="followup-body">${escapeHtml(String(data.follow_up_body ?? ''))}</div>`;
+          `<div class="followup-body">${escapeHtml(tmplText)}</div>`;
       }
       followUpSection.style.display = 'block';
     } else {

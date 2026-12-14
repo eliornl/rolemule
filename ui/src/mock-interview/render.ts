@@ -422,5 +422,15 @@ export function notify(msg: string, type: 'success' | 'error' | 'warning' | 'inf
   }
   if (w.app?.showNotification) {
     w.app.showNotification(msg, type);
+    return;
   }
+  // DOM fallback (shared .app-toast styles) — never drop the message.
+  const toastType = type === 'success' ? 'success' : 'error';
+  const toast = document.createElement('div');
+  toast.className = `app-toast ${toastType === 'success' ? 'app-toast--success' : 'app-toast--error'}`;
+  toast.setAttribute('role', toastType === 'error' ? 'alert' : 'status');
+  toast.setAttribute('aria-live', toastType === 'error' ? 'assertive' : 'polite');
+  toast.textContent = msg;
+  document.body.appendChild(toast);
+  window.setTimeout(() => toast.remove(), toastType === 'success' ? 4000 : 8000);
 }

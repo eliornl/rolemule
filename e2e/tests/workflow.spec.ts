@@ -104,11 +104,6 @@ test.describe('Job Analysis Workflow', () => {
         await expect(newAppPage.textInput).toBeVisible();
       }
       
-      // Try to switch to URL input
-      if (await newAppPage.urlTab.isVisible({ timeout: 2000 }).catch(() => false)) {
-        await newAppPage.selectUrlInput();
-        await expect(newAppPage.urlInput).toBeVisible();
-      }
     });
     
     test('should validate empty job input', async ({ page }) => {
@@ -118,7 +113,7 @@ test.describe('Job Analysis Workflow', () => {
       await newAppPage.navigate();
       
       // Try to click Next without filling required fields
-      await newAppPage.nextStepButton.click().catch(() => {});
+      await newAppPage.analyzeButton.click().catch(() => {});
       
       // Should show error or validation message or stay on Step 1
       const errorOrValidation = page.locator('.error, .invalid, [class*="error"], [class*="validation"], .is-invalid');

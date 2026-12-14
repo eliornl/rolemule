@@ -10,6 +10,7 @@ import {
   stopReasonLabel,
 } from './labels';
 import { showSection } from './dom';
+import { notify } from './notify';
 import { getApiBase, getAuthToken } from '../shared/auth';
 import { redirectIfUnauthorized } from '../shared/api';
 import { getSessionId, setCoverLetter, setOptimizedCv, getCoverLetter, getOptimizedCv } from './state-access';
@@ -200,7 +201,7 @@ export function renderResults(result: CvOptimizationResult): void {
         r.score,
         r.strengths || [],
         r.gaps || [],
-        [],
+        r.action_items || [],
         suffix
       );
     }).join('');
@@ -223,7 +224,10 @@ export async function fetchAndRenderResult(): Promise<void> {
     );
 
     redirectIfUnauthorized(res);
-    if (!res.ok) return;
+    if (!res.ok) {
+      notify('Could not load the optimization result. Please try again.', 'error');
+      return;
+    }
 
     const data = (await res.json()) as CvOptimizerResultResponse;
     if (data.has_result && data.result) {
@@ -231,6 +235,7 @@ export async function fetchAndRenderResult(): Promise<void> {
     }
   } catch (err) {
     console.error('[cv-optimizer] result fetch failed', err);
+    notify('Could not load the optimization result. Please try again.', 'error');
   }
 }
 

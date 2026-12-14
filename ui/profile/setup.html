@@ -36,7 +36,7 @@
 {% block content %}
 <!-- Background glows -->
 
-        <div class="container" role="main" aria-label="Profile Setup">
+        <div class="container" id="main-content" role="main" aria-label="Profile Setup">
             <div class="setup-container">
                 <div class="setup-card">
                     <!-- Header -->
@@ -108,7 +108,7 @@
                             </div>
 
                             <div id="resume-upload-section">
-                                <div class="file-upload-area" id="resume-drop-zone">
+                                <div class="file-upload-area" id="resume-drop-zone" role="button" tabindex="0" aria-label="Upload your resume (PDF, DOCX, or TXT)">
                                     <i class="fas fa-cloud-upload-alt"></i>
                                     <p><strong>Drag & drop your resume here</strong></p>
                                     <p class="upload-hint">or click to browse (PDF, Word .docx, or TXT — not older .doc; max 10MB)</p>
@@ -732,7 +732,7 @@
                                 </div>
                             </form>
 
-                            <!-- Profile Completion Summary moved to next page -->
+                            <div id="completion-items" class="completion-summary" aria-live="polite"></div>
                         </div>
 
                         <!-- Navigation Buttons -->

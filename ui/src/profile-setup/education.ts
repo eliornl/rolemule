@@ -1,4 +1,3 @@
-import type { EducationEntry } from './types';
 import { getEducationHistory } from './state-access';
 import { educationContainer } from './dom';
 import {

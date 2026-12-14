@@ -140,6 +140,11 @@ export async function continueWorkflow(): Promise<void> {
     redirectIfUnauthorized(res);
     if (res.status === 429) {
       showToast('Rate limit reached. Please try again later.' + retryAfterSuffix(res), 'error');
+      setContinuingWorkflow(false);
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove('loading');
+      }
       return;
     }
 
@@ -401,5 +406,36 @@ export async function generateInterviewPrep(btn?: HTMLButtonElement): Promise<vo
       btn.disabled = false;
     }
     setGeneratingInterviewPrep(false);
+  }
+}
+
+export async function saveApplicationNotes(notes: string): Promise<void> {
+  const applicationId = getApplicationData()?.application_id;
+  if (!applicationId) {
+    showToast('No application linked to this analysis yet.', 'error');
+    return;
+  }
+  try {
+    const res = await fetch(
+      `${API_BASE}/applications/${encodeURIComponent(applicationId)}/notes`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${getAuthToken()}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ notes }),
+      },
+    );
+    redirectIfUnauthorized(res);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(apiErrorMessage(errData, 'Failed to save notes'));
+    }
+    patchApplicationData({ notes });
+    showToast('Notes saved.');
+  } catch (error) {
+    const err = error instanceof Error ? error : new Error('Failed to save notes');
+    showToast(err.message || 'Failed to save notes', 'error');
   }
 }

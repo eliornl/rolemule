@@ -56,8 +56,8 @@ finally:
 ```
 
 ## Frontend reality
-- Shared token: `getAuthToken()` defined in `ui/src/shared/auth.ts` (itself delegating to `window.app.getAuthToken` on landing; dashboard-home delegates too). Persistent user socket lives in the navbar (`ui/src/pages/navbar-notifications.ts`, dispatches `rolemule:ws` bus) and the dashboard (`ui/src/pages/dashboard-home.ts`: `connectUserWs`, `_wsReconnectAttempts`, `pollProcessingApps` 5s fallback polling `/workflow/status/{session_id}`). **Only interview-prep** opens its own `/ws/workflow/…` session socket; other feature pages (mock, CV, hiring, application-detail) listen on the `rolemule:ws` bus — there are exactly three `new WebSocket` sites total.
-- Reconnect caps: dashboard `WS_MAX_RECONNECT=8`, navbar `=5`; **no retry** on close codes `[1000, 1008, 4001, 4429]`. A refresh is not needed for connection drops — the app self-heals; recommend refresh only for visibly frozen JS state.
+- Shared token: `getAuthToken()` defined in `ui/src/shared/auth.ts` (itself delegating to `window.app.getAuthToken` on landing). Persistent user socket lives only in the navbar (`ui/src/pages/navbar-notifications.ts`, dispatches `rolemule:ws` bus on **every** page incl. dashboard home, which listens on the bridge and keeps its `pollProcessingApps` 5s fallback polling `/workflow/status/{session_id}`). **Only interview-prep** also opens its own `/ws/workflow/…` session socket; other feature pages (mock, CV, hiring, application-detail) listen on the `rolemule:ws` bus — there are exactly two `new WebSocket` sites total.
+- Reconnect caps: navbar `WS_MAX_RECONNECT=5`, interview-prep standalone `=8`; **no retry** on close codes `[1000, 1008, 4001, 4429]`. A refresh is not needed for connection drops — the app self-heals; recommend refresh only for visibly frozen JS state.
 - Always `encodeURIComponent()` token and session id in WS URLs.
 - Dominant pattern is the already-open navbar `/ws/user` socket — do not teach "open WS, then trigger task" as a universal rule; session-scoped pages either use the bus or (interview-prep only) their own socket before triggering.
 

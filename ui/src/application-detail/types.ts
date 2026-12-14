@@ -82,7 +82,11 @@ export interface InterviewPrep {
   [key: string]: unknown;
 }
 
+// NOTE: started_at/completed_at/current_agent are NOT sent by
+// GET /workflow/results — load.ts merges them from GET /workflow/status.
 export interface WorkflowResults {
+  application_id?: string | null;
+  notes?: string | null;
   status?: string;
   current_agent?: string | null;
   started_at?: string | null;

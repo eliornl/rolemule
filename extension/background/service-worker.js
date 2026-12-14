@@ -373,10 +373,6 @@ async function handleMessage(message, sender) {
         user: state.user
       };
       
-    case 'SAVE_CREDENTIALS':
-      await saveCredentials(message.token, message.user, message.apiUrl);
-      return { success: true };
-      
     case 'LOGOUT':
       await clearCredentials();
       return { success: true };
@@ -483,7 +479,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
     id: 'jaa-extract',
-    title: 'Extract job with Job Assistant',
+    title: 'Extract job with RoleMule',
     contexts: ['page', 'selection']
   });
 });

@@ -1,4 +1,4 @@
-import { escapeHtml } from '../shared/dom-security';
+import { escapeHtml, preferredScrollBehavior, validateRelativeRedirectPath } from '../shared/dom-security';
 import type {
   ApiCallOptions,
   ApiError,
@@ -160,8 +160,10 @@ export class JobApplicationAssistant {
                 this.logout();
             }
         } catch (error) {
-            console.error('Auth verification failed:', error);
-            this.logout();
+            // Transient network failure on a public page: keep the local
+            // session (dashboard APIs will 401-redirect if truly expired)
+            // instead of bouncing the user to login.
+            console.warn('Auth verification unavailable (network):', error);
         }
     }
 
@@ -483,10 +485,10 @@ export class JobApplicationAssistant {
             if (response.success) {
                 this.showNotification(response.message || 'Success!', 'success');
 
-                const rawRedirect = response.redirect;
-                if (rawRedirect && /^\/(?!\/)/.test(rawRedirect)) {
+                const safeRedirect = validateRelativeRedirectPath(response.redirect);
+                if (safeRedirect) {
                     setTimeout(() => {
-                        window.location.href = rawRedirect;
+                        window.location.href = safeRedirect;
                     }, 1000);
                 }
 
@@ -753,7 +755,7 @@ export class JobApplicationAssistant {
      *   await deleteItem();
      * }
      */
-    confirm(message: string, title = 'Confirm', options: ModalOptions = {}) {
+    confirm(message: string, title = 'Confirm', _options: ModalOptions = {}) {
         return new Promise((resolve) => {
             const footer = `
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -926,6 +928,9 @@ export class JobApplicationAssistant {
         localStorage.removeItem('access_token');
         localStorage.removeItem('authToken');
         localStorage.removeItem('user');
+        localStorage.removeItem('token_type');
+        localStorage.removeItem('user_data');
+        localStorage.removeItem('profile_completed');
         
         // Clear auto-refresh timer
         if (this.refreshTimer) {
@@ -997,7 +1002,7 @@ export class JobApplicationAssistant {
             const targetPosition = targetElement.offsetTop - offset;
             window.scrollTo({
                 top: targetPosition,
-                behavior: 'smooth'
+                behavior: preferredScrollBehavior()
             });
         }
     }

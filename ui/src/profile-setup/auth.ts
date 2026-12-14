@@ -9,16 +9,16 @@ export function checkAuthentication() {
     const token = localStorage.getItem('access_token') || localStorage.getItem('authToken');
     if (!token) { window.location.href = (window.APP_CONFIG && window.APP_CONFIG.loginUrl) || '/auth/login'; return; }
     if (token.split('.').length !== 3) {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('authToken');
+        clearAuthStorage();
         window.location.href = (window.APP_CONFIG && window.APP_CONFIG.loginUrl) || '/auth/login';
     }
 }
 
+import { clearAuthStorage } from '../shared/auth';
+
 export function logout() {
     // @ts-ignore
     if (window.app && typeof window.app.logout === 'function') { window.app.logout(); return; }
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('authToken');
+    clearAuthStorage();
     window.location.href = (window.APP_CONFIG && window.APP_CONFIG.loginUrl) || '/auth/login';
 }

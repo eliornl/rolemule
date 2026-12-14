@@ -56,10 +56,22 @@ export function validateRelativeRedirectPath(
   if (typeof path !== 'string' || path.length === 0) {
     return null;
   }
-  if (!/^\/(?!\/)/.test(path)) {
+  // Reject protocol-relative AND backslash variants (/\evil.com resolves
+  // cross-origin under WHATWG URL parsing) plus control/whitespace tricks.
+  if (!/^\/(?![\/\\])/.test(path) || path.includes('\\') || /[\s\x00-\x1f\x7f]/.test(path)) {
     return null;
   }
   return path;
+}
+
+/** Scroll behavior honoring prefers-reduced-motion (CSS alone can't
+ * override explicit JS behavior:'smooth'). */
+export function preferredScrollBehavior(): ScrollBehavior {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  } catch {
+    return 'smooth';
+  }
 }
 
 /** Attach helpers on window for legacy classic scripts still on the page. */

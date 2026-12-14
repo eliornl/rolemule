@@ -1,4 +1,3 @@
-import type { WorkExperienceEntry } from './types';
 import { makeAuthenticatedApiCall, ProfileApiError } from './api';
 import {
   getEducationHistory,

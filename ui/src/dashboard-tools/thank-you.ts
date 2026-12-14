@@ -12,8 +12,12 @@ function displayThankYouResult(data: Record<string, unknown>): void {
 
   const bodyEl = el('thankYouEmailBody');
   if (bodyEl) {
+    const points = (data.key_points_referenced as string[] | undefined) ?? [];
     bodyEl.innerHTML =
-      `<div class="followup-body">${escapeHtml(String(data.email_body ?? ''))}</div>`;
+      `<div class="followup-body">${escapeHtml(String(data.email_body ?? ''))}</div>` +
+      (data.tone || points.length
+        ? `<div class="text-muted-sm mt-2">${data.tone ? `Tone: ${escapeHtml(String(data.tone))}` : ''}${points.length ? ` · Referenced: ${escapeHtml(points.join(', '))}` : ''}</div>`
+        : '');
   }
 
   showOutput('thankYouOutput');

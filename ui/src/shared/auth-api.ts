@@ -3,31 +3,6 @@
  */
 import type { User } from './types';
 
-export interface VerifyCodeResponse {
-  access_token?: string;
-  token_type?: string;
-  user?: User;
-  profile_completed?: boolean;
-  message?: string;
-  redirect?: string;
-}
-
-export interface ResendVerificationResponse {
-  message?: string;
-  detail?: string;
-}
-
-export interface ForgotPasswordResponse {
-  message?: string;
-  detail?: string;
-  reset_url?: string;
-}
-
-export interface ResetPasswordResponse {
-  message?: string;
-  detail?: string;
-}
-
 export interface LoginResponse {
   access_token: string;
   token_type?: string;

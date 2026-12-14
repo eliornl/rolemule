@@ -120,6 +120,9 @@ export async function exportData(): Promise<void> {
 
 export function restartOnboarding(): void {
   localStorage.removeItem('onboarding_completed');
+  // Force-show on next dashboard load even when the user already has
+  // applications (the auto-init gate otherwise marks it complete silently).
+  try { sessionStorage.setItem('rolemule_force_onboarding', '1'); } catch { /* private mode */ }
   window.location.href = '/dashboard';
 }
 

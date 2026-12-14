@@ -65,6 +65,9 @@ export async function loadApiKeyStatus(): Promise<void> {
       updateApiKeyStatusUI((await response.json()) as ApiKeyStatusResponse);
     } else if (response.status === 401) {
       window.location.href = getLoginUrl();
+    } else {
+      const statusEl = el('apiKeyStatusText');
+      if (statusEl) statusEl.textContent = 'Error loading status';
     }
   } catch (error) {
     console.error('Error loading API key status:', error);

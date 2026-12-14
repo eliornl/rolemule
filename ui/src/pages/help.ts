@@ -1,7 +1,8 @@
 /**
- * Help page — FAQ accordion, search filter, logout.
+ * Help page — FAQ accordion, search filter.
  */
-import { logout } from '../shared/auth';
+import { preferredScrollBehavior } from '../shared/dom-security';
+
 
 function toggleFAQ(element: HTMLElement): void {
   const item = element.parentElement;
@@ -57,7 +58,7 @@ function filterFAQ(): void {
   });
 
   if (visibleMatches.length > 0) {
-    visibleMatches[0].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    visibleMatches[0].scrollIntoView({ behavior: preferredScrollBehavior(), block: 'start' });
   }
 }
 
@@ -67,7 +68,7 @@ function initHelpPage(): void {
       e.preventDefault();
       const href = anchor.getAttribute('href');
       const target = href ? document.querySelector(href) : null;
-      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (target) target.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'start' });
     });
   });
 
@@ -79,10 +80,6 @@ function initHelpPage(): void {
 
   document.getElementById('helpSearch')?.addEventListener('input', filterFAQ);
 
-  document.querySelector('[data-action="logout"]')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    logout();
-  });
 }
 
 if (document.readyState === 'loading') {

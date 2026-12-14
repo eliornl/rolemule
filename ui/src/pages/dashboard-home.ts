@@ -3,6 +3,7 @@
  */
 import {
   getApiBase,
+  getAuthToken,
   getLoginUrl,
   isAuthenticated,
   logout,
@@ -32,12 +33,6 @@ const PER_PAGE = 10;
 const SESSION_KEY = 'dash_filter_state';
 const FOLLOW_UP_DAYS = 14;
 const POLL_INTERVAL_MS = 5000;
-const WS_MAX_RECONNECT = 8;
-
-const STORAGE_KEYS = {
-  AUTH_TOKEN: 'access_token',
-  AUTH_TOKEN_LEGACY: 'authToken',
-} as const;
 
 // =============================================================================
 // STATE
@@ -65,8 +60,6 @@ interface ProcessingAppInfo {
 
 const _processingApps = new Map<string, ProcessingAppInfo>();
 let _pollTimer: number | null = null;
-let _ws: WebSocket | null = null;
-let _wsReconnectAttempts = 0;
 const _submittedToastShownForSession = new Set<string>();
 
 function rememberSubmittedToast(sessionId: string): void {
@@ -76,16 +69,6 @@ function rememberSubmittedToast(sessionId: string): void {
 
 function hasSubmittedToastForSession(sessionId: string): boolean {
   return Boolean(sessionId) && _submittedToastShownForSession.has(sessionId);
-}
-
-function getAuthToken(): string | null {
-  if (window.app && typeof window.app.getAuthToken === 'function') {
-    return window.app.getAuthToken();
-  }
-  return (
-    localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) ||
-    localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN_LEGACY)
-  );
 }
 
 
@@ -287,6 +270,7 @@ function getAuthToken(): string | null {
         </div>
         <div class="card-right">
             <div class="card-right-top">
+                <input type="checkbox" class="app-checkbox" data-action="toggle-select" data-id="${safeAppId}" aria-label="Select this application for bulk actions" ${_selected.has(appId) ? 'checked' : ''}>
                 ${followUpIcon}
                 ${aiStatusBadge(status)}
             </div>
@@ -310,7 +294,14 @@ function getAuthToken(): string | null {
         if (!list) return;
 
         if (_loadedApps.length === 0) {
-            list.innerHTML = `
+            const filtersActive = Boolean(_search || _status || _days);
+            list.innerHTML = filtersActive ? `
+                <div class="empty-state" role="status">
+                    <i class="fas fa-filter" aria-hidden="true"></i>
+                    <h5>No applications match your filters</h5>
+                    <p>Try a different search or filter.</p>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-action="clear-filters">Clear filters</button>
+                </div>` : `
                 <div class="empty-state" role="status">
                     <i class="fas fa-file-alt" aria-hidden="true"></i>
                     <h5>No applications yet</h5>
@@ -481,7 +472,15 @@ function getAuthToken(): string | null {
                     </div>`;
             } else {
                 const errData = await response.json().catch(() => ({}));
-                notify(errData.message || errData.detail || 'Failed to load applications.', 'error');
+                if (reset && list) {
+                    list.innerHTML = `
+                        <div class="alert alert-danger" role="alert">
+                            <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>${escapeHtml(errData.message || errData.detail || 'Failed to load applications.')}
+                            <button type="button" class="btn btn-sm btn-outline-danger ms-2" data-action="retry-loads">Retry</button>
+                        </div>`;
+                } else {
+                    notify(errData.message || errData.detail || 'Failed to load applications.', 'error');
+                }
             }
         } catch (error) {
             const err = /** @type {Error} */ (error);
@@ -702,34 +701,6 @@ function getAuthToken(): string | null {
     // USER-LEVEL WEBSOCKET
     // =============================================================================
 
-    function connectUserWs() {
-        const token = getAuthToken();
-        if (!token || typeof WebSocket === 'undefined') return;
-
-        const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-        _ws = new WebSocket(
-            `${proto}://${window.location.host}${API_BASE}/ws/user?token=${encodeURIComponent(token)}`
-        );
-
-        _ws.onopen = () => { _wsReconnectAttempts = 0; };
-
-        _ws.onmessage = (event) => {
-            try { handleUserWsMessage(/** @type {Record<string,any>} */ (JSON.parse(event.data))); }
-            catch (_e) {}
-        };
-
-        _ws.onclose = (event) => {
-            _ws = null;
-            const noRetry = [1000, 1008, 4001, 4429]; // 4429 = WS rate-limited (backend cap) — polling fallback covers updates
-            if (noRetry.includes(event.code) || _wsReconnectAttempts >= WS_MAX_RECONNECT) return;
-            const delay = Math.min(1000 * Math.pow(2, _wsReconnectAttempts), 30000);
-            _wsReconnectAttempts++;
-            setTimeout(connectUserWs, delay);
-        };
-
-        _ws.onerror = () => {}; // onclose fires after onerror — handled there
-    }
-
     async function handleUserWsMessage(msg: Record<string, unknown>): Promise<void> {
         const type      = String(msg.type || '');
         const sessionId = String(msg.session_id || '');
@@ -869,7 +840,7 @@ function getAuthToken(): string | null {
     async function updateApplicationStatus(applicationId: string, newStatus: string): Promise<void> {
         const token = getAuthToken();
         try {
-            const response = await fetch(`${API_BASE}/applications/${applicationId}/status`, {
+            const response = await fetch(`${API_BASE}/applications/${encodeURIComponent(applicationId)}/status`, {
                 method: 'PATCH',
                 headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ new_status: newStatus }),
@@ -917,7 +888,7 @@ function getAuthToken(): string | null {
 
         const token = getAuthToken();
         try {
-            const response = await fetch(`${API_BASE}/applications/${applicationId}`, {
+            const response = await fetch(`${API_BASE}/applications/${encodeURIComponent(applicationId)}`, {
                 method: 'DELETE',
                 headers: { Authorization: `Bearer ${token}` },
             });
@@ -961,7 +932,7 @@ function getAuthToken(): string | null {
         const errors: string[] = [];
         await Promise.all(ids.map(async id => {
             try {
-                const r = await fetch(`${API_BASE}/applications/${id}`, {
+                const r = await fetch(`${API_BASE}/applications/${encodeURIComponent(id)}`, {
                     method: 'DELETE',
                     headers: { Authorization: `Bearer ${token}` },
                 });
@@ -1049,8 +1020,6 @@ function getAuthToken(): string | null {
                     const welcomeEl = document.getElementById('welcomeMessage');
                     if (welcomeEl) welcomeEl.textContent = `Welcome back, ${fullName}!`;
                 }
-                const avatarEl = document.getElementById('userAvatar');
-                if (avatarEl) avatarEl.textContent = fullName[0].toUpperCase();
                 return true;
             } else if (response.status === 401) {
                 logout();
@@ -1059,16 +1028,17 @@ function getAuthToken(): string | null {
                 window.location.href = '/profile/setup?edit=true';
                 return false;
             }
-            return false;
+            // Transient failure: proceed — list/stats loads surface their
+            // own errors, and bailing here would leave a dead skeleton page.
+            console.warn('Profile load failed (status %s); continuing without user data', response.status);
+            return true;
         } catch (error) {
-            console.error('Error loading user data:', error);
-            return false;
+            const err = error as Error & { status?: number };
+            if (err?.status === 401) return false; // redirectIfUnauthorized already sends to login
+            console.warn('Error loading user data (network); continuing:', err);
+            return true;
         }
     }
-
-    // =============================================================================
-    // OAUTH EXCHANGE
-    // =============================================================================
 
     // =============================================================================
     // EVENT WIRING
@@ -1087,6 +1057,7 @@ function getAuthToken(): string | null {
             if (!actionEl) return;
             switch (actionEl.dataset['action']) {
                 case 'clear-filters':  clearFilters();   break;
+                case 'retry-loads':    loadApplications(true); break;
                 case 'load-more':      loadApplications(false); break;
                 case 'bulk-delete':    bulkDelete();     break;
                 case 'logout':         e.preventDefault(); logout(); break;
@@ -1096,7 +1067,12 @@ function getAuthToken(): string | null {
         const profileOk = await loadUserData();
         if (!profileOk) return;
 
-        connectUserWs();
+        // Bridge events come from navbar-notifications' /ws/user socket
+        // (loaded by base.html on every page) — no second socket here.
+        window.addEventListener('rolemule:ws', (e) => {
+            const detail = (e as CustomEvent).detail as Record<string, unknown> | undefined;
+            if (detail) void handleUserWsMessage(detail);
+        });
 
         // Clear the navbar badge dot — user is on the dashboard, toasts appear natively
         if (typeof window.clearNavBadge === 'function') window.clearNavBadge();
@@ -1202,7 +1178,6 @@ function getAuthToken(): string | null {
 
         // ── Clean up WS and poll timer on navigation ─────────────────────────────
         window.addEventListener('beforeunload', () => {
-            if (_ws) { _ws.onclose = null; _ws.close(1000); _ws = null; }
             if (_pollTimer !== null) { clearInterval(_pollTimer); _pollTimer = null; }
         });
     });

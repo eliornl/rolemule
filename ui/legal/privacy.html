@@ -8,10 +8,10 @@
 {% block navbar %}{% include "partials/navbar_subpage.html" %}{% endblock %}
 {% block content %}
     <section class="legal-page">
-        <div class="page-container" role="main" aria-label="Privacy Policy">
+        <div class="page-container" id="main-content" role="main" aria-label="Privacy Policy">
             <div class="legal-content">
                 <h1>Privacy Policy</h1>
-                <p class="last-updated">Last Updated: July 16, 2026</p>
+                <p class="last-updated">Last Updated: December 13, 2026</p>
 
                 <div class="highlight-box">
                     <p><strong>Self-hosted software:</strong> RoleMule is open-source software that you run on your own computer or server. All your data stays in your own database — it is never sent to or stored by the project authors. The person or organisation who deployed this instance is the data controller for any personal data stored here.</p>
@@ -45,7 +45,7 @@
 
                 <h3>1.2 Log Data</h3>
                 <ul>
-                    <li><strong>Server Logs:</strong> IP addresses, access times, and pages viewed — written to local log files on the server running this instance, retained for up to 30 days</li>
+                    <li><strong>Server Logs:</strong> IP addresses, access times, and pages viewed — written to local log files on the server running this instance only when file logging is enabled, rotated by size (10 MB × 5 backups), not by age</li>
                 </ul>
 
                 <h3>1.3 Information from Third Parties</h3>
@@ -66,11 +66,11 @@
                 </div>
 
                 <h2 id="data-storage">3. Data Storage and Security</h2>
-                <p>All data is stored in a local SQLite database on this instance:</p>
+                <p>All data is stored in local files on this instance (SQLite database in the data directory, plus resume files):</p>
                 <ul>
                     <li><strong>API Keys:</strong> Encrypted using Fernet symmetric encryption before being stored</li>
                     <li><strong>Passwords:</strong> Hashed using bcrypt — never stored in plain text</li>
-                    <li><strong>Authentication tokens:</strong> Short-lived JWTs stored in your browser's localStorage; revocation list kept in server memory (in-process cache)</li>
+                    <li><strong>Authentication tokens:</strong> Short-lived JWTs stored in your browser's localStorage; revocations recorded in the database</li>
                     <li><strong>Security:</strong> The instance operator is responsible for securing the host, database, and network</li>
                 </ul>
 
@@ -115,7 +115,7 @@
                 <ul>
                     <li><strong>Account and Profile Data:</strong> Retained while your account is active</li>
                     <li><strong>Application Data:</strong> Retained until you delete it</li>
-                    <li><strong>Server Log Files:</strong> Retained for up to 30 days on the instance host</li>
+                    <li><strong>Server Log Files:</strong> Written only when file logging is enabled; rotated by size (10 MB × 5 backups), not by age</li>
                     <li><strong>Deleted Account Data:</strong> Permanently removed immediately upon account deletion</li>
                 </ul>
 

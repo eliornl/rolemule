@@ -189,12 +189,7 @@ async function performLogin(credentials: {
 function checkUrlMessages(): void {
   const params = new URLSearchParams(window.location.search);
   const knownParams: Record<string, { msg: string; type: LoginAlertType }> = {
-    verified: { msg: 'Email verified successfully! You can now sign in.', type: 'success' },
     registered: { msg: 'Account created! Please sign in.', type: 'success' },
-    password_reset: {
-      msg: 'Password reset successfully. Please sign in with your new password.',
-      type: 'success',
-    },
     account_deleted: { msg: 'Your account has been deleted. Sorry to see you go.', type: 'info' },
   };
   for (const [key, { msg, type }] of Object.entries(knownParams)) {

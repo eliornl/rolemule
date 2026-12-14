@@ -1,3 +1,4 @@
+import { preferredScrollBehavior } from '../shared/dom-security';
 import {
   completeBtn,
   errorAlert,
@@ -11,7 +12,7 @@ export function showErrorMessage(message: string): void {
   if (errorAlert && errorMessage) {
     errorMessage.textContent = message;
     errorAlert.classList.remove('d-none');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   } else {
     console.error(message);
   }

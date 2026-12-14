@@ -24,11 +24,6 @@ import {
 import { initializeEventListeners } from '../profile-setup/listeners';
 import { pageAbortController } from '../profile-setup/state';
 import { nextBtn, prevBtn, completeBtn } from '../profile-setup/dom';
-import { removeSkill } from '../profile-setup/skills';
-import {
-  removeWorkExperience,
-  updateWorkExperience,
-} from '../profile-setup/work-experience';
 
 document.addEventListener('DOMContentLoaded', async () => {
   checkAuthentication();
@@ -108,7 +103,3 @@ window.addEventListener('beforeunload', () => {
   pageAbortController.abort();
 });
 
-window.removeSkill = removeSkill;
-window.removeWorkExperience = removeWorkExperience;
-window.updateWorkExperience = updateWorkExperience;
-window.logout = logout;

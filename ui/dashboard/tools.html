@@ -10,10 +10,10 @@
 {% endblock %}
 {% block content %}
     <!-- Main Content -->
-    <div class="tools-container" role="main" aria-label="Career Tools">
+    <div class="tools-container" id="main-content" role="main" aria-label="Career Tools">
         <!-- Header -->
         <div class="tools-header">
-            <h2><i class="fas fa-tools me-2"></i>Career Tools</h2>
+            <h1><i class="fas fa-tools me-2"></i>Career Tools</h1>
             <p class="mb-0">AI-powered tools to help you communicate professionally throughout your job search</p>
         </div>
 
@@ -67,7 +67,7 @@
 
             <!-- Thank You Note Section -->
             <div id="thankYouSection" class="tool-section active">
-                <h4 class="section-title"><i class="fas fa-heart me-2"></i>Thank You Note Generator</h4>
+                <h3 class="section-title"><i class="fas fa-heart me-2"></i>Thank You Note Generator</h3>
                 <p class="text-muted mb-4">Generate a personalized thank you email after your interview</p>
 
                 <form id="thankYouForm">
@@ -164,7 +164,7 @@
 
             <!-- Rejection Analysis Section -->
             <div id="rejectionSection" class="tool-section">
-                <h4 class="section-title"><i class="fas fa-lightbulb me-2"></i>Rejection Analysis</h4>
+                <h3 class="section-title"><i class="fas fa-lightbulb me-2"></i>Rejection Analysis</h3>
                 <p class="text-muted mb-4">Get constructive feedback and improvement suggestions from rejection emails</p>
 
                 <form id="rejectionForm">
@@ -282,7 +282,7 @@
 
             <!-- Reference Request Section -->
             <div id="referenceSection" class="tool-section">
-                <h4 class="section-title"><i class="fas fa-user-friends me-2"></i>Reference Request Generator</h4>
+                <h3 class="section-title"><i class="fas fa-user-friends me-2"></i>Reference Request Generator</h3>
                 <p class="text-muted mb-4">Generate a professional email asking someone to be your reference</p>
 
                 <form id="referenceForm">
@@ -404,7 +404,7 @@
 
             <!-- Job Comparison Section -->
             <div id="comparisonSection" class="tool-section">
-                <h4 class="section-title"><i class="fas fa-balance-scale me-2"></i>Job Comparison Tool</h4>
+                <h3 class="section-title"><i class="fas fa-balance-scale me-2"></i>Job Comparison Tool</h3>
                 <p class="text-muted mb-4">Compare 2-3 job opportunities side-by-side to make informed decisions</p>
 
                 <form id="comparisonForm">
@@ -417,19 +417,19 @@
                             <div class="row">
                                 <div class="col-md-6">
                                     <div class="form-group">
-                                        <label class="form-label">Company Name *</label>
+                                        <label for="job1Company" class="form-label">Company Name *</label>
                                         <input type="text" class="form-control" id="job1Company" placeholder="e.g., Tech Corp" required>
                                     </div>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="form-group">
-                                        <label class="form-label">Job Title *</label>
+                                        <label for="job1Title" class="form-label">Job Title *</label>
                                         <input type="text" class="form-control" id="job1Title" placeholder="e.g., Software Engineer" required>
                                     </div>
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">Job Details</label>
+                                <label for="job1Description" class="form-label">Job Details</label>
                                 <textarea class="form-control" id="job1Description" rows="4" maxlength="5000" placeholder="Paste or type job details: salary, location, remote policy, requirements, perks..."></textarea>
                                 <div class="char-counter"><span id="job1DescCount">0</span> / 5,000 characters</div>
                             </div>
@@ -445,19 +445,19 @@
                             <div class="row">
                                 <div class="col-md-6">
                                     <div class="form-group">
-                                        <label class="form-label">Company Name *</label>
+                                        <label for="job2Company" class="form-label">Company Name *</label>
                                         <input type="text" class="form-control" id="job2Company" placeholder="e.g., Startup Inc" required>
                                     </div>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="form-group">
-                                        <label class="form-label">Job Title *</label>
+                                        <label for="job2Title" class="form-label">Job Title *</label>
                                         <input type="text" class="form-control" id="job2Title" placeholder="e.g., Senior Developer" required>
                                     </div>
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">Job Details</label>
+                                <label for="job2Description" class="form-label">Job Details</label>
                                 <textarea class="form-control" id="job2Description" rows="4" maxlength="5000" placeholder="Paste or type job details: salary, location, remote policy, requirements, perks..."></textarea>
                                 <div class="char-counter"><span id="job2DescCount">0</span> / 5,000 characters</div>
                             </div>
@@ -476,19 +476,19 @@
                             <div class="row">
                                 <div class="col-md-6">
                                     <div class="form-group">
-                                        <label class="form-label">Company Name</label>
+                                        <label for="job3Company" class="form-label">Company Name</label>
                                         <input type="text" class="form-control" id="job3Company" placeholder="e.g., Big Company">
                                     </div>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="form-group">
-                                        <label class="form-label">Job Title</label>
+                                        <label for="job3Title" class="form-label">Job Title</label>
                                         <input type="text" class="form-control" id="job3Title" placeholder="e.g., Lead Engineer">
                                     </div>
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">Job Details</label>
+                                <label for="job3Description" class="form-label">Job Details</label>
                                 <textarea class="form-control" id="job3Description" rows="4" maxlength="5000" placeholder="Paste or type job details: salary, location, remote policy, requirements, perks..."></textarea>
                                 <div class="char-counter"><span id="job3DescCount">0</span> / 5,000 characters</div>
                             </div>
@@ -497,7 +497,7 @@
 
                     <!-- User Context -->
                     <div class="form-group">
-                        <label class="form-label">Your Priorities (Optional)</label>
+                        <label for="userPriorities" class="form-label">Your Priorities (Optional)</label>
                         <textarea class="form-control" id="userPriorities" rows="2" placeholder="e.g., Looking for work-life balance, career growth, remote work, higher salary..."></textarea>
                     </div>
 
@@ -529,7 +529,13 @@
                         <div class="comparison-grid" id="jobCards"></div>
                     </div>
 
-                    <!-- Decision Factors -->
+                    <!-- Comparison Matrix -->
+                    <div class="salary-content-section">
+                        <div class="salary-section-title">
+                            <i class="fas fa-table"></i>Comparison Matrix
+                        </div>
+                        <div id="comparisonMatrix"></div>
+                    </div>
                     <div class="salary-content-section">
                         <div class="salary-section-title">
                             <i class="fas fa-balance-scale"></i>Decision Factors
@@ -557,7 +563,7 @@
 
             <!-- Follow-up Generator Section -->
             <div id="followupSection" class="tool-section">
-                <h4 class="section-title"><i class="fas fa-reply-all me-2"></i>Follow-up Email Generator</h4>
+                <h3 class="section-title"><i class="fas fa-reply-all me-2"></i>Follow-up Email Generator</h3>
                 <p class="text-muted mb-4">Generate professional follow-up emails for any stage of your job search</p>
 
                 <form id="followupForm">
@@ -633,7 +639,7 @@
                         <div class="salary-section-title">
                             <i class="fas fa-tag"></i>Subject Line
                         </div>
-                        <div id="followupSubject"></div>
+                        <div id="followupSubject"></div><div id="followupAltSubject"></div>
                     </div>
 
                     <!-- Email Body -->
@@ -662,30 +668,30 @@
 
             <!-- Salary Coach Section -->
             <div id="salarySection" class="tool-section">
-                <h4 class="section-title"><i class="fas fa-dollar-sign me-2"></i>Salary Negotiation Coach</h4>
+                <h3 class="section-title"><i class="fas fa-dollar-sign me-2"></i>Salary Negotiation Coach</h3>
                 <p class="text-muted mb-4">Get personalized negotiation strategies and scripts for your job offer</p>
 
                 <form id="salaryForm">
                     <div class="row">
                         <div class="col-md-6">
                             <div class="form-group">
-                                <label class="form-label">Company Name *</label>
+                                <label for="salaryCompany" class="form-label">Company Name *</label>
                                 <input type="text" class="form-control" id="salaryCompany" placeholder="e.g., Tech Corp" required>
                             </div>
                         </div>
                         <div class="col-md-6">
                             <div class="form-group">
-                                <label class="form-label">Job Title *</label>
+                                <label for="salaryJobTitle" class="form-label">Job Title *</label>
                                 <input type="text" class="form-control" id="salaryJobTitle" placeholder="e.g., Software Engineer" required>
                             </div>
                         </div>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Offered Salary *</label>
+                        <label for="offeredSalary" class="form-label">Offered Salary *</label>
                         <input type="text" class="form-control" id="offeredSalary" placeholder="e.g., $120,000" required>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Additional Details</label>
+                        <label for="salaryDetails" class="form-label">Additional Details</label>
                         <textarea class="form-control" id="salaryDetails" rows="4" placeholder="e.g., Target salary $150k, have competing offer at $140k, 7 years experience, led team of 5..."></textarea>
                     </div>
 
@@ -702,6 +708,9 @@
                             <i class="fas fa-chart-line"></i>
                             <span>Negotiation Strategy</span>
                         </div>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="copyAllScripts">
+                            <i class="fas fa-copy me-1" aria-hidden="true"></i>Copy all scripts
+                        </button>
                     </div>
 
                     <!-- Market Analysis -->
@@ -765,6 +774,30 @@
                     <!-- Walk Away Point -->
                     <div class="salary-content-section">
                         <div id="walkAwayPoint"></div>
+                    </div>
+
+                    <!-- Email Template -->
+                    <div class="salary-content-section">
+                        <div class="salary-section-title">
+                            <i class="fas fa-envelope"></i>Email Template
+                        </div>
+                        <div id="salaryEmailTemplate"></div>
+                    </div>
+
+                    <!-- Red Flags -->
+                    <div class="salary-content-section">
+                        <div class="salary-section-title">
+                            <i class="fas fa-flag"></i>Red Flags to Watch
+                        </div>
+                        <div id="salaryRedFlags"></div>
+                    </div>
+
+                    <!-- Final Tips -->
+                    <div class="salary-content-section">
+                        <div class="salary-section-title">
+                            <i class="fas fa-star"></i>Final Tips
+                        </div>
+                        <div id="salaryFinalTips"></div>
                     </div>
                 </div>
             </div>

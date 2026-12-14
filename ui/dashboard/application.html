@@ -13,7 +13,7 @@
 <!-- Navbar -->
 
         <!-- Main Content -->
-        <main class="page-container">
+        <main class="page-container" id="main-content">
             <!-- Loading State -->
             <div id="loadingState" class="loading-container">
                 <div class="loading-spinner"></div>
@@ -69,11 +69,20 @@
                                 <span class="job-badge badge-type is-hidden" id="typeBadge">
                                     <span id="employmentType"></span>
                                 </span>
+                                <button type="button" class="job-badge badge-download is-hidden" id="downloadReportBtn">
+                                    <i class="fas fa-download"></i> Download report
+                                </button>
                                 <span class="job-badge badge-location is-hidden" id="workBadge">
                                     <i class="fas fa-laptop-house"></i>
                                     <span id="workType"></span>
                                 </span>
                             </div>
+                        </div>
+                        <div class="job-header-right">
+                            <div class="match-circle" id="matchCircle" role="img" aria-label="Overall match score">
+                                <span class="match-circle-score" id="matchScore">–</span>
+                            </div>
+                            <span class="match-status" id="matchStatus">Review</span>
                         </div>
                     </div>
                 </header>
@@ -125,6 +134,7 @@
                 <div class="tab-content-area">
                     <div class="tab-pane active" id="pane-jobdetails" role="tabpanel" aria-labelledby="tab-jobdetails">
                         <div id="jobDetailsContent"></div>
+                        <div id="notesContent"></div>
                     </div>
                     <div class="tab-pane" id="pane-fit" role="tabpanel" aria-labelledby="tab-fit">
                         <div id="fitContent"></div>
@@ -140,16 +150,16 @@
                     </div>
                     <div class="tab-pane" id="pane-resume" role="tabpanel" aria-labelledby="tab-resume">
                         <div id="resumeContent">
-                            <div class="sub-tabs" data-parent="resume">
-                                <button class="sub-tab active" data-subtab="overview"><i class="fas fa-chart-bar"></i> Overview</button>
-                                <button class="sub-tab" data-subtab="experience"><i class="fas fa-briefcase"></i> Experience</button>
-                                <button class="sub-tab" data-subtab="keywords"><i class="fas fa-key"></i> Keywords &amp; ATS</button>
-                                <button class="sub-tab" data-subtab="summary"><i class="fas fa-align-left"></i> Summary</button>
+                            <div class="sub-tabs" data-parent="resume" role="tablist" aria-label="Resume sections">
+                                <button class="sub-tab active" data-subtab="overview" role="tab" id="tab-resume-overview" aria-selected="true" aria-controls="sub-resume-overview" tabindex="0"><i class="fas fa-chart-bar"></i> Overview</button>
+                                <button class="sub-tab" data-subtab="experience" role="tab" id="tab-resume-experience" aria-selected="false" aria-controls="sub-resume-experience" tabindex="-1"><i class="fas fa-briefcase"></i> Experience</button>
+                                <button class="sub-tab" data-subtab="keywords" role="tab" id="tab-resume-keywords" aria-selected="false" aria-controls="sub-resume-keywords" tabindex="-1"><i class="fas fa-key"></i> Keywords &amp; ATS</button>
+                                <button class="sub-tab" data-subtab="summary" role="tab" id="tab-resume-summary" aria-selected="false" aria-controls="sub-resume-summary" tabindex="-1"><i class="fas fa-align-left"></i> Summary</button>
                             </div>
-                            <div class="sub-pane active" id="sub-resume-overview"></div>
-                            <div class="sub-pane" id="sub-resume-experience"></div>
-                            <div class="sub-pane" id="sub-resume-keywords"></div>
-                            <div class="sub-pane" id="sub-resume-summary"></div>
+                            <div class="sub-pane active" id="sub-resume-overview" role="tabpanel" aria-labelledby="tab-resume-overview"></div>
+                            <div class="sub-pane" id="sub-resume-experience" role="tabpanel" aria-labelledby="tab-resume-experience"></div>
+                            <div class="sub-pane" id="sub-resume-keywords" role="tabpanel" aria-labelledby="tab-resume-keywords"></div>
+                            <div class="sub-pane" id="sub-resume-summary" role="tabpanel" aria-labelledby="tab-resume-summary"></div>
                             <div id="resumeRegenBtn"></div>
                         </div>
                     </div>
@@ -322,14 +332,14 @@
                     </div>
                     <div class="tab-pane" id="pane-interview" role="tabpanel" aria-labelledby="tab-interview">
                         <div id="interviewContent">
-                            <div class="sub-tabs" data-parent="interview">
-                                <button class="sub-tab active" data-subtab="process"><i class="fas fa-route"></i> Process</button>
-                                <button class="sub-tab" data-subtab="questions"><i class="fas fa-question-circle"></i> Questions</button>
-                                <button class="sub-tab" data-subtab="preparation"><i class="fas fa-tasks"></i> Preparation</button>
+                            <div class="sub-tabs" data-parent="interview" role="tablist" aria-label="Interview sections">
+                                <button class="sub-tab active" data-subtab="process" role="tab" id="tab-interview-process" aria-selected="true" aria-controls="sub-interview-process" tabindex="0"><i class="fas fa-route"></i> Process</button>
+                                <button class="sub-tab" data-subtab="questions" role="tab" id="tab-interview-questions" aria-selected="false" aria-controls="sub-interview-questions" tabindex="-1"><i class="fas fa-question-circle"></i> Questions</button>
+                                <button class="sub-tab" data-subtab="preparation" role="tab" id="tab-interview-preparation" aria-selected="false" aria-controls="sub-interview-preparation" tabindex="-1"><i class="fas fa-tasks"></i> Preparation</button>
                             </div>
-                            <div class="sub-pane active" id="sub-interview-process"></div>
-                            <div class="sub-pane" id="sub-interview-questions"></div>
-                            <div class="sub-pane" id="sub-interview-preparation"></div>
+                            <div class="sub-pane active" id="sub-interview-process" role="tabpanel" aria-labelledby="tab-interview-process"></div>
+                            <div class="sub-pane" id="sub-interview-questions" role="tabpanel" aria-labelledby="tab-interview-questions"></div>
+                            <div class="sub-pane" id="sub-interview-preparation" role="tabpanel" aria-labelledby="tab-interview-preparation"></div>
                             <div id="interviewRegenBtn"></div>
                         </div>
                     </div>

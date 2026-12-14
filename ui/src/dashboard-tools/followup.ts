@@ -47,8 +47,22 @@ function displayFollowupResult(data: Record<string, unknown>): void {
 
   const bodyEl = el('followupEmailBody');
   if (bodyEl) {
+    const keyElements = (data.key_elements as string[] | undefined) ?? [];
     bodyEl.innerHTML =
-      `<div class="followup-body">${escapeHtml(String(data.email_body ?? ''))}</div>`;
+      `<div class="followup-body">${escapeHtml(String(data.email_body ?? ''))}</div>` +
+      (keyElements.length
+        ? `<div class="text-muted-sm mt-2">Key elements: ${escapeHtml(keyElements.join(' · '))}</div>`
+        : '') +
+      (data.tone || data.stage
+        ? `<div class="text-muted-sm mt-1">${data.tone ? `Tone: ${escapeHtml(String(data.tone))}` : ''}${data.stage ? ` · Stage: ${escapeHtml(String(data.stage))}` : ''}</div>`
+        : '');
+  }
+
+  const altSubjEl = el('followupAltSubject');
+  if (altSubjEl) {
+    altSubjEl.innerHTML = data.alternative_subject
+      ? `<div class="text-muted-sm mt-2"><strong>Alternative subject:</strong> ${escapeHtml(String(data.alternative_subject))}</div>`
+      : '';
   }
 
   const timingEl = el('followupTimingAdvice');

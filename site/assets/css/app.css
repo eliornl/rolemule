@@ -41,6 +41,40 @@
     .bg-glow, .bg-glow-1, .bg-glow-2 { animation: none !important; }
 }
 
+/* Skip link — visible only when keyboard-focused */
+.skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    z-index: 10000;
+    background: var(--accent-primary);
+    color: #0a0a0f;
+    padding: 0.5rem 1rem;
+    border-radius: 0 0 8px 0;
+    font-weight: 600;
+}
+.skip-link:focus {
+    left: 0;
+}
+
+/* Floating toast (application-detail + cv-optimizer fallbacks) */
+.app-toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    max-width: min(420px, calc(100vw - 2rem));
+    line-height: 1.5;
+    color: #fff;
+    padding: 0.75rem 1.25rem;
+    border-radius: 8px;
+    z-index: 9999;
+    font-size: 0.85rem;
+    animation: slideIn 0.3s ease;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.app-toast--success { background: #047857; }
+.app-toast--error { background: #b91c1c; }
+
 /* Utilities replacing CSP-blocked inline style= in TS templates */
 .mt-05 { margin-top: 0.5rem; }
 .mt-075 { margin-top: 0.75rem; }
@@ -271,7 +305,9 @@
 }
 
 .progress-bar {
-    background: var(--accent-gradient);
+    /* Darkened stops so white text passes WCAG AA on the whole gradient
+       (the brand cyan stop fails at 1.77:1 with white text). */
+    background: linear-gradient(135deg, #7c3aed 0%, #0369a1 100%);
     transition: width 0.6s ease;
 }
 
@@ -509,7 +545,7 @@
 .btn-primary:focus,
 .btn-primary:active,
 .btn-primary:focus-visible {
-    background: var(--accent-gradient-hover) !important;
+    background: linear-gradient(135deg, #8b5cf6 0%, #075985 100%) !important;
     border: none !important;
     box-shadow: var(--glow-accent) !important;
     transform: translateY(-1px);

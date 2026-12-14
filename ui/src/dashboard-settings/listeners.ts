@@ -5,6 +5,7 @@ import {
   loadLlmUsage,
   scheduleProviderSave,
   toggleApiKeyVisibility,
+  validateApiKey,
 } from './api-keys';
 import { loadAccountStatus } from './account';
 import { el } from './dom';
@@ -28,7 +29,7 @@ import {
   exportData,
   restartOnboarding,
 } from './privacy';
-import { handleResumeUpload } from './resume';
+import { deleteStoredResume, handleResumeUpload } from './resume';
 import {
   copyRevealedPat,
   createPersonalAccessToken,
@@ -90,6 +91,9 @@ export function attachEventListeners(): void {
       case 'toggleApiKeyVisibility':
         toggleApiKeyVisibility();
         break;
+      case 'validateApiKey':
+        void validateApiKey();
+        break;
       case 'deleteApiKey':
         void deleteApiKey();
         break;
@@ -107,6 +111,9 @@ export function attachEventListeners(): void {
         break;
       case 'deleteAccount':
         void deleteAccount();
+        break;
+      case 'deleteResume':
+        void deleteStoredResume();
         break;
       case 'createPat':
         void createPersonalAccessToken();

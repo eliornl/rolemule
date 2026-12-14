@@ -33,6 +33,8 @@
         </nav>
 {% endblock %}
 {% block content %}
+    <main id="main-content" role="main" aria-label="Interview preparation">
+        <h1 class="visually-hidden">Interview preparation</h1>
 <!-- Loading State -->
         <div class="prep-container" id="loadingState">
             <div class="section-card">
@@ -49,7 +51,7 @@
         <div class="prep-container is-hidden" id="generateState">
             <div class="section-card text-center py-5">
                 <i class="fas fa-microphone-alt fa-4x text-primary mb-4"></i>
-                <h3>Generate Interview Prep</h3>
+                <h2>Generate Interview Prep</h2>
                 <p class="text-muted mb-4">
                     Create personalized interview preparation materials based on your profile and the job requirements.
                 </p>
@@ -104,27 +106,27 @@
             <!-- Navigation Tabs -->
             <ul class="nav nav-pills mb-3 no-print" id="prepTabs" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link active" id="questions-tab" data-bs-toggle="pill" data-bs-target="#questions" type="button">
+                    <button class="nav-link active" id="questions-tab" data-bs-toggle="pill" data-bs-target="#questions" type="button" role="tab" aria-controls="questions" aria-selected="true">
                         <i class="fas fa-question-circle me-1"></i>Questions
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="concerns-tab" data-bs-toggle="pill" data-bs-target="#concerns" type="button">
+                    <button class="nav-link" id="concerns-tab" data-bs-toggle="pill" data-bs-target="#concerns" type="button" role="tab" aria-controls="concerns" aria-selected="false">
                         <i class="fas fa-exclamation-triangle me-1"></i>Address Concerns
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="ask-tab" data-bs-toggle="pill" data-bs-target="#ask" type="button">
+                    <button class="nav-link" id="ask-tab" data-bs-toggle="pill" data-bs-target="#ask" type="button" role="tab" aria-controls="ask" aria-selected="false">
                         <i class="fas fa-comments me-1"></i>Questions to Ask
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="logistics-tab" data-bs-toggle="pill" data-bs-target="#logistics" type="button">
+                    <button class="nav-link" id="logistics-tab" data-bs-toggle="pill" data-bs-target="#logistics" type="button" role="tab" aria-controls="logistics" aria-selected="false">
                         <i class="fas fa-tasks me-1"></i>Logistics
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="reference-tab" data-bs-toggle="pill" data-bs-target="#reference" type="button">
+                    <button class="nav-link" id="reference-tab" data-bs-toggle="pill" data-bs-target="#reference" type="button" role="tab" aria-controls="reference" aria-selected="false">
                         <i class="fas fa-sticky-note me-1"></i>Quick Reference
                     </button>
                 </li>
@@ -133,7 +135,7 @@
             <!-- Tab Content -->
             <div class="tab-content" id="prepTabsContent">
                 <!-- Questions Tab -->
-                <div class="tab-pane fade show active" id="questions" role="tabpanel">
+                <div class="tab-pane fade show active" id="questions" role="tabpanel" aria-labelledby="questions-tab">
                     <!-- Interview Process -->
                     <div class="section-card" id="interviewProcess">
                         <div class="section-header">
@@ -186,7 +188,7 @@
                 </div>
 
                 <!-- Concerns Tab -->
-                <div class="tab-pane fade" id="concerns" role="tabpanel">
+                <div class="tab-pane fade" id="concerns" role="tabpanel" aria-labelledby="concerns-tab">
                     <div class="section-card">
                         <div class="section-header">
                             <div class="section-icon icon-concerns">
@@ -202,7 +204,7 @@
                 </div>
 
                 <!-- Questions to Ask Tab -->
-                <div class="tab-pane fade" id="ask" role="tabpanel">
+                <div class="tab-pane fade" id="ask" role="tabpanel" aria-labelledby="ask-tab">
                     <div class="section-card">
                         <div class="section-header">
                             <div class="section-icon icon-ask">
@@ -218,7 +220,7 @@
                 </div>
 
                 <!-- Logistics Tab -->
-                <div class="tab-pane fade" id="logistics" role="tabpanel">
+                <div class="tab-pane fade" id="logistics" role="tabpanel" aria-labelledby="logistics-tab">
                     <div class="row">
                         <div class="col-md-6">
                             <div class="section-card">
@@ -265,7 +267,7 @@
                 </div>
 
                 <!-- Quick Reference Tab -->
-                <div class="tab-pane fade" id="reference" role="tabpanel">
+                <div class="tab-pane fade" id="reference" role="tabpanel" aria-labelledby="reference-tab">
                     <div class="reference-card" id="quickReferenceCard">
                         <h5><i class="fas fa-sticky-note me-2"></i>Quick Reference Card</h5>
                         <p class="mb-4 opacity-75">Review this 5 minutes before your interview</p>
@@ -275,6 +277,7 @@
             </div>
         </div>
         <!-- Interview Prep JavaScript -->
+    </main>
 {% endblock %}
 {% block page_scripts %}
 <script src="{{ asset_url('js/profile-completion-sync.js') }}"></script>

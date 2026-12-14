@@ -292,6 +292,13 @@ function initNewApplicationPage(): void {
       if ((e.target as HTMLElement).closest('input')) return;
       fileInput.click();
     });
+    fileUploadArea.addEventListener('keydown', (e) => {
+      const ev = e as KeyboardEvent;
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        fileInput.click();
+      }
+    });
     fileUploadArea.addEventListener('dragover', (e) => handleDragOver(e as DragEvent));
     fileUploadArea.addEventListener('dragleave', (e) => handleDragLeave(e as DragEvent));
     fileUploadArea.addEventListener('drop', (e) => handleFileDrop(e as DragEvent));
@@ -314,11 +321,3 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 // Legacy global exports (e2e / extension compatibility)
-window.handleDragLeave = handleDragLeave;
-window.handleDragOver = handleDragOver;
-window.handleFileDrop = handleFileDrop;
-window.handleFileSelect = handleFileSelect;
-window.processApplication = processApplication;
-window.removeFile = removeFile;
-window.switchTab = switchTab;
-window.updateCharacterCount = updateCharacterCount;

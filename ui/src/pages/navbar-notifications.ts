@@ -111,6 +111,15 @@ function initNavbarNotifications(): void {
   if (window.location.pathname === '/dashboard') {
     clearNavBadgeStorage();
     updateNavBadgeDot();
+    // Still connect: dashboard-home consumes the rolemule:ws bridge
+    // instead of opening a second /ws/user socket. Its own polling
+    // covers tracked sessions, so skip checkTrackedOnLoad here.
+    connectWs();
+    window.addEventListener('storage', (e) => {
+      if (e.key === NAV_BADGE_KEY || e.key === NOTIFIED_ANALYSES_KEY) {
+        updateNavBadgeDot();
+      }
+    });
     return;
   }
 

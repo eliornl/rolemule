@@ -10,15 +10,12 @@ export class NewApplicationPage extends BasePage {
   // Step 1 - Basic Info
   readonly jobTitleInput: Locator;
   readonly companyNameInput: Locator;
-  readonly nextStepButton: Locator;
   
   // Step 2 - Input methods
-  readonly urlInput: Locator;
   readonly textInput: Locator;
   readonly fileInput: Locator;
   
   // Tabs/toggle
-  readonly urlTab: Locator;
   readonly textTab: Locator;
   readonly fileTab: Locator;
   
@@ -52,15 +49,12 @@ export class NewApplicationPage extends BasePage {
     // Step 1 - Basic Info
     this.jobTitleInput = page.locator('#jobTitleInput, #jobTitle, input[placeholder*="Job title"], input[placeholder*="Job Title"]');
     this.companyNameInput = page.locator('#companyNameInput, #companyName, input[placeholder*="Company"]');
-    this.nextStepButton = page.locator('button:has-text("Next")');
     
     // Step 2 - Input methods
-    this.urlInput = page.locator('#jobUrl');
     this.textInput = page.locator('#jobDescription');
     this.fileInput = page.locator('input[type="file"]');
     
     // Tabs (buttons that switch between input methods)
-    this.urlTab = page.locator('.method-tab:has-text("URL"), button[onclick*="switchTab(\'url\')"]');
     this.textTab = page.locator('.method-tab:has-text("Manual"), .method-tab:has-text("Paste"), button[onclick*="switchTab(\'manual\')"]');
     this.fileTab = page.locator('.method-tab:has-text("File"), .method-tab:has-text("Upload"), button[onclick*="switchTab(\'file\')"]');
     
@@ -107,17 +101,6 @@ export class NewApplicationPage extends BasePage {
     if (await this.companyNameInput.isVisible({ timeout: 3000 }).catch(() => false)) {
       await this.companyNameInput.fill(companyName);
     }
-  }
-  
-  /**
-   * Switch to URL input tab
-   */
-  async selectUrlInput() {
-    // Try clicking the URL tab
-    if (await this.urlTab.isVisible().catch(() => false)) {
-      await this.urlTab.click();
-    }
-    await expect(this.urlInput).toBeVisible({ timeout: 5000 });
   }
   
   /**

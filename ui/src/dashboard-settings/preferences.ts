@@ -111,6 +111,7 @@ async function persistPreferences(): Promise<void> {
     }
   } catch (err) {
     console.error('Error saving preferences:', err);
+    notify('Could not save preferences. Please try again.', 'danger');
   }
 }
 
@@ -136,10 +137,14 @@ export async function loadWorkflowPreferences(): Promise<void> {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
     redirectIfUnauthorized(res);
-    if (!res.ok) return;
+    if (!res.ok) {
+      notify('Could not load workflow preferences.', 'warning');
+      return;
+    }
     applyPreferencesToUI((await res.json()) as ApplicationPreferences);
   } catch (err) {
     console.error('Error loading workflow preferences:', err);
+    notify('Could not load workflow preferences.', 'warning');
   }
 }
 
@@ -217,9 +222,13 @@ export async function saveModelPreference(
           indicator.style.opacity = '0';
         }, 2000);
       }
+    } else if (!res.ok && !opts.quiet) {
+      const errData = (await res.json().catch(() => ({}))) as { message?: string; detail?: string };
+      notify(errData.message || errData.detail || 'Could not save model preference.', 'danger');
     }
   } catch (err) {
     console.error('Error saving model preference:', err);
+    if (!opts.quiet) notify('Could not save model preference. Please try again.', 'danger');
   }
 }
 

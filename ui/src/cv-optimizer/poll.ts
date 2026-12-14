@@ -11,6 +11,7 @@ import {
 import { fetchAndRenderResult } from './render';
 import { showSection } from './dom';
 import { updateAiSetupUi } from './setup';
+import { notify } from './notify';
 
 export function stopPolling(): void {
   const controller = getPollAbortController();
@@ -78,6 +79,8 @@ export function startPolling(): void {
       setPollTimeoutId(window.setTimeout(() => {
         void poll();
       }, pollBackoffDelay(errors)));
+    } else if (!signal.aborted) {
+      notify('CV optimization is taking longer than expected. Reopen this tab to check progress.', 'error');
     }
   };
   void poll();

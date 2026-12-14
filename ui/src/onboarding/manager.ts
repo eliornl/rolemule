@@ -1,10 +1,10 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
+import { apiKeyStatusReady, fetchApiKeyStatus } from '../shared/api';
 import { ALL_STEPS } from './steps';
 import { getActiveSteps, setActiveSteps } from './state';
 import {
   ONBOARDING_KEY,
   ONBOARDING_VERSION,
-  type ApiKeyStatusResponse,
   type ApplicationStatsOverview,
   type OnboardingCompletionRecord,
   type OnboardingController,
@@ -144,7 +144,7 @@ function renderStep(controller: OnboardingController): void {
   );
   progressEl.innerHTML = steps
     .map(
-      (s, i) =>
+      (_s, i) =>
         `<span class="progress-dot ${i === controller.currentStep ? 'active' : ''} ${i < controller.currentStep ? 'completed' : ''}" aria-hidden="true"></span>`,
     )
     .join('');
@@ -180,18 +180,8 @@ async function userHasExistingApplications(): Promise<boolean> {
 }
 
 async function checkServerApiKey(): Promise<boolean> {
-  try {
-    const token = getAuthToken();
-    const res = await fetch(`${getApiBase()}/profile/api-key/status`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) return false;
-    const data = (await res.json()) as ApiKeyStatusResponse;
-    return Boolean(data.has_credentials || data.has_user_key);
-  } catch (e) {
-    console.warn('Could not check API key status:', e);
-    return false;
-  }
+  const data = await fetchApiKeyStatus({ redirectOn401: false });
+  return apiKeyStatusReady(data);
 }
 
 export const Onboarding: OnboardingController = {
@@ -221,8 +211,13 @@ export const Onboarding: OnboardingController = {
   },
 
   async init(): Promise<void> {
-    if (!this.shouldShow()) return;
-    if (await userHasExistingApplications()) {
+    let forceShow = false;
+    try {
+      forceShow = sessionStorage.getItem('rolemule_force_onboarding') === '1';
+      if (forceShow) sessionStorage.removeItem('rolemule_force_onboarding');
+    } catch { /* sessionStorage unavailable */ }
+    if (!this.shouldShow() && !forceShow) return;
+    if (!forceShow && (await userHasExistingApplications())) {
       markComplete();
       return;
     }

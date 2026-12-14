@@ -434,7 +434,7 @@ test.describe('Mocked Smoke Tests', { tag: '@smoke' }, () => {
     test.beforeEach(async ({ page }) => {
       await setupAuth(page);
       await setupAllMocks(page);
-      await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
     });
 
     test('settings page loads', async ({ page }) => {
@@ -577,7 +577,7 @@ test.describe('Mocked Smoke Tests', { tag: '@smoke' }, () => {
     });
 
     test('settings privacy tab shows export data button', async ({ page }) => {
-      await page.route('**/api/v1/settings**', (route) => route.fulfill({
+      await page.route('**/api/v1/profile/preferences**', (route) => route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({}),

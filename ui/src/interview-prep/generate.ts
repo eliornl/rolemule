@@ -61,7 +61,7 @@ export async function deleteInterviewPrep(): Promise<void> {
   } catch (error) {
     const err = error as Error;
     console.error('Error deleting interview prep:', err);
-    showError(`Failed to delete: ${err.message}`);
+    showError(`Failed to delete: ${err.message}`, 'content');
   }
 }
 
@@ -95,7 +95,7 @@ export async function regenerateInterviewPrep(): Promise<void> {
     console.error('Error regenerating:', err);
     disconnectWs();
     stopPolling();
-    showError(`Failed to regenerate: ${err.message}`);
+    showError(`Failed to regenerate: ${err.message}`, 'content');
     showState('content');
   }
 }

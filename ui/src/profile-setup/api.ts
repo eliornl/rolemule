@@ -19,10 +19,6 @@ type LegacyAppApi = {
 };
 
 export function getAuthToken(): string | null {
-  const urlParams = new URLSearchParams(window.location.search);
-  const tokenFromUrl =
-    urlParams.get('token') || urlParams.get('access_token');
-  if (tokenFromUrl) return tokenFromUrl;
   return (
     localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) ||
     localStorage.getItem('authToken')

@@ -4,10 +4,6 @@
 import { requireLogin } from '../shared/auth';
 import { attachEventListeners } from '../interview-prep/listeners';
 import { loadInterviewPrep } from '../interview-prep/load';
-import {
-  generateInterviewPrep,
-  regenerateInterviewPrep,
-} from '../interview-prep/generate';
 import { setSessionId } from '../interview-prep/state-access';
 import { showError } from '../interview-prep/ui';
 
@@ -33,9 +29,3 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 });
 
-window.generateInterviewPrep = () => {
-  void generateInterviewPrep();
-};
-window.regenerateInterviewPrep = () => {
-  void regenerateInterviewPrep();
-};

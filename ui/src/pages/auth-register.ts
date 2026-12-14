@@ -1,7 +1,7 @@
 /**
  * Registration page — form validation.
  */
-import { getApiBase } from '../shared/auth';
+import { getApiBase, getAuthToken } from '../shared/auth';
 import type { RegisterResponse } from '../shared/auth-api';
 import { storeRegisterAuthData } from '../shared/auth-session';
 import { stripHtmlForAlert } from '../shared/dom-security';
@@ -116,12 +116,7 @@ function setLoading(loading: boolean): void {
   }
 }
 
-function getAuthToken(): string | null {
-  const urlParams = new URLSearchParams(window.location.search);
-  const urlToken = urlParams.get('token') || urlParams.get('access_token');
-  if (urlToken) return urlToken;
-  return localStorage.getItem('access_token') || localStorage.getItem('authToken');
-}
+
 
 function isAuthenticated(): boolean {
   return getAuthToken() !== null;
@@ -343,15 +338,14 @@ async function handleRegistrationSubmit(e: Event): Promise<void> {
       window.setTimeout(() => {
         window.location.href = '/profile/setup';
       }, REDIRECT_DELAY);
-    } else {
-      showError(parseRegisterError(result));
+      return; // keep loading state through the redirect delay (no double-submit)
     }
+    showError(parseRegisterError(result));
   } catch (error) {
     console.error('Registration error:', error);
     showError('Connection error. Please check your internet connection and try again.');
-  } finally {
-    setLoading(false);
   }
+  setLoading(false);
 }
 
 function setupEventListeners(): void {

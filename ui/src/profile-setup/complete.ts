@@ -1,5 +1,6 @@
 import { API_BASE } from './state';
-import { redirectIfUnauthorized } from '../shared/api';
+import { redirectIfUnauthorized } from '../shared/api';import { preferredScrollBehavior } from '../shared/dom-security';
+
 import { getAuthToken } from './api';
 import { getSkills } from './state-access';
 import {
@@ -35,7 +36,7 @@ export async function completeProfile() {
         for (const { step, fn } of stepValidations) {
             if (!fn()) {
                 changeStep(step);
-                window.scrollTo({ top: 0, behavior: "smooth" });
+                window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
                 return;
             }
         }
@@ -43,20 +44,7 @@ export async function completeProfile() {
         hideAlerts();
         setLoading(true);
 
-        // Get token from URL or localStorage with consistent approach
-        const urlParams = new URLSearchParams(window.location.search);
-        let token = urlParams.get('token');
-
-
-        if (token) {
-            // Save token to localStorage for consistent access
-            localStorage.setItem("access_token", token);
-            // Also save with alternate key for backward compatibility
-            localStorage.setItem("authToken", token);
-        } else {
-            // Get token from localStorage if not in URL
-            token = localStorage.getItem("access_token") || localStorage.getItem("authToken");
-        }
+        const token = localStorage.getItem("access_token") || localStorage.getItem("authToken");
 
         if (!token) {
             console.error("No authentication token found");

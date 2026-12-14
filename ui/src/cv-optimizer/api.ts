@@ -121,6 +121,17 @@ export async function handleStart(): Promise<void> {
 export async function handleClear(): Promise<void> {
   if (!getSessionId()) return;
 
+  const showConfirm = window.showConfirm;
+  if (showConfirm) {
+    const confirmed = await showConfirm({
+      title: 'Clear CV Optimization',
+      message: 'This deletes the optimized CV result for this application. You can re-run optimization afterward.',
+      confirmText: 'Clear Result',
+      type: 'warning',
+    });
+    if (!confirmed) return;
+  }
+
   try {
     const clearRes = await fetch(
       `${getApiBase()}/cv-optimizer/${encodeURIComponent(getSessionId()!)}`,
@@ -131,8 +142,14 @@ export async function handleClear(): Promise<void> {
       },
     );
     redirectIfUnauthorized(clearRes);
+    if (!clearRes.ok) {
+      notify('Could not clear the previous optimization. Please try again.', 'error');
+      return;
+    }
   } catch (err) {
     console.error('[cv-optimizer] clear failed', err);
+    notify('Could not clear the previous optimization. Please try again.', 'error');
+    return;
   }
 
   setUiState('not_started');

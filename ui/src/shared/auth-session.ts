@@ -1,4 +1,3 @@
-import { getApiBase } from './auth';
 
 const AUTH_TOKEN_KEY = 'access_token';
 const AUTH_TOKEN_LEGACY = 'authToken';

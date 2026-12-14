@@ -1,5 +1,6 @@
 import { BusEvents, getEventBus } from './bus';
-import { escapeHtml } from './dom-security';
+import { escapeHtml } from './dom-security';import { preferredScrollBehavior } from './dom-security';
+
 
 export type NotifyType = 'success' | 'error' | 'warning' | 'info' | 'danger';
 
@@ -69,7 +70,7 @@ export function notify(
   c.appendChild(d);
 
   if (opts.scrollTop) {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   }
 
   if (notifType !== 'error') {

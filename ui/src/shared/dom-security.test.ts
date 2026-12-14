@@ -37,6 +37,12 @@ describe('validateRelativeRedirectPath', () => {
     expect(validateRelativeRedirectPath('/auth/login?x=1')).toBe('/auth/login?x=1');
   });
 
+  it('rejects backslash open-redirect variants', () => {
+    expect(validateRelativeRedirectPath('/\\evil.com')).toBeNull();
+    expect(validateRelativeRedirectPath('/\\/evil.com')).toBeNull();
+    expect(validateRelativeRedirectPath('/dashboard\\@evil.com')).toBeNull();
+  });
+
   it('rejects open redirects', () => {
     expect(validateRelativeRedirectPath('https://evil.com')).toBeNull();
     expect(validateRelativeRedirectPath('//evil.com')).toBeNull();

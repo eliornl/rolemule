@@ -36,7 +36,6 @@ export const BusEvents = {
   NOTIFY_INFO: 'notify:info',
 } as const;
 
-export type BusEventName = (typeof BusEvents)[keyof typeof BusEvents];
 
 /** Prefer the global bus installed by event-bus.js when present. */
 export function getEventBus(): {

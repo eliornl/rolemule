@@ -2,13 +2,13 @@
  * Application detail page entry — DOM init, copy helpers, global exports.
  */
 import { requireLogin } from '../shared/auth';
-import { notify } from '../shared/notify';
 import {
   continueWorkflow,
   generateInterviewPrep,
   generateSingle,
   regenerateCoverLetter,
   regenerateResume,
+  saveApplicationNotes,
 } from '../application-detail/actions';
 import {
   loadApplicationData,
@@ -17,7 +17,7 @@ import {
 } from '../application-detail/load';
 import { wireCoverLetterGenerate } from '../application-detail/render-cover-letter';
 import { wireResumeGenerate } from '../application-detail/render-resume';
-import { wireContinueWorkflow } from '../application-detail/render-overview';
+import { wireContinueWorkflow, wireNotesSave } from '../application-detail/render-overview';
 import {
   getCurrentSessionId,
   getProcessingRefreshTimer,
@@ -154,7 +154,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       type === 'workflow_resumed' ||
       type === 'document_generation_started' ||
       type === 'interview_prep_started' ||
-      type === 'mock_interview_started'
+      type === 'mock_interview_started' ||
+      type === 'phase_change'
     ) {
       const timer = getProcessingRefreshTimer();
       if (timer !== null) {
@@ -283,60 +284,19 @@ function copyText(btn: HTMLElement, text: string): void {
   };
   const app = window.app;
   if (app && typeof app.copyToClipboard === 'function') {
-    app.copyToClipboard(text).then(onSuccess).catch(() => {});
+    app.copyToClipboard(text).then(onSuccess).catch(() => showToast('Could not copy to clipboard', 'error'));
     return;
   }
-  navigator.clipboard.writeText(text).then(onSuccess);
+  navigator.clipboard.writeText(text).then(onSuccess).catch(() => showToast('Could not copy to clipboard', 'error'));
 }
 
-function copyCoverLetter(): void {
-  const text = document.getElementById('coverLetterText')?.innerText || '';
-  const app = window.app;
-  if (app && typeof app.copyToClipboard === 'function') {
-    app.copyToClipboard(text);
-    return;
-  }
-  navigator.clipboard
-    .writeText(text)
-    .then(() => showToast('Copied to clipboard!'))
-    .catch(() => showToast('Failed to copy', 'error'));
-}
 
-function copyTabContent(paneId: string | null): void {
-  if (!paneId) return;
-  const pane = document.getElementById(paneId);
-  if (!pane) return;
-  const subPanes = pane.querySelectorAll('.sub-pane');
-  let text = '';
-  if (subPanes.length > 0) {
-    subPanes.forEach((sp) => {
-      const content = (sp as HTMLElement).innerText || sp.textContent || '';
-      if (content.trim()) text += content.trim() + '\n\n';
-    });
-  } else {
-    text = pane.innerText || pane.textContent || '';
-  }
-  const app = window.app;
-  if (app && typeof app.copyToClipboard === 'function') {
-    app.copyToClipboard(text.trim());
-    return;
-  }
-  navigator.clipboard
-    .writeText(text.trim())
-    .then(() => showToast('Copied to clipboard!'))
-    .catch(() => showToast('Failed to copy', 'error'));
-}
 
 wireCoverLetterGenerate(generateSingle);
 wireResumeGenerate(generateSingle);
 wireContinueWorkflow(continueWorkflow);
+wireNotesSave((notes) => { void saveApplicationNotes(notes); });
 
 installToastAnimations();
 
 window.showApplicationToast = showApplicationToast;
-window.copyCoverLetter = copyCoverLetter;
-window.copyTabContent = copyTabContent;
-window.copyText = copyText;
-window.regenerateCoverLetter = regenerateCoverLetter;
-window.regenerateResume = regenerateResume;
-window.generateInterviewPrep = generateInterviewPrep;

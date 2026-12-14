@@ -355,3 +355,44 @@ test.describe('Failed workflow resume', () => {
     await expect(page.locator('#failedBanner')).toContainText(/No resumable checkpoint/, { timeout: 10000 });
   });
 });
+
+test.describe('Application notes + report download', () => {
+  test('notes render from results and save via PATCH /notes', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page, {
+      results: { ...MOCK_RESULTS, application_id: 'app-001', notes: 'Call Recruiter Tuesday' },
+    });
+    let savedBody: unknown = null;
+    await page.route('**/api/v1/applications/app-001/notes', async (route) => {
+      savedBody = route.request().postDataJSON();
+      return json(route, { message: 'ok' });
+    });
+    await page.goto(PAGE_URL);
+    await clickTab(page, 'jobdetails', 'pane-jobdetails');
+    await expect(page.locator('#notesText')).toHaveValue('Call Recruiter Tuesday');
+    await page.locator('#notesText').fill('Updated note');
+    await page.locator('#saveNotesBtn').click();
+    await expect.poll(() => savedBody, { timeout: 10000 }).toEqual({ notes: 'Updated note' });
+  });
+
+  test('download report button fetches the application report', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page, {
+      results: { ...MOCK_RESULTS, application_id: 'app-001' },
+    });
+    let downloaded = false;
+    await page.route('**/api/v1/applications/app-001/download', async (route) => {
+      downloaded = true;
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/plain',
+        headers: { 'Content-Disposition': 'attachment; filename="report.txt"' },
+        body: 'report body',
+      });
+    });
+    await page.goto(PAGE_URL);
+    await expect(page.locator('#downloadReportBtn')).toBeVisible({ timeout: 10000 });
+    await page.locator('#downloadReportBtn').click();
+    await expect.poll(() => downloaded, { timeout: 10000 }).toBe(true);
+  });
+});

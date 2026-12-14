@@ -64,7 +64,7 @@ async function setupAuth(page: Page) {
     body: JSON.stringify(MOCK_PROFILE),
   }));
 
-  await page.route('**/api/v1/resume/upload', (route) => route.fulfill({
+  await page.route('**/api/v1/profile/parse-resume', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ message: 'Resume uploaded' }),

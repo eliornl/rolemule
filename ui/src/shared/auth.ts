@@ -7,6 +7,7 @@ const TOKEN_KEYS = [
   'access_token',
   'token_type',
   'user_data',
+  'user',
   'profile_completed',
 ] as const;
 
@@ -39,7 +40,16 @@ export function logout(): void {
     window.app.logout();
     return;
   }
+  const token = getAuthToken();
   clearAuthStorage();
+  if (token) {
+    // Revoke server-side too (best-effort; navigation proceeds regardless)
+    void fetch(`${getApiBase()}/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      keepalive: true,
+    }).catch(() => undefined);
+  }
   window.location.href = getLoginUrl();
 }
 

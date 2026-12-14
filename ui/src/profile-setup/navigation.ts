@@ -1,4 +1,5 @@
-import { TOTAL_STEPS } from './state';
+import { TOTAL_STEPS } from './state';import { preferredScrollBehavior } from '../shared/dom-security';
+
 import { getCurrentStep, setCurrentStep } from './state-access';
 import {
   completeBtn,
@@ -135,12 +136,12 @@ export function goToNextStep() {
         if (isValid) {
             changeStep(getCurrentStep() + 1);
         } else {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
         }
     } catch (error) {
         console.error("Error in goToNextStep:", error);
         showError('Error moving to next step: ' + (error instanceof Error ? error.message : String(error)));
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
     }
 }
 

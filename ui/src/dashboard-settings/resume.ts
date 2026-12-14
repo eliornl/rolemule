@@ -65,3 +65,33 @@ export async function handleResumeUpload(input: HTMLInputElement): Promise<void>
   }
   input.value = '';
 }
+
+export async function deleteStoredResume(): Promise<void> {
+  const showConfirm = window.showConfirm;
+  if (showConfirm) {
+    const confirmed = await showConfirm({
+      title: 'Delete Stored Resume',
+      message: 'This permanently deletes the resume file stored on this instance. Your parsed profile fields stay as they are.',
+      confirmText: 'Delete Resume',
+      type: 'danger',
+    });
+    if (!confirmed) return;
+  }
+  try {
+    const response = await fetch(`${getApiBase()}/profile/resume`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${getAuthToken()}` },
+    });
+    redirectIfUnauthorized(response);
+    if (response.status === 404) {
+      showAlert('No stored resume to delete.', 'info');
+      return;
+    }
+    if (!response.ok) throw new Error('Failed to delete stored resume');
+    showAlert('Stored resume deleted.', 'success');
+  } catch (error) {
+    const err = error as Error;
+    console.error('Error deleting stored resume:', err);
+    showAlert(err.message || 'Could not delete stored resume.', 'danger');
+  }
+}

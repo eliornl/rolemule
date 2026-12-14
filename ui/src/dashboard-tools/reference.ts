@@ -33,7 +33,11 @@ function displayReferenceResult(data: Record<string, unknown>): void {
   }
 
   const timeEl = el('followUpTimeline');
-  if (timeEl) timeEl.textContent = String(data.follow_up_timeline ?? '');
+  if (timeEl) {
+    const gen = data.generated_at ? new Date(String(data.generated_at)) : null;
+    timeEl.textContent = String(data.follow_up_timeline ?? '') +
+      (gen && !Number.isNaN(gen.getTime()) ? ` · Generated ${gen.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : '');
+  }
 
   showOutput('referenceOutput');
 }

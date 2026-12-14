@@ -166,9 +166,19 @@
     if (!html) return '';
     var s = String(html);
     try {
-      var d = document.createElement('div');
-      d.innerHTML = s;
-      return (d.innerText || d.textContent || '').trim();
+      // Parse inertly (no element creation in the host page): DOMParser
+      // documents don't execute scripts or load subresources, and we strip
+      // script/style + event-handler attributes before reading text.
+      var doc = new DOMParser().parseFromString(s, 'text/html');
+      doc.querySelectorAll('script, style, iframe, object, embed, form').forEach(function (el) { el.remove(); });
+      doc.querySelectorAll('*').forEach(function (el) {
+        Array.from(el.attributes).forEach(function (attr) {
+          if (/^on/i.test(attr.name) || attr.name === 'href' || attr.name === 'src') {
+            el.removeAttribute(attr.name);
+          }
+        });
+      });
+      return (doc.body.textContent || '').trim();
     } catch (e) {
       return s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     }
