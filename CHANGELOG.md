@@ -7,25 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.0.0] - 2026-05-29
+## [Unreleased]
 
-### Added
+### Removed
 
-#### Chrome Extension v2.0.0 — Hybrid form autofill ("Match Form To Profile")
+#### PostHog analytics & cookie consent
 
-**`POST /api/v1/extension/autofill/map`** maps visible application fields to profile data using an LLM, then merges **`api/extension_autofill_rules.py`** deterministic assignments that override the model on known labels (name, email, phone, country, location, work authorization, visa sponsorship, screening Yes/No, work-location acknowledgements, education blocks, consent checkboxes, and more). Cached responses are re-merged on replay so rules stay authoritative.
+All PostHog analytics removed (self-hosted-only product surface): `POSTHOG_*` settings, the `ui/src/analytics/` + `ui/src/cookie-consent/` bundles and entries, the consent banner/modal, and the conditional PostHog CSP hosts. Nothing leaves the instance except calls to the user-selected AI provider. Existing `POSTHOG_*` env vars are now ignored.
 
-**`extension/lib/form-autofill.js`** deep-scrolls long application pages, serializes combobox options, re-scans and rematches by label before apply, and uses dedicated paths for Yes/No comboboxes, acknowledgement dropdowns, and applicant location fields. The popup can attach a stored resume file after text fields are filled. Integration tests in **`tests/test_api/test_extension_autofill.py`**.
+#### Vertex AI Gemini backend
 
-#### Profile — work authorization, visa sponsorship, stored resume
-
-Profile setup adds **work authorization** (radio), **visa sponsorship** (checkbox), contact fields, and resume upload persisted for extension autofill (**`utils/user_resume_storage.py`**). Migrations **`021`** / **`022`**. Degree alias helper for education combobox matching (**`utils/degree_aliases.py`**).
-
-### Changed
-
-- Chrome extension **manifest**, popup footer, and landing mockup version → **2.0.0**.
-
----
+`USE_VERTEX_AI` / `VERTEX_AI_PROJECT` / `VERTEX_AI_LOCATION` removed. Gemini always runs via Google AI Studio with a BYOK (or server) API key; instances that relied on Vertex/ADC must add a Gemini API key per user in **Settings → AI Setup**. The `use_vertex_ai` / `server_has_key` fields are gone from the API-key status response.
 
 ## [2.1.0] - 2026-12-13
 
@@ -33,7 +25,7 @@ Profile setup adds **work authorization** (radio), **visa sponsorship** (checkbo
 
 #### Rebrand — ApplyPilot → RoleMule
 
-Product display name is now **RoleMule** (tagline: **One mule for every role.**). CLI entry point `rolemule`, client package `rolemule_client` / `RoleMuleClient`, PAT prefix `rm_pat_`, localStorage `rolemule_*`, and WS bus `rolemule:ws`. Favicon / navbar / extension icons use the mule mark (`docs/rolemule-icon.png`). **Postgres DB user/name stays `applypilot`** so existing `DATABASE_URL` values keep working. GitHub repo renamed: `eliornl/applypilot` → `eliornl/rolemule`.
+Product display name is now **RoleMule** (tagline: **One mule for every role.**). CLI entry point `rolemule`, client package `rolemule_client` / `RoleMuleClient`, PAT prefix `rm_pat_`, localStorage `rolemule_*`, and WS bus `rolemule:ws`. Favicon / navbar / extension icons use the mule mark (`docs/rolemule-icon.png`). GitHub repo renamed: `eliornl/applypilot` → `eliornl/rolemule`.
 
 #### Landing page — feature catch-up
 
@@ -68,7 +60,7 @@ Timed conversational practice on the application detail page (**9th tab**, after
 - **`rolemule_client/`** — sync httpx resource layer; **`tests/test_cli/`** (**354** mocked tests, CI `cli-tests` job) + **`tests/test_cli_integration/`** (**6** ASGI tests in `python-tests` job).
 - **Post-v1 CLI:** personal access tokens (`auth token create|list|revoke`, **`--save`**), `apps show`, `workflow results --out|--out-dir`, `workflow watch`, `config` subcommands, pager (`--no-pager`), `--confirm` on resume/api-key delete.
 - **API:** `POST/GET/DELETE /api/v1/auth/tokens`, `GET /api/v1/applications/{id}`; migration `20260708_024` (`personal_access_tokens` table).
-- **Docs:** [docs/cli-reference.md](docs/cli-reference.md), README CLI quick start, USER_GUIDE CLI section, [docs/cli-implementation-plan.md](docs/cli-implementation-plan.md), `.cursor/rules/cli.mdc` / `.claude/rules/cli.mdc`.
+- **Docs:** [docs/cli-reference.md](docs/cli-reference.md), README CLI quick start, USER_GUIDE CLI section, `.cursor/rules/cli.mdc` / `.claude/rules/cli.mdc`.
 - **Shell completion:** `rolemule --install-completion bash|zsh|fish`.
 - **Optional live smoke:** `scripts/cli_smoke.sh`.
 
@@ -493,6 +485,26 @@ The sort `<select>` in the dashboard filter bar was set to `min-width: 0; flex-s
 
 #### XSS — All `innerHTML` Notification Paths
 All `innerHTML` paths that accepted API data, LLM output, or user input without escaping have been corrected across `app.js`, `dashboard-*.js`, `auth-*.js`, and `profile.js`.
+
+---
+
+## [2.0.0] - 2026-05-29
+
+### Added
+
+#### Chrome Extension v2.0.0 — Hybrid form autofill ("Match Form To Profile")
+
+**`POST /api/v1/extension/autofill/map`** maps visible application fields to profile data using an LLM, then merges **`api/extension_autofill_rules.py`** deterministic assignments that override the model on known labels (name, email, phone, country, location, work authorization, visa sponsorship, screening Yes/No, work-location acknowledgements, education blocks, consent checkboxes, and more). Cached responses are re-merged on replay so rules stay authoritative.
+
+**`extension/lib/form-autofill.js`** deep-scrolls long application pages, serializes combobox options, re-scans and rematches by label before apply, and uses dedicated paths for Yes/No comboboxes, acknowledgement dropdowns, and applicant location fields. The popup can attach a stored resume file after text fields are filled. Integration tests in **`tests/test_api/test_extension_autofill.py`**.
+
+#### Profile — work authorization, visa sponsorship, stored resume
+
+Profile setup adds **work authorization** (radio), **visa sponsorship** (checkbox), contact fields, and resume upload persisted for extension autofill (**`utils/user_resume_storage.py`**). Migrations **`021`** / **`022`**. Degree alias helper for education combobox matching (**`utils/degree_aliases.py`**).
+
+### Changed
+
+- Chrome extension **manifest**, popup footer, and landing mockup version → **2.0.0**.
 
 ---
 

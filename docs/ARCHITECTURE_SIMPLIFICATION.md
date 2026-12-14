@@ -1,6 +1,6 @@
 # RoleMule — Architecture Simplification Proposal
 
-> **Scope note:** this document is a **future product-scope proposal** (it removes features and UI tabs). The current effort is **infra-only**: every feature, tab, and flow stays. For the immediate plan, see [`SELF_HOST_INFRA_PLAN.md`](SELF_HOST_INFRA_PLAN.md).
+> **Scope note:** this document is a **future product-scope proposal** (it removes features and UI tabs). The current effort is **infra-only**: every feature, tab, and flow stays. For the shipped self-hosted build, see [`SELF_HOSTING.md`](SELF_HOSTING.md).
 
 **Status:** proposal only — no code changes in this document.
 **Goal:** make RoleMule something a non-technical person can run and understand in under five minutes, without giving up the core product: *paste a job, understand your fit, get tailored application documents, track the application.*
@@ -9,23 +9,23 @@
 
 ## 1. Where the complexity actually is
 
-The infrastructure layer has already been simplified (SQLite default, `REDIS_URL=""`, in-process KV, PostHog off, single container). The remaining complexity is **product surface area and the plumbing every feature drags with it**.
+The infrastructure layer has already been simplified (SQLite-only, in-process LocalKV, PostHog off by default, single container). The remaining complexity is **product surface area and the plumbing every feature drags with it**.
 
-Measurements from the current tree:
+Measurements from the current tree (2026-12):
 
 | Area | Current |
 |---|---|
-| Python application code | ~46,700 LOC |
-| Python tests | ~58,200 LOC, 168 test files |
-| Playwright suite | ~21,300 LOC, 29 spec files, 1,375 tests |
+| Python application code | ~51,000 LOC |
+| Python tests | ~68,100 LOC, 191 test files |
+| Playwright suite | ~21,000 LOC, 29 spec files, 1,461 chromium tests (7,341 all projects) |
 | TypeScript frontend | ~20,000 LOC |
 | API handlers | 94 route decorators, mounted twice (`/api/v1` + legacy `/api`) |
-| Database tables | 6 |
-| Alembic migrations | 27 |
-| Pinned Python packages | 85 (27 direct) |
+| Database tables | 7 |
+| Alembic migrations | 0 (removed; `models/schema_version.py`, `CURRENT_VERSION` 3) |
+| Pinned Python packages | 77 (26 direct) |
 | Agent modules | 16 (5 core + 4 standalone features + 6 tools + 1 internal evaluator) |
 | Application detail page | 10 tabs, 5,303-line template |
-| Cache module | 1,886 LOC with per-feature helpers in 46 importing files |
+| Cache module | 1,867 LOC with per-feature helpers |
 | Auth API | 2,403 LOC (OAuth, verification, reset, PAT, lockout, refresh) |
 
 Every optional feature is not "one more agent". It is a multiplicative stack:
@@ -40,8 +40,8 @@ That is why the app feels heavy even after Redis and Postgres are gone.
 The deployment path is also still a developer path:
 
 ```
-install Docker -> install make/just -> clone repo -> make start
--> .env with 136 lines -> create account -> complete profile
+install Docker -> docker run (one command, no clone, no .env)
+-> open http://localhost:8000 -> create account -> complete profile
 -> pick provider -> paste key -> finally analyze a job
 ```
 
@@ -110,7 +110,7 @@ rolemule/
   web/                   # templates + static/dist
 ```
 
-Target: **~5,000–7,000 LOC of application code**, down from ~46,700.
+Target: **~5,000–7,000 LOC of application code**, down from ~51,000.
 
 ---
 
@@ -176,10 +176,10 @@ docker compose up -d
 
 `WorkflowSession` is a god-row:
 
-- 15 JSON columns, including `user_data` (a full profile snapshot per run) and the job text.
+- 14 JSON columns, including `user_data` (a full profile snapshot per run) and the job text.
 - It is 1:1 with `JobApplication` in practice, but joined through `session_id`.
-- Agent bookkeeping (`agent_status`, `completed_agents`, `failed_agents`, timings) duplicates information already implied by a status.
-- `match_score` exists on `JobApplication` *and* inside `profile_matching`.
+- Agent bookkeeping (`agent_status`, phase, timings) duplicates information already implied by a status (completed/failed agent lists are already derived in `to_dict()`, not stored).
+- `match_score` is already derived from `profile_matching` (no stored column) — but the score is still one opaque LLM number.
 - Four columns exist only for optional features (`cv_optimization`, `mock_interview`, `hiring_outreach`, `interview_prep`).
 
 The schema is not the main complexity, but merging sessions into applications removes an entire concept from the API, UI, CLI, and tests.
@@ -300,9 +300,9 @@ There is one conditional gate and one fan-out. There are no cycles, no checkpoin
 
 LangGraph is not buying anything here. It costs:
 
-- ~2,100 LOC (`job_application_workflow.py` + `state_schema.py`)
+- ~2,200 LOC (`job_application_workflow.py` (1,536) + `state_schema.py` (660))
 - 8 transitive packages (`langgraph`, `langgraph-checkpoint`, `langgraph-prebuilt`, `langgraph-sdk`, `langchain-core`, `langchain-protocol`, `langsmith`, plus utilities)
-- a 606-line `WorkflowState` TypedDict and a pile of dataclasses that must be kept in sync
+- a 660-line `state_schema.py` of TypedDict channels and dataclasses that must be kept in sync
 - indirection that makes a linear pipeline harder to read and debug
 
 ### Replacement
@@ -367,7 +367,7 @@ Store component scores. The UI can explain *why* the score is 72%. Tests can ass
 
 The dashboard and interview-prep client already have polling fallbacks. The only true streaming feature is the mock interview. If mock interview is removed, the WebSocket layer can go:
 
-- delete `api/websocket.py` (1,025 LOC)
+- delete `api/websocket.py` (1,063 LOC)
 - delete 15 broadcast helpers
 - delete WS token-in-query auth exception
 - delete WS client stores/filters/tests
@@ -377,7 +377,7 @@ For a single-user local app, polling is simpler and has no reconnect/backpressur
 
 ### Caching and rate limiting
 
-- Replace 1,886-line `utils/cache.py` with:
+- Replace 1,867-line `utils/cache.py` with:
   - one `analysis_cache(key_hash, value, expires_at)` table, or no cache at all;
   - an in-memory login-attempt counter for server mode;
   - no per-feature generating/running flags — status columns replace them.
@@ -395,7 +395,7 @@ Keep three adapters, collapse the plumbing:
 | `OpenAICompatibleAdapter` | OpenAI, Ollama, OpenRouter, LM Studio |
 | `AnthropicAdapter` | Anthropic (optional extra) |
 
-Target: one `generate_json(schema, prompt)` and one `generate_text(prompt)` per adapter, ~500 LOC total. Current `utils/llm/` is ~3,100 LOC plus 455 LOC of context/parsing helpers.
+Target: one `generate_json(schema, prompt)` and one `generate_text(prompt)` per adapter, ~500 LOC total. Current `utils/llm/` is ~5,100 LOC plus ~320 LOC of context/parsing helpers (facade, context, preferences).
 
 Rules:
 
@@ -503,11 +503,11 @@ Collapse the dual pipeline:
 | PostHog + consent | **Remove** | No analytics by default, so no consent flow. |
 | Funnel stats | **Remove** | SaaS vanity. |
 | Legacy `/api` mounts | **Remove** | No external clients need them after CLI/extension split. |
-| LangGraph | **Remove** | Linear pipeline; see §6. |
-| Redis / cache.py | **Remove** | SQLite + in-memory; see §6. |
-| PostgreSQL / asyncpg / JSONB | **Remove from supported surface** | SQLite only; keep SQLAlchemy so a future fork can add Postgres. |
-| Alembic | **Remove** | `create_all` + `user_version` for fresh installs; import script for v1 data. |
-| LibreOffice / ODT | **Remove** | DOCX + browser print-to-PDF cover the use case. |
+| LangGraph | **Keep** (decided 2026-12-13) | Modernized in place; see §6. |
+| Redis / cache.py | **Removed** | In-process LocalKV now; see §6. |
+| PostgreSQL / asyncpg / JSONB | **Removed from supported surface** | SQLite only; keep SQLAlchemy so a future fork can add Postgres. |
+| Alembic | **Removed** | `create_all` + `user_version` (`models/schema_version.py`) for fresh installs and upgrades. |
+| LibreOffice / ODT | **Removed from image** | Built-in ODT exporter (odfpy) is the usual path; DOCX is the fallback. |
 | `site/` + pages workflow + clone-stats | **Move out / delete** | Not part of the product runtime. |
 
 Expected result: ~10,000 LOC of feature code and ~40,000 LOC of tests removed before the core rewrite even starts.
@@ -532,7 +532,7 @@ Keep: TypeScript, Vite, Vitest.
 
 ### Image size
 
-Current final stage carries `libpq5`, `libreoffice-writer`, `fonts-liberation`, `curl`, and a full Python user install. Dropping LibreOffice/libpq alone removes hundreds of MB and most of the build time.
+The current final stage already ships without LibreOffice, libpq, or curl (ODT export uses the pure-Python odfpy path; see `Dockerfile`). Remaining bulk is the full Python user install.
 
 ---
 
@@ -541,7 +541,7 @@ Current final stage carries `libpq5`, `libreoffice-writer`, `fonts-liberation`, 
 ### Current
 
 - 7+ jobs: lint, Python tests at **97% coverage**, frontend build, security grep, CLI tests + CLI ASGI tests, dependency audit, conditional E2E smoke.
-- 58k LOC Python tests, 21k LOC Playwright across 1,375 tests.
+- 68k LOC Python tests, 21k LOC Playwright across 1,461 chromium tests (7,341 all projects).
 - Separate CLI integration suite.
 
 ### Target
@@ -562,7 +562,7 @@ Test strategy after the rewrite:
 - Schema/validation tests for each agent output.
 - API contract tests for the ~18 endpoints.
 - Score arithmetic tests with fixture requirements.
-- 20 end-to-end tests, not 1,380.
+- 20 end-to-end tests, not 1,461.
 - No tests for deleted features.
 
 ---
@@ -587,7 +587,7 @@ Copy the valuable assets — the five core prompts/agents, resume parsing, DOCX 
 - No risk of half-deleted references, stale tests, or hidden coupling.
 - Cost: reimplementing profile/settings UI, plus a one-time data importer.
 
-Given the current ratio (46k app LOC for a 5-step pipeline), Option B is likely cheaper than carefully untangling Option A.
+Given the current ratio (51k app LOC for a 5-step pipeline), Option B is likely cheaper than carefully untangling Option A.
 
 ### Risks
 

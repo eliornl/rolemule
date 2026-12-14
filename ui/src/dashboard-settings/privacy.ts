@@ -1,5 +1,5 @@
 import {
-  clearLocalStoragePreservingConsent,
+  clearLocalStorage,
   getApiBase,
   getAuthToken,
 } from '../shared/auth';
@@ -198,7 +198,7 @@ async function performAccountDeletion(password: string): Promise<void> {
       body: JSON.stringify({ password }),
     });
     if (response.ok) {
-      clearLocalStoragePreservingConsent();
+      clearLocalStorage();
       window.location.href = '/auth/login?account_deleted=1';
     } else {
       const data = (await response.json().catch(() => ({}))) as {

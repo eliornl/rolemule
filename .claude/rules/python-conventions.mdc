@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Python Conventions
 
-Match the file you're editing — the tree is mixed-style and both styles are live: legacy `List/Dict/Optional` (`models/database.py`) alongside modern `dict[str,str]`/`set | None` (`utils/json_utils.py`). New modules: `from __future__ import annotations`. Do not impose docstring-everything or all-annotated absolutism the codebase doesn't follow. File organization follows the module's domain (section banners like `utils/auth.py`'s), not a fixed template. SQLite only — never write "PostgreSQL session" in docstrings.
+Match the file you're editing — the tree is mixed-style and both styles are live: legacy `List/Dict/Optional` (`models/database.py`) alongside modern forms (`dict[str, str]` in `utils/runtime_secrets.py`, `set | None` in `utils/json_utils.py`). New modules: `from __future__ import annotations`. Do not impose docstring-everything or all-annotated absolutism the codebase doesn't follow. File organization follows the module's domain (section banners like `utils/auth.py`'s), not a fixed template. SQLite only — never write "PostgreSQL session" in docstrings.
 
 ## Endpoint skeleton
 ```python
@@ -26,9 +26,9 @@ async def create_thing(payload: ThingCreate, user=Depends(get_current_user), db=
 ```
 - Logging: `%s` placeholders + `sanitize_log_value()` on all dynamic values — **no f-string logging anywhere** (canonical: `logging-patterns.mdc`). CodeQL requires call-site sanitization (`codeql-security-scanning.mdc`).
 - `logger` (stdlib) vs `StructuredLogger`: the latter has only `log_*` helpers — no `.info/.error` passthrough. Workflow code uses `structured_logger.log_agent_start/complete/error`.
-- Nullable PATCH fields: test `request.model_fields_set`, not `is not None` — explicit `null` must be able to clear (`api/profile.py`).
+- PATCH null-clearing is **field-scoped, not universal**: only `preferred_provider`/`preferred_model` use `model_fields_set` so explicit `null` clears them (`api/profile.py`); other prefs fields use `is not None` (null does not clear). Match the field's existing idiom.
 
-## Silent handlers — never bare `pass`
+## Silent handlers — no new bare `pass` (one legacy site exists)
 Always log. The one sanctioned shape is parse-skip with a debug log:
 ```python
 try:
@@ -37,15 +37,15 @@ except ValueError:
     logger.debug("Skipping unparseable item: %s", sanitize_log_value(str(item)), exc_info=True)
     continue
 ```
-Rollback-failure logs also take `exc_info=True` (pattern: `models/schema_version.py`).
+Rollback-failure logs should take `exc_info=True` (correct pattern: `models/schema_version.py`; several older sites in `api/workflow.py` log without it — don't copy those). One legacy bare `pass` parse-skip exists at `api/profile.py` — flagged debt, not a pattern.
 
 ## Datetime
 - `datetime.strptime(...)` → `.replace(tzinfo=timezone.utc)` before any comparison. Never `datetime.utcnow()`; use `datetime.now(timezone.utc)`.
-- SQLite returns naive datetimes: normalize via `_as_aware_utc` / serialize with `isoformat_utc()` (`utils/json_utils.py`) — details in `database-patterns.mdc`.
+- SQLite returns naive datetimes: normalize via `_as_aware_utc` (`utils/personal_access_tokens.py`) / serialize with `isoformat_utc()` (`utils/json_utils.py`) — details in `database-patterns.mdc`.
 
 ## Pydantic v2 validators
-API models: module-level validator functions assigned via `@field_validator` (CodeQL). Never `@validator("field") def validate_x(cls, v)`. (Decorator form exists in `config/settings.py` and a few models — match the surrounding file; the ban is on the v1 `@validator` API.) Rule: `codeql-security-scanning.mdc`.
+Preferred: module-level validator functions assigned via `@field_validator` (CodeQL-scoped). Never `@validator("field") def validate_x(cls, v)` (v1 API). Decorator-form validators do exist live (`config/settings.py`, `api/extension_autofill_models.py`, `api/mock_interview.py`) — module-level is the preference for new API models, not a tree-wide fact; match the surrounding file. Rule: `codeql-security-scanning.mdc`.
 
 ## Background tasks & LLM calls
 - `get_session()` (canonical; `get_db_session()` also exists — prefer `get_session`), top-level: `await report_exception(exc, user_id=user_id)` + `exc_info=True` logging. Full pattern: `rolemule-core.mdc`.
-- Every `run_in_executor` LLM call wrapped in `asyncio.wait_for()` — neither template above shows this; add it wherever an executor LLM call is written (`llm-integration.mdc`).
+- Non-streaming executor LLM calls wrapped in `asyncio.wait_for()` (`llm-integration.mdc` — Gemini streaming is the exception: timeout on `queue.get()`, no `wait_for` around the worker).

@@ -12,7 +12,7 @@ Implementation: `main.py` `configure_middleware` + settings validators. This fil
 Standard set (e.g. `X-Content-Type-Options`, `X-Frame-Options`/frame protections, `Referrer-Policy`, `Permissions-Policy`, HSTS in production) — exact current list in `main.py` `security_headers_middleware`. Never weaken via page-level overrides.
 
 ## CSP (nonce-based; no `'unsafe-inline'` for script/style)
-Directives in `main.py` (read before editing — the list is long): `default-src 'self' blob:`, `script-src 'self' nonce-…`, `style-src 'self' nonce-…`, `font-src …`, `img-src 'self' data: https:`, `connect-src 'self' ws: wss:` (+ PostHog hosts **only** when `posthog_enabled`), `frame-src 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, prod-only `upgrade-insecure-requests`.
+Directives in `main.py` (read before editing — the list is long): `default-src 'self' blob:`, `script-src 'self' nonce-…`, `style-src 'self' nonce-…`, `font-src …`, `img-src 'self' data: https:`, `connect-src 'self' ws: wss:`, `frame-src 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, prod-only `upgrade-insecure-requests`.
 Template rules (non-negotiable):
 - Every inline `<script>`/`<style>` carries `nonce="{{ request.state.csp_nonce | default('') }}"` — both script-src and style-src are nonce-gated; a bare tag is silently blocked.
 - Never `style="..."` attributes (CSP-blocked) — use CSS classes. JS `element.style.*` assignments are **not** governed by style-src.
@@ -20,18 +20,18 @@ Template rules (non-negotiable):
 - `.is-hidden { display: none }` must **never** gain `!important` (JS shows elements via inline `style.display`). If a page `<style>` sets `display` on a class, add the two-class companion `.that-class.is-hidden { display: none }` (specificity 0,2,0 beats the page rule) in the same block. CSS class inventory: `app.css` + `frontend-js-strict.mdc` — not restated here.
 
 ## CORS
-Explicit origins only. The settings validator (`config/settings.py`) rejects any origin not starting `http://`/`https://` at load — `*` is rejected in **every** environment, not just production. CORS headers list: `frontend-build-pipeline.mdc`/`settings-and-env.mdc` pointers only; canonical values in settings + `main.py` `CORSMiddleware`.
+Explicit origins only. The settings validator (`config/settings.py`) rejects non-`http(s)://` origins **and `*` on both the string and list paths** (list entries are stripped, empties dropped). `allowed_hosts` likewise rejects `*` on both paths and falls back to `["localhost", "127.0.0.1"]` when empty. CORS headers list: `frontend-build-pipeline.mdc`/`settings-and-env.mdc` pointers only; canonical values in settings + `main.py` `CORSMiddleware`.
 
 ## Global API rate limiting (middleware)
-100/min, key `api:{sha256(token)[:16]}` or `api:{client_ip}` (`request.client.host` **only** — never trust `X-Forwarded-For`). Prefix-matched skip-list: health, ws, login, register. **Disabled entirely when `settings.testing`**. Responses carry `X-RateLimit-Limit/Remaining/Reset`; 429 shape in `main.py`. Per-endpoint limits: endpoint files (`caching-redis.mdc` for mechanism).
+100/min, key `api:{sha256(full Authorization header incl. "Bearer ")[:16]}` or `api:{client_ip}` (`request.client.host` **only** — never trust `X-Forwarded-For`). Prefix-matched skip-list (v1 login/register only — legacy `/api/auth/login` is **not** skipped; ws prefix is `/api/ws/`). **Disabled entirely when `settings.testing`**. Responses carry `X-RateLimit-Limit/Remaining/Reset`; 429 shape in `main.py`. Per-endpoint limits: endpoint files (`caching-redis.mdc` for mechanism).
 
 ## Request size limit
-Inspects the `Content-Length` **header only** (`main.py`) — absent/chunked bodies are not measured. Don't claim body-size enforcement beyond that.
+Enforced by the pure-ASGI `RequestBodySizeLimitMiddleware` (`main.py`, module-level): invalid `Content-Length` → 400, declared or **actual streamed** bytes over 10 MB → 413 (chunked bodies and lying headers included). The body is buffered up to the cap and replayed untouched; non-HTTP scopes pass through. Tests: `tests/test_api/test_body_size_limit.py`.
 
 ## Middleware stack — add order (`main.py`, last added = outermost = runs first)
 1. `RequestLoggingMiddleware` 2. `SlowRequestMiddleware` 3. `security_headers_middleware` 4. `api_version_header_middleware` (`X-API-Version: 1` on `/api/v1/`) 5. `api_legacy_deprecation_middleware` (`Deprecation`/`Sunset`/`Link` on legacy `/api/…`) 6. `request_size_limit_middleware` 7. `api_rate_limit_middleware` 8. `maintenance_mode_middleware` 9. `CORSMiddleware` 10. `TrustedHostMiddleware`.
 ⚠️ Reading this top-down as execution order is wrong: TrustedHost/CORS execute **first**.
-TrustedHost always appends `localhost`/`127.0.0.1` (+ `0.0.0.0` when not production; localhost-only fallback on config error in production).
+TrustedHost appends `localhost`/`127.0.0.1` (+ `0.0.0.0` when not production) **only inside the non-empty-hosts branch** — an empty list adds no middleware at all. Production config-error fallback is `["localhost", "127.0.0.1"]`.
 
 ## Maintenance mode
-Middleware returns **JSON 503 + `Retry-After: 300`** for API paths, HTML page for browsers. Bypass is an **exact list** in `utils/maintenance.py` (health/ready, `/static/`, `/favicon.ico`, auth verify paths, only `/api/v1/admin/maintenance`, …) — read it before adding bypasses; it is not a blanket prefix. State is in-process `LocalKV` (single-process assumption — `caching-redis.mdc`).
+Middleware returns **JSON 503 + `Retry-After: 300`** for API paths, HTML page for browsers. Bypass is an **explicit list matched by `startswith`** in `utils/maintenance.py` (health/ready, `/static/`, `/favicon.ico`, auth verify paths, `/api/v1/admin/maintenance`, …) — prefix semantics mean a `/api/v1/admin/maintenance…`-prefixed variant also bypasses; read the list before adding entries and don't widen prefixes casually. State is in-process `LocalKV` (single-process assumption — `caching-redis.mdc`).

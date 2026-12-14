@@ -36,15 +36,12 @@ test.describe('Profile Setup', () => {
     await expect(page).toHaveURL(/profile\/setup/);
     
     // Handle cookie consent if present
-    await profilePage.handleCookieConsent();
-    
     // Should show profile setup page elements
     const pageHeading = page.getByRole('heading', { name: 'Complete Your Profile' });
     await expect(pageHeading).toBeVisible({ timeout: 5000 });
   });
   
   test('should skip resume upload and proceed to manual entry', async ({ page: _page }) => {
-    await profilePage.handleCookieConsent();
     await profilePage.skipResumeUpload();
     
     // Should now see basic info form or next step
@@ -73,7 +70,6 @@ test.describe('Profile Setup', () => {
   });
   
   test('should add skills', async ({ page }) => {
-    await profilePage.handleCookieConsent();
     await profilePage.skipResumeUpload();
     
     // Navigate to skills step (step 3) - fill ALL required fields
@@ -125,7 +121,6 @@ test.describe('Profile Setup', () => {
   });
   
   test('should navigate back to previous step', async ({ page }) => {
-    await profilePage.handleCookieConsent();
     await profilePage.skipResumeUpload();
     
     // Fill ALL required basic info fields
@@ -197,8 +192,6 @@ test.describe('Profile Management', () => {
       await settingsPage.navigate();
       
       // Handle cookie consent if present
-      await settingsPage.handleCookieConsent();
-      
       // Click on Privacy tab to find export button
       const privacyTab = page.locator('a[data-section="privacy"], .settings-nav a:has-text("Privacy")');
       await privacyTab.click();
@@ -233,8 +226,6 @@ test.describe('Profile Management', () => {
       await settingsPage.navigate();
       
       // Handle cookie consent if present
-      await settingsPage.handleCookieConsent();
-      
       // Click on API Keys tab
       const apiKeysTab = page.locator('a[data-section="apiKeys"], .settings-nav a:has-text("AI Setup")');
       await apiKeysTab.click();

@@ -13,21 +13,21 @@ Canonical split: LLM mechanics (resolver, timeouts, grounding, streaming, caps) 
 - Nodes return **partial updates** (never mutate input `state`); channel reducers mirror in `_apply_update`; parallel branches run `save_state=False` and join at `documents_join` — **both must succeed**.
 - Gate: score < threshold **or** recommendation ∈ {NOT_RECOMMENDED, WEAK_MATCH, UNKNOWN}; no profile-matching result ⇒ gate skipped. Default threshold 0.5. Gate + deferred documents are `interrupt()` pauses, `thread_id == session_id`, SQLite checkpointer; legacy paused sessions seeded via `_seed_thread_from_db`; terminal threads cleaned up (`_cleanup_thread_if_terminal`).
 - **Any single agent failure fails the run**: `_error_handler_node` nulls all five outputs (plain user-facing strings, no `[agent]` prefix); `_save_workflow_state` also nulls on `failed` via plain top-level assignment (mutable JSON auto-tracks — **no `flag_modified` needed there**, incl. `agent_durations`). Dashboard visibility: `rolemule-core.mdc`.
-- Invocation: `agent.process(state, ctx)` with `ctx = runtime.context` via `_execute_agent_node(...)`. **BYOK key lives only in `WorkflowContext` — never in `WorkflowState`/checkpoints.**
+- Invocation: `agent.process(state, ctx)` with `ctx = runtime.context` via `_execute_agent_node(...)`. **BYOK key lives in `WorkflowContext`, never in `WorkflowState`/checkpoints** (one legacy direct-caller fallback remains in the resolver: `state.get("user_api_key")` — workflow path doesn't use it).
 - Analyzer captures `additional_locations` (capture-all). Company Research unnamed-employer context: `_format_job_context_for_research` (renamed — old name dead).
 
 ## BYOK (canonical snippet in `llm-integration.mdc`)
-Workflow agents: `resolve_llm_context(state, ctx)`. Standalone agents: readiness via `require_user_llm_context` / `load_preferred_model(..., has_credentials=True)` at call sites — Ollama honors the model even with no key; only Vertex ignores it. Feature files state only their endpoint's gate ordering.
+Workflow agents: `resolve_llm_context(state, ctx)`. Standalone agents: readiness via `require_user_llm_context` / `load_preferred_model(..., has_credentials=True)` at call sites — Ollama honors the model even with no key. Feature files state only their endpoint's gate ordering.
 
 ## Two-phase background pattern (standalone/on-demand — canonical here)
 No DB session is held during the LLM call, in all three background features:
-1. **Load** (short `get_session()`): deepcopy inputs, close session.
-2. **Compute** off-DB: acquire generating lock (LocalKV `SET NX`, TTL per feature) → 409 `RESOURCE_CONFLICT` (`RES_3003`, not 3001) if held; ownership/exists checks **before** lock/cache per feature order.
+1. **Load** (short `get_session()`): deepcopy inputs (interview/hiring; CV takes references — no deepcopy), close session.
+2. **Compute** off-DB: generating lock is claimed in the **HTTP handler** (LocalKV `SET NX`, TTL per feature) → 409 `RESOURCE_CONFLICT` (`RES_3003`, not 3001) if held; ownership/exists checks **before** lock/cache per feature order. The claim is **not** passed to the background task.
 3. **Persist**: fresh `get_session()`, `update().values(...)` (no in-place JSON mutation ⇒ no `flag_modified` on this path), sanitize before store (`sanitize_llm_output` recursive where the feature does so).
-Always: lock released in `finally` guarded by claimed-flag; top-level `except` → `await report_exception(exc, user_id=user_id)` + `exc_info=True` logging; error broadcast guarded (`if user_id:`). Stampede (shared computes): return partials (`{"job_analysis": cached}`), never mutate-and-return input; helper in `caching-redis.mdc`.
+Always: background clears the lock **unconditionally in `finally`** (all three features — no claimed-flag; that guard is only for the stampede compute lock in `caching-redis.mdc`); top-level `except` → `await report_exception(exc, user_id=user_id)` + `exc_info=True` logging; error broadcast guarded `if user_id:` (interview/hiring — CV instead falls back `ws_user_id = user_id or session_id` unconditionally). Stampede (shared computes): return partials (`{"job_analysis": cached}`), never mutate-and-return input; helper in `caching-redis.mdc`.
 
 ## Degraded ≠ failed
-Filtered/parse-error LLM results often return a **fallback payload with `cacheable=False`** instead of raising (Company Research; Profile Matching degraded UNKNOWN/0.0 is left untouched by deterministic overwrite). Never cache degraded results (`career-tools.mdc` flow) and never treat fallback returns as exceptions.
+Filtered/parse-error LLM results often return a **fallback payload with `cacheable=False`** instead of raising (Company Research; Profile Matching: filtered ⇒ UNKNOWN/0.0, parse-error ⇒ REVIEW_MANUALLY/0.0, and the deterministic overwrite guard keys on the `filtered`/`parse_error` flags — both shapes left untouched). Never cache degraded results (`career-tools.mdc` flow) and never treat fallback returns as exceptions.
 
 ## Company Research invariants (detail in `agents/company_research.py` + `workflows/state_schema.py`)
 - Usable-company-name gate (`_has_usable_company_name`): unnamed postings use the formatted job context, never a hallucinated employer; disambiguation (domain/industry/location) feeds the cache key (`caching-redis.mdc`).
@@ -38,7 +38,7 @@ Filtered/parse-error LLM results often return a **fallback payload with `cacheab
 Workflow-adjacent: `interview_prep`, `cv_optimizer_loop` + `hiring_manager` (separate file), `mock_interview`, `hiring_outreach`. Career tools (6) inherit **`CareerToolAgent._run`** (`agents/_career_tool_base.py`): BYOK as function locals never instance state, `client_getter=get_gemini_client` is the test-patch point, exceptions re-raised after `%s`-sanitized logging. (Extension autofill is an API endpoint, not an agent.)
 
 ## `years_experience` rule
-Total career years only — never domain tenure. Derive domain years from relevant history or omit numbers. All profile-consuming agents carry a version of this rule (texts vary per agent — shortened in places, e.g. mock interview); new agents must carry it, "verbatim everywhere" is not the current reality.
+Total career years only — never domain tenure. Derive domain years from relevant history or omit numbers. Carriers today: the five workflow agents plus interview-prep, mock-interview, hiring-outreach and (among career tools) salary-coach/job-comparison — texts vary per agent (shortened in places, e.g. mock interview). **Known gap:** the CV loop agents (`CVOptimizerAgent`, `CoverLetterFinalizer`, `HiringManagerAgent`) consume profile/CV data but do **not** carry the rule. New agents must carry it; "verbatim everywhere" is not the current reality.
 
 ## Preferences injection
 `workflow_preferences` (tone/resume length/provider/model) flows via ctx/resolver — mechanics in `llm-integration.mdc`; schema/defaults in `database-patterns.mdc`.

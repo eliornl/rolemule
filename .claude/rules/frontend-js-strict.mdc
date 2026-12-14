@@ -12,16 +12,16 @@ Strict TS (`ui/tsconfig.json`: strict, noImplicitAny, strictNullChecks). **Impor
 | Need | Import from |
 |---|---|
 | `escapeHtml, decodeEntities, sanitizeLogValue, stripHtmlForAlert, validateRelativeRedirectPath` | `ui/src/shared/dom-security.ts` (globals installed for landing/legacy) |
-| `getAuthToken, logout, clearLocalStoragePreservingConsent, getApiBase, getLoginUrl, requireLogin, isAuthenticated, clearAuthStorage` | `ui/src/shared/auth.ts` |
+| `getAuthToken, logout, clearLocalStorage, getApiBase, getLoginUrl, requireLogin, isAuthenticated, clearAuthStorage` | `ui/src/shared/auth.ts` |
 | `showConfirm` (typed; logs + returns `null` if unavailable) | `ui/src/shared/confirm.ts` — impl `shared/confirm-modal-impl.ts`, entry `pages/confirm-modal.ts` |
-| `notify` | `ui/src/shared/notify.ts` (BusEvents first, `danger→error`, `role="alert"`, errors never auto-dismiss) |
-| `APP_CONFIG` (`apiBase, loginUrl, posthogEnabled`) | `window.APP_CONFIG` (`base.html`) — no hardcoded URLs |
+| `notify` | `ui/src/shared/notify.ts` (BusEvents first, `danger→error`; `role="alert"` + errors-never-auto-dismiss hold **only on the `#alertContainer` fallback path** — when `window.app.showNotification` exists it auto-removes everything incl. errors at 5s with no role) |
+| `APP_CONFIG` (`apiBase, loginUrl`) | `window.APP_CONFIG` (`base.html`) — no hardcoded URLs |
 
-Local re-implementations still exist (dashboard-home, auth-register, several feature `notify.ts` files) — known drift; new code uses shared, and don't "fix" a page by copying its neighbor.
+Local variants still exist (auth-register's `showError/showSuccess/showInfo`, three feature `notify.ts` files) — known drift; dashboard-home imports shared `notify` (its local helper is `notifyReady`, not a re-implementation). New code uses shared; don't "fix" a page by copying its neighbor.
 API calls on dashboard pages: raw `fetch(\`${getApiBase()}/…\`, {headers: Authorization: Bearer …})`. `window.app`/`apiCall` exists **only on landing** (`pages/app.ts`); `shared/api.ts apiCall/apiJson` (401→clear+redirect, no refresh) currently has zero importers — don't present it as the pattern. Error payloads: check `message || detail || error`, and `error_code` where branching (e.g. `CFG_6001`).
 
 ## Escape/decode (canonical)
-- `escapeHtml()` (for `innerHTML` only): decode `&amp;` **FIRST** (looped ≤5× in real impl — `bleach` double-encodes `'` → `&#x27;` → `&amp;#x27;`), then `&#x27;/&#039;/&#39;/&apos;` (case-insensitive), `&quot;`, `&lt;`, `&gt;`, then re-encode.
+- `escapeHtml()` (for `innerHTML` only): decode `&amp;` **FIRST** (looped ≤5× in real impl — `bleach` double-encodes `'` → `&#x27;` → `&amp;#x27;`), then `&#x27;` (the **only** case-insensitive decode — `i` flag), `&#039;/&#39;/&apos;`, `&quot;`, `&lt;`, `&gt;` (all lowercase-only), then re-encode.
 - `.textContent` assignments of server strings: `decodeEntities()` only (textContent doesn't interpret entities; `escapeHtml` there double-encodes).
 - Redirects from URL params: `validateRelativeRedirectPath()` (relative-only, no `//`) — don't hand-roll regexes.
 - `sanitizeText()`: strip ASCII **control chars only** (preserve Unicode bullets) — `profile-setup/utils.ts`.
@@ -30,23 +30,23 @@ API calls on dashboard pages: raw `fetch(\`${getApiBase()}/…\`, {headers: Auth
 Never native `confirm()/alert()/prompt()`. Use `showConfirm()` with options (`requiredInput` for type-to-confirm, `cancelText`) from `shared/confirm.ts` — included globally via `base.html` for legacy scripts. `stripHtmlForAlert()` for alert text derived from server HTML.
 
 ## DOM / state / events structure (dominant module shape)
-Thin `pages/*.ts` entries (bootstrap only: `readyState`/DOMContentLoaded guard, `requireLogin()`, feature init) delegating to feature dirs. Within features: `state.ts` (mutable `let`s) + `state-access.ts` (getters/setters) + `dom.ts` (`el()/inputEl()/selectEl()` helpers). Timers: clear on teardown; the profile-setup page aborts its `pageAbortController` on `beforeunload`.
+Most `pages/*.ts` entries are thin bootstraps (`readyState`/DOMContentLoaded guard, `requireLogin()`, feature init) delegating to feature dirs — **exceptions:** `dashboard-home.ts` is a 1,242-line monolith, `auth-register.ts`/`auth-login.ts` are large single files. Feature-dir structure varies: the full `state.ts`+`state-access.ts`+`dom.ts` trio exists in only 5 of 9 dirs (cv-optimizer, dashboard-settings, dashboard-tools, interview-prep, profile-setup); application-detail/hiring-outreach/mock-interview/onboarding have `state.ts` only. Timers: clear on teardown; the profile-setup page aborts its `pageAbortController` on `beforeunload`.
 - Logout (`data-action="logout"`): exists only in `navbar_dashboard.html` (dashboard page only); handlers in `pages/dashboard-home.ts` + `pages/help.ts`. Sub-pages (`navbar_subpage`) have no logout — don't add handlers where the button isn't rendered.
-- `localStorage.clear()` only via `clearLocalStoragePreservingConsent()` (preserves `cookie_consent`); targeted `removeItem` elsewhere (`auth-patterns.mdc`).
+- `localStorage.clear()` only via `clearLocalStorage()` (account deletion); targeted `removeItem` elsewhere (`auth-patterns.mdc`).
 - Password fields: clear after submit (`auth-login.ts` pattern).
 - `target="_blank"`: always `rel="noopener noreferrer"` (zero violations today — keep it that way).
-- `encodeURIComponent()` on every URL/WS path+query interpolation.
+- `encodeURIComponent()` on URL/WS interpolations of user/URL-derived values (token, titles). Session/application ids are commonly interpolated raw in-tree (known inconsistency — encode in new code).
 - Null-safety: typed `window` augmentation in `vite-env.d.ts`; `error as Error` in catches; no `@ts-ignore`/`/** @type */` JSDoc idioms in new TS.
 
 ## Styles/CSP boundary
-No `style=` attributes, no JS-injected `<style>` (CSP nonce) — full rules + `.is-hidden` specificity: `security-middleware.mdc` (canonical). ⚠️ Known exception/debt: `application-detail/toast.ts installToastAnimations()` injects a `<style>` — flagged, not a pattern to copy.
+No `style=` attributes **in templates** (verified zero), no JS-injected `<style>` (CSP nonce) — full rules + `.is-hidden` specificity: `security-middleware.mdc` (canonical). ⚠️ Known debt, not patterns to copy: TS template strings in places still emit `style="…"` attributes (e.g. `dashboard-tools/comparison.ts`, `application-detail/render-*.ts`), and `application-detail/toast.ts installToastAnimations()` injects a `<style>` element.
 
 ## Profile-setup invariants (compressed; feature code canonical)
 - Validate **all steps first**, then save (interleaved validate/save looks hung on step-4 errors).
 - `changeStep()` must not clear the error alert (validation navigates to the failing step; `goToNextStep` hides alerts before navigating).
 - “No experience”/“no education” must PUT `[]` (skipping leaves NULL → `/profile/complete` fails) — `database-patterns.mdc`.
 - Required numeric fields: never truthiness-check `0` (`years_experience=0` valid) — explicit `Number.isNaN`/empty checks.
-- Real names: `TOTAL_STEPS` + `getCurrentStep/setCurrentStep` (`profile-setup/navigation.ts`); `showErrorMessage` (`alerts.ts`) vs `showError` (complete.ts) — check the file you're in.
+- Real names/locations: `TOTAL_STEPS` (`profile-setup/state.ts`), `getCurrentStep/setCurrentStep` (`state-access.ts`; `navigation.ts` only imports them); `showErrorMessage` (`alerts.ts:10`) wrapped by `showError` (`alerts.ts:20`) — `complete.ts` merely imports it.
 
 ## WebSocket client
 Only 3 direct `new WebSocket` sites (dashboard-home, navbar-notifications, interview-prep); other features listen on the `rolemule:ws` bus. Reconnect caps differ per site (dashboard/interview 8, navbar 5); no-retry codes `[1000,1008,4001]` everywhere. Details: `websocket-patterns.mdc`.

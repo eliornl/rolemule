@@ -30,16 +30,12 @@ jobs:
       - uses: ./.github/actions/setup-python-ci
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      # Must match the python-tests job in ci.yml (same ignores).
+      # Must match the python-tests job in ci.yml exactly.
       - name: Run tests with coverage
         run: |
-          pytest tests/ \
-            --ignore=tests/test_cli --ignore=tests/test_cli_integration \
-            --ignore=tests/test_api_key.py --ignore=tests/test_applications.py \
-            --ignore=tests/test_auth.py --ignore=tests/test_google_oauth.py \
-            --ignore=tests/test_interview_prep.py --ignore=tests/test_profile.py \
-            --ignore=tests/test_tools.py --ignore=tests/test_websocket.py \
-            --ignore=tests/test_workflow.py --ignore=tests/test_workflow_e2e.py \
+          pytest tests/test_agents/ tests/test_api/ tests/test_utils/ tests/test_workflows/ \
+            tests/test_cv_html_normalize.py tests/test_cv_docx_export.py tests/test_cv_odt_export.py \
+            tests/test_gemini_api_key_format.py tests/test_security.py tests/test_db_migrations.py \
             -q --cov=. --cov-report=term-missing \
             --cov-config=.coveragerc --cov-fail-under=97 --override-ini="addopts="
 

@@ -8,8 +8,8 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 import httpx
 
-from rolemule_client.constants import API_V1_PREFIX
-from rolemule_client.errors import ApiClientError, parse_error_response
+from rolemule_client.constants import API_V1_PREFIX, PAT_PREFIX
+from rolemule_client.errors import ApiClientError, ExitCode, parse_error_response
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 
@@ -101,8 +101,22 @@ class RoleMuleClient:
                 message=f"Request timed out after {self.timeout}s",
                 status_code=0,
             ) from exc
+        except httpx.HTTPError as exc:
+            # InvalidURL / UnsupportedProtocol / NetworkError etc. — surface
+            # as a clean API error instead of a raw httpx traceback.
+            raise ApiClientError(
+                message=f"Request to {self.base_url} failed: {exc}",
+                status_code=0,
+            ) from exc
 
-        if response.status_code == 401 and auth and _allow_refresh and self.access_token:
+        if (
+            response.status_code == 401
+            and auth
+            and _allow_refresh
+            and self.access_token
+            and not self.access_token.startswith(PAT_PREFIX)
+        ):
+            # PATs cannot be refreshed (see PAT_PREFIX) — a PAT 401 is final.
             try:
                 refreshed = self.refresh_token()
                 new_token = refreshed.get("access_token")
@@ -134,12 +148,22 @@ class RoleMuleClient:
 
         raise parse_error_response(response.status_code, body)
 
-    def get_json(self, path: str, *, auth: bool = True, **kwargs: Any) -> Any:
-        """GET and parse JSON body."""
-        response = self.request("GET", path, auth=auth, **kwargs)
+    @staticmethod
+    def _json_body(response: httpx.Response) -> Any:
+        """Parse a 2xx JSON body; empty body -> ``{}``, non-JSON -> clean error."""
         if not response.content:
             return {}
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise ApiClientError(
+                message=f"Server returned a non-JSON response (HTTP {response.status_code})",
+                status_code=response.status_code,
+            ) from exc
+
+    def get_json(self, path: str, *, auth: bool = True, **kwargs: Any) -> Any:
+        """GET and parse JSON body."""
+        return self._json_body(self.request("GET", path, auth=auth, **kwargs))
 
     def post_json(
         self,
@@ -150,10 +174,9 @@ class RoleMuleClient:
         **kwargs: Any,
     ) -> Any:
         """POST JSON and parse response body."""
-        response = self.request("POST", path, json=json or {}, auth=auth, **kwargs)
-        if not response.content:
-            return {}
-        return response.json()
+        return self._json_body(
+            self.request("POST", path, json=json or {}, auth=auth, **kwargs)
+        )
 
     def put_json(
         self,
@@ -164,10 +187,9 @@ class RoleMuleClient:
         **kwargs: Any,
     ) -> Any:
         """PUT JSON and parse response body."""
-        response = self.request("PUT", path, json=json or {}, auth=auth, **kwargs)
-        if not response.content:
-            return {}
-        return response.json()
+        return self._json_body(
+            self.request("PUT", path, json=json or {}, auth=auth, **kwargs)
+        )
 
     def patch_json(
         self,
@@ -178,10 +200,9 @@ class RoleMuleClient:
         **kwargs: Any,
     ) -> Any:
         """PATCH JSON and parse response body."""
-        response = self.request("PATCH", path, json=json or {}, auth=auth, **kwargs)
-        if not response.content:
-            return {}
-        return response.json()
+        return self._json_body(
+            self.request("PATCH", path, json=json or {}, auth=auth, **kwargs)
+        )
 
     def delete_json(
         self,
@@ -192,10 +213,9 @@ class RoleMuleClient:
         **kwargs: Any,
     ) -> Any:
         """DELETE with optional JSON body."""
-        response = self.request("DELETE", path, json=json, auth=auth, **kwargs)
-        if not response.content:
-            return {}
-        return response.json()
+        return self._json_body(
+            self.request("DELETE", path, json=json, auth=auth, **kwargs)
+        )
 
     def post_multipart(
         self,
@@ -206,18 +226,20 @@ class RoleMuleClient:
         auth: bool = True,
         data: Optional[Dict[str, Any]] = None,
     ) -> Any:
-        """POST a single file as multipart form data with optional form fields."""
+        """POST a single file as multipart form data with optional form fields.
+
+        The file is read into memory (server caps uploads at 5-10 MB) so the
+        body can be replayed verbatim if a 401 refresh retries the request.
+        """
         from pathlib import Path
 
-        filename = Path(file_path).name
-        with Path(file_path).open("rb") as handle:
-            files: Dict[str, Tuple[str, Any, str]] = {
-                field_name: (filename, handle, "application/octet-stream"),
-            }
-            response = self.request("POST", path, data=data, files=files, auth=auth)
-        if not response.content:
-            return {}
-        return response.json()
+        file = Path(file_path)
+        files: Dict[str, Tuple[str, Any, str]] = {
+            field_name: (file.name, file.read_bytes(), "application/octet-stream"),
+        }
+        return self._json_body(
+            self.request("POST", path, data=data, files=files, auth=auth)
+        )
 
     def post_form(
         self,
@@ -228,10 +250,9 @@ class RoleMuleClient:
         auth: bool = True,
     ) -> Any:
         """POST multipart or urlencoded form data."""
-        response = self.request("POST", path, data=data, files=files, auth=auth)
-        if not response.content:
-            return {}
-        return response.json()
+        return self._json_body(
+            self.request("POST", path, data=data, files=files, auth=auth)
+        )
 
     def download_bytes(self, path: str, *, auth: bool = True) -> Tuple[bytes, Dict[str, str]]:
         """GET binary response; returns body bytes and response headers."""
@@ -239,7 +260,14 @@ class RoleMuleClient:
         return response.content, dict(response.headers)
 
     def refresh_token(self) -> Dict[str, Any]:
-        """POST /api/v1/auth/refresh — requires current Bearer token."""
+        """POST /api/v1/auth/refresh — requires a current JWT (not a PAT)."""
+        if self.access_token and self.access_token.startswith(PAT_PREFIX):
+            raise ApiClientError(
+                message="Personal access tokens do not refresh — create a new one: rolemule auth token create --save",
+                status_code=401,
+                error_code="AUTH_1005",
+                exit_code=ExitCode.AUTH_OR_PROFILE,
+            )
         return self.post_json(f"{API_V1_PREFIX}/auth/refresh", json={}, auth=True, _allow_refresh=False)
 
     def health(self) -> Dict[str, Any]:

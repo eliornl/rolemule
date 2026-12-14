@@ -103,7 +103,6 @@ test.describe('Live Server Smoke', { tag: '@live' }, () => {
       const registerPage = new RegisterPage(page);
       
       await registerPage.navigate();
-      await registerPage.handleCookieConsent();
       await registerPage.register({
         name: 'Smoke Test User',
         email: testEmail,
@@ -123,7 +122,6 @@ test.describe('Live Server Smoke', { tag: '@live' }, () => {
       
       // First register
       await registerPage.navigate();
-      await registerPage.handleCookieConsent();
       await registerPage.register({
         name: 'Smoke Login Test',
         email: email,
@@ -154,7 +152,6 @@ test.describe('Live Server Smoke', { tag: '@live' }, () => {
       const registerPage = new RegisterPage(page);
       
       await registerPage.navigate();
-      await registerPage.handleCookieConsent();
       await registerPage.register({
         name: 'Smoke Profile Test',
         email: email,
@@ -190,7 +187,6 @@ test.describe('Live Server Smoke', { tag: '@live' }, () => {
       const registerPage = new RegisterPage(page);
       
       await registerPage.navigate();
-      await registerPage.handleCookieConsent();
       await registerPage.register({
         name: 'Smoke Dashboard Test',
         email: email,
@@ -262,7 +258,6 @@ test.describe('Live Server Smoke', { tag: '@live' }, () => {
       const registerPage = new RegisterPage(page);
       
       await registerPage.navigate();
-      await registerPage.handleCookieConsent();
       await registerPage.register({
         name: 'Smoke App Test',
         email: email,
@@ -307,7 +302,6 @@ test.describe('Live Server Smoke', { tag: '@live' }, () => {
       const registerPage = new RegisterPage(page);
       
       await registerPage.navigate();
-      await registerPage.handleCookieConsent();
       await registerPage.register({
         name: 'Smoke Tools Test',
         email: email,
@@ -534,26 +528,6 @@ test.describe('Mocked Smoke Tests', { tag: '@smoke' }, () => {
       await expect(page.locator('body')).toBeVisible();
     });
 
-    test('cookie consent banner can be accepted', async ({ page }) => {
-      await page.goto('/');
-      await page.evaluate(() => localStorage.removeItem('cookie_consent'));
-      await page.reload();
-      await page.waitForLoadState('domcontentloaded');
-      const banner = page.locator('#cookie-consent-banner');
-      // Banner is only created when PostHog is enabled (APP_CONFIG.posthogEnabled).
-      const posthogOn = await page.evaluate(
-        () => Boolean((window as { APP_CONFIG?: { posthogEnabled?: boolean } }).APP_CONFIG?.posthogEnabled),
-      );
-      if (!posthogOn) {
-        await expect(banner).toHaveCount(0);
-        return;
-      }
-      await expect(banner).toHaveClass(/visible/, { timeout: 5000 });
-      await page.locator('[data-action="cookie-accept-all"]').click();
-      await expect(banner).not.toHaveClass(/visible/);
-      const stored = await page.evaluate(() => localStorage.getItem('cookie_consent'));
-      expect(stored).toBeTruthy();
-    });
   });
 
   test.describe('Critical Paths (Mocked)', () => {
@@ -610,9 +584,12 @@ test.describe('Mocked Smoke Tests', { tag: '@smoke' }, () => {
       }));
       await page.goto('/dashboard/settings');
       await page.waitForLoadState('domcontentloaded');
-      await page.locator('[data-section="privacy"]').click();
-      await expect(page.locator('#privacySection')).toBeAttached();
-      await expect(page.locator('[data-action="exportData"]').first()).toBeVisible({ timeout: 5000 });
+      // A click landing before settings delegation is wired never switches sections — retry until it takes
+      await expect(async () => {
+        await page.locator('[data-section="privacy"]').click();
+        await expect(page.locator('#privacySection')).toBeVisible({ timeout: 1000 });
+      }).toPass({ timeout: 15000 });
+      await expect(page.locator('[data-action="exportData"]').first()).toBeVisible({ timeout: 15000 });
     });
 
     test('help search reveals matching FAQ items', async ({ page }) => {

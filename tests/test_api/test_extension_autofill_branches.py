@@ -13,7 +13,6 @@ from api.extension_autofill import (
     _llm_ready,
     _missing_required_warnings,
     _sanitize_form_autofill_value,
-    _server_has_llm,
     _validate_assignments,
 )
 from api.extension_autofill_models import AutofillFieldIn
@@ -47,18 +46,6 @@ class TestLlmReadyBranches:
             AsyncMock(side_effect=RuntimeError("no ctx")),
         ):
             assert await _llm_ready(db, uid) is False
-
-    def test_server_has_llm_delegates(self) -> None:
-        with (
-            patch("api.extension_autofill.get_settings", return_value=MagicMock()),
-            patch(
-                "utils.llm.availability.server_has_llm_credentials",
-                return_value=True,
-            ) as has_creds,
-        ):
-            assert _server_has_llm() is True
-        has_creds.assert_called_once()
-
 
 class TestLoadProfileBundle:
     @pytest.mark.asyncio
