@@ -293,7 +293,7 @@ def get_score(
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         return None
     score = float(raw)
-    if not (0.0 <= score == score and score != float("inf")):
+    if not (0.0 <= score and score != float("inf")):
         return None
     confidence = _probability(answer.get("confidence"))
     if confidence is None:

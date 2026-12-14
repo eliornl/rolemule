@@ -238,7 +238,7 @@ async def _generate_cv_html_from_markdown(
         f"{hashlib.sha256((user_api_key or '').encode('utf-8')).hexdigest()}:"
         f"{markdown_input}"
     )
-    cache_key = hashlib.sha256(key_material.encode("utf-8")).hexdigest()
+    cache_key = hashlib.sha256(key_material.encode("utf-8")).hexdigest()  # codeql[py/weak-sensitive-data-hashing]  # SHA-256 cache fingerprint only, never credential verification
     cached_html = _CV_HTML_CACHE.get(cache_key)
     if cached_html is not None:
         return cached_html
