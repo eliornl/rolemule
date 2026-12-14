@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from utils.llm.constants import DEFAULT_LLM_PROVIDER, VALID_LLM_PROVIDERS
+from utils.llm.constants import DEFAULT_LLM_PROVIDER
 from utils.llm.errors import LLMError
 from utils.llm.registry import normalize_provider_name
 from utils.logging_config import sanitize_log_value
@@ -196,60 +196,3 @@ def _prefs_get(prefs: Any, field: str) -> Any:
     if isinstance(prefs, dict):
         return prefs.get(field)
     return getattr(prefs, field, None)
-
-
-def effective_user_api_key(
-    user_gemini_api_key: Optional[str],
-    *,
-    provider: Optional[str] = None,
-    settings: Any = None,
-) -> Optional[str]:
-    """
-    Backward-compatible helper: return Gemini BYOK only when provider is gemini.
-
-    Prefer ``resolve_user_llm_context`` for new code.
-    """
-    if provider is not None:
-        try:
-            resolved = (
-                normalize_provider_name(provider)
-                if isinstance(provider, str)
-                else DEFAULT_LLM_PROVIDER
-            )
-        except LLMError:
-            resolved = DEFAULT_LLM_PROVIDER
-    else:
-        # Legacy callers without preferred_provider — only Gemini keys apply
-        resolved = "gemini"
-    if resolved != "gemini":
-        return None
-    return user_gemini_api_key
-
-
-def llm_credentials_available(
-    user_gemini_api_key: Optional[str] = None,
-    *,
-    settings: Any = None,
-    context: Optional[UserLLMContext] = None,
-) -> bool:
-    """
-    Return True when LLM calls can proceed.
-
-    Prefer passing ``context=resolve_user_llm_context(...)``. The legacy
-    ``user_gemini_api_key`` path only covers Gemini BYOK.
-    """
-    if context is not None:
-        return context.ready
-    return bool(user_gemini_api_key)
-
-
-def provider_requires_api_key(provider: str) -> bool:
-    """Return True when the provider needs a user BYOK key."""
-    return provider in VALID_LLM_PROVIDERS and provider != "ollama"
-
-
-def is_valid_provider_name(name: Optional[str]) -> bool:
-    """Return True when name is in the provider allowlist."""
-    if not name or not str(name).strip():
-        return False
-    return str(name).strip().lower() in VALID_LLM_PROVIDERS

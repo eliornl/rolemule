@@ -6,11 +6,7 @@ from unittest.mock import MagicMock, patch
 from utils.llm.availability import (
     active_llm_provider,
     decrypt_user_key_for_provider,
-    effective_user_api_key,
     encrypted_key_attr_for_provider,
-    is_valid_provider_name,
-    llm_credentials_available,
-    provider_requires_api_key,
     resolve_user_llm_context,
     user_has_key_for_provider,
 )
@@ -179,48 +175,3 @@ def test_user_has_key_for_provider() -> None:
     assert user_has_key_for_provider(user, "unknown") is False
 
 
-def test_llm_credentials_available_context() -> None:
-    ctx = resolve_user_llm_context(
-        SimpleNamespace(
-            gemini_api_key_encrypted=None,
-            openai_api_key_encrypted=None,
-            anthropic_api_key_encrypted=None,
-        ),
-        SimpleNamespace(preferred_provider="ollama", preferred_model=None),
-        settings=MagicMock(),
-    )
-    assert llm_credentials_available(context=ctx) is True
-
-
-def test_llm_credentials_available_legacy() -> None:
-    assert llm_credentials_available(
-        "sk", settings=MagicMock()
-    ) is True
-    assert llm_credentials_available(
-        None, settings=MagicMock()
-    ) is False
-
-
-def test_effective_user_api_key() -> None:
-    assert effective_user_api_key("sk") == "sk"
-    assert effective_user_api_key("sk", provider="gemini") == "sk"
-    assert effective_user_api_key("sk", provider="openai") is None
-    assert effective_user_api_key("sk", provider="BAD") == "sk"
-    assert effective_user_api_key("sk", provider=123) == "sk"  # type: ignore[arg-type]
-
-
-def test_provider_requires_api_key_and_valid_name() -> None:
-    assert provider_requires_api_key("gemini") is True
-    assert provider_requires_api_key("deepseek") is True
-    assert provider_requires_api_key("glm") is True
-    assert provider_requires_api_key("meta") is True
-    assert provider_requires_api_key("kimi") is True
-    assert provider_requires_api_key("huggingface") is True
-    assert provider_requires_api_key("nvidia") is False
-    assert provider_requires_api_key("ollama") is False
-    assert provider_requires_api_key("nope") is False
-    assert is_valid_provider_name("gemini") is True
-    assert is_valid_provider_name("GEMINI") is True
-    assert is_valid_provider_name("") is False
-    assert is_valid_provider_name(None) is False
-    assert is_valid_provider_name("nope") is False
