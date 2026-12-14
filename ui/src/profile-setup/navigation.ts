@@ -24,6 +24,14 @@ export function changeStep(newStep: number): void {
     setCurrentStep(newStep);
     updateStepDisplay();
 
+    // Move focus into the newly shown step (the button that triggered the
+    // change often unmounts/hides, which would drop focus to <body>).
+    const heading = document.querySelector<HTMLElement>('.step-form.active h2, .step-form.active h3');
+    if (heading) {
+        heading.setAttribute('tabindex', '-1');
+        heading.focus({ preventScroll: true });
+    }
+
     // Update UI elements
     updateStepIndicators();
     updateProgressBar();

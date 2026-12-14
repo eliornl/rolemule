@@ -1,5 +1,5 @@
 import { getApiBase, getAuthToken, getLoginUrl } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { pollBackoffDelay, redirectIfUnauthorized } from '../shared/api';
 import { escapeHtml } from '../shared/dom-security';
 import { formatWorkflowFailureDetail } from '../shared/workflow-errors';
 import { showApplicationToast } from './toast';
@@ -60,6 +60,20 @@ export function showError(message: string): void {
   const ls = document.getElementById('loadingState');
   const es = document.getElementById('errorState');
   const em = document.getElementById('errorMessage');
+  const retryBtn = document.getElementById('retryLoadBtn') as HTMLButtonElement | null;
+  if (retryBtn && retryBtn.dataset.wired !== '1') {
+    retryBtn.dataset.wired = '1';
+    retryBtn.addEventListener('click', () => {
+      loadRetryCount = 0;
+      if (getProcessingRefreshTimer() !== null) {
+        clearTimeout(getProcessingRefreshTimer()!);
+        setProcessingRefreshTimer(null);
+      }
+      if (es) es.style.display = 'none';
+      if (ls) ls.style.display = 'block';
+      void loadApplicationData();
+    });
+  }
   if (ls) ls.style.display = 'none';
   if (es) es.style.display = 'block';
   if (em) em.textContent = message;
@@ -209,7 +223,7 @@ function renderFailedBanner(data: WorkflowResults): void {
           expired
             ? `<span>This failure is too old to resume (checkpoints are kept for 7 days). Start a new application instead.</span>`
             : resumableUntil
-              ? `<span>Completed steps are kept — you can resume until ${escapeHtml(resumableUntil.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))}. The failed step (and its parallel sibling) will re-run.</span>`
+              ? `<span>Completed steps are kept — you can resume until ${escapeHtml(resumableUntil.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))}. The failed step (and its parallel sibling) will re-run.</span>`
               : `<span>Completed steps are kept — you can resume; the failed step (and its parallel sibling) will re-run.</span>`
         }
       </div>
@@ -298,6 +312,8 @@ let loadPending = false;
 let pollProcessing = false;
 let lastProcessingAgent: string | null = null;
 let processingStartedAt: string | null = null;
+let everLoaded = false;
+let loadRetryCount = 0;
 
 export async function loadApplicationData(): Promise<void> {
   if (loadInFlight) {
@@ -345,10 +361,19 @@ async function loadApplicationDataOnce(): Promise<void> {
       window.location.href = getLoginUrl();
       return;
     }
-    if (!statusRes.ok) throw new Error('Failed to load status');
+    if (!statusRes.ok) {
+      const errBody = (await statusRes.json().catch(() => ({}))) as { message?: string; detail?: string };
+      throw new Error(
+        `Failed to load status (${statusRes.status})${errBody.message || errBody.detail ? `: ${errBody.message || errBody.detail}` : ''}`,
+      );
+    }
 
     const statusData = (await statusRes.json()) as WorkflowStatusResponse;
     setWorkflowStatus(statusData.status ?? null);
+    everLoaded = true;
+    loadRetryCount = 0;
+    const esEl = document.getElementById('errorState');
+    if (esEl) esEl.style.display = 'none';
 
     pollProcessing = Boolean(statusData.status && PROCESSING_STATUSES.has(statusData.status));
     if (pollProcessing) {
@@ -390,11 +415,33 @@ async function loadApplicationDataOnce(): Promise<void> {
   } catch (error) {
     const err = error instanceof Error ? error : new Error('Failed to load application');
     console.error('Error loading application:', err);
-    // Transient failure mid-processing (429/5xx/network): keep polling
-    // instead of replacing the processing view with a terminal error.
-    if (pollProcessing) {
-      scheduleProcessingRefresh();
-      showProcessing(lastProcessingAgent);
+    // Transient failure (429/5xx/network): keep retrying with backoff —
+    // during processing, and also on first load (a 500 before any
+    // successful status fetch must not strand the user on a dead error
+    // screen). Gives up to the terminal error after 10 attempts.
+    if ((pollProcessing || !everLoaded) && loadRetryCount < 10) {
+      loadRetryCount += 1;
+      const delay = pollBackoffDelay(loadRetryCount);
+      if (pollProcessing) {
+        showProcessing(lastProcessingAgent);
+      } else {
+        // Surface the error (with Retry button) immediately while the
+        // background retry continues — a persistent 500 must not leave
+        // an endless spinner, and a transient one must not strand the
+        // user on a dead screen either.
+        showError(
+          `${err.message} — retrying automatically in ${Math.round(delay / 1000)}s…`,
+        );
+      }
+      if (getProcessingRefreshTimer() !== null) {
+        clearTimeout(getProcessingRefreshTimer()!);
+      }
+      setProcessingRefreshTimer(
+        window.setTimeout(() => {
+          setProcessingRefreshTimer(null);
+          void loadApplicationData();
+        }, delay),
+      );
       return;
     }
     showError(err.message);

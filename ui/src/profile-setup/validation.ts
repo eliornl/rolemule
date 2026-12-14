@@ -41,10 +41,10 @@ export function validateBasicInfo() {
             // Additional validation for specific fields
             if (fieldInfo.id === "years-experience") {
                 const years = parseInt(value);
-                if (isNaN(years) || years < 0 || years > 50) {
+                if (isNaN(years) || years < 0 || years > 70) {
                     field.classList.add("is-invalid");
-                    showError("Years of experience must be between 0 and 50");
-                    return false;
+                    isValid = false;
+                    showError("Years of experience must be between 0 and 70");
                 }
             }
         }

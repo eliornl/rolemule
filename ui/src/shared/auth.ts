@@ -9,6 +9,9 @@ const TOKEN_KEYS = [
   'user_data',
   'user',
   'profile_completed',
+  'rolemule_tracked_sessions',
+  'rolemule_notified_analyses',
+  'rolemule_badge',
 ] as const;
 
 export function getAuthToken(): string | null {
@@ -22,6 +25,7 @@ export function clearAuthStorage(): void {
   for (const k of TOKEN_KEYS) {
     localStorage.removeItem(k);
   }
+  clearSessionStorage();
 }
 
 /**
@@ -29,10 +33,15 @@ export function clearAuthStorage(): void {
  */
 export function clearLocalStorage(): void {
   localStorage.clear();
+  clearSessionStorage();
 }
 
 export function getLoginUrl(): string {
   return (window.APP_CONFIG && window.APP_CONFIG.loginUrl) || '/auth/login';
+}
+
+function clearSessionStorage(): void {
+  try { sessionStorage.clear(); } catch { /* storage unavailable */ }
 }
 
 export function logout(): void {

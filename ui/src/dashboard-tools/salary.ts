@@ -166,6 +166,13 @@ function displaySalaryResult(data: Record<string, unknown>): void {
 
 export async function handleSalarySubmit(event: Event): Promise<void> {
   event.preventDefault();
+  const offeredRaw = getVal('offeredSalary');
+  const offeredDigits = offeredRaw.replace(/[^0-9.]/g, '');
+  if (!offeredDigits || Number.isNaN(Number(offeredDigits)) || Number(offeredDigits) <= 0) {
+    notify('Enter the offered salary as a number (for example: 120000).', 'warning');
+    el('offeredSalary')?.focus();
+    return;
+  }
   await postTool(
     '/tools/salary-coach',
     {

@@ -17,7 +17,7 @@ function attachCharacterCounters(): void {
     if (!ta || !counter) continue;
     ta.addEventListener('input', () => {
       const len = ta.value.length;
-      counter.textContent = len.toLocaleString();
+      counter.textContent = len.toLocaleString('en-US');
       const wrap = counter.parentElement;
       if (!wrap) return;
       wrap.classList.toggle('char-near-limit', len >= 4000 && len < 5000);

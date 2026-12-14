@@ -17,7 +17,7 @@ export function renderInterviewPrep(): void {
   if (data.generated_at) {
     const generatedEl = el('generatedAt');
     if (generatedEl) {
-      generatedEl.textContent = new Date(String(data.generated_at)).toLocaleString();
+      generatedEl.textContent = new Date(String(data.generated_at)).toLocaleString('en-US');
     }
   }
 

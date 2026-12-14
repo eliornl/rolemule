@@ -2,7 +2,7 @@
  * New Application page — paste job text or upload file, start workflow.
  */
 import { getApiBase, getAuthToken, requireLogin } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { redirectIfUnauthorized, retryAfterSuffix } from '../shared/api';
 import { errorMessageFromBody } from '../shared/auth-api';
 import { notify } from '../shared/notify';
 import { syncProfileCompletionFromApi } from '../shared/profile-completion';
@@ -102,6 +102,10 @@ function handleFileUpload(file: File): void {
     showAlert('File size must be less than 5MB.', 'danger');
     return;
   }
+  if (file.size === 0) {
+    showAlert('That file is empty. Choose a PDF, Word (.docx), or TXT file with content.', 'danger');
+    return;
+  }
   uploadedFile = file;
   showFileInfo(file);
 }
@@ -140,7 +144,7 @@ function updateCharacterCount(
   const count = document.getElementById(countId);
   if (!textarea || !count) return;
   const length = textarea.value.length;
-  count.textContent = `${length.toLocaleString()}/${maxLength.toLocaleString()} characters`;
+  count.textContent = `${length.toLocaleString('en-US')}/${maxLength.toLocaleString('en-US')} characters`;
   count.style.color = length > maxLength ? '#dc3545' : '#6c757d';
   textarea.classList.toggle('is-invalid', length > maxLength);
 }
@@ -161,6 +165,14 @@ async function processApplication(): Promise<void> {
     const description = textarea?.value.trim() ?? '';
     if (!description) {
       showAlert('Please enter the job description', 'danger');
+      textarea?.classList.add('is-invalid');
+      return;
+    }
+    if (description.length > MAX_DESC_CHARS) {
+      showAlert(
+        `Job description is too long (${description.length.toLocaleString('en-US')} characters, max ${MAX_DESC_CHARS.toLocaleString('en-US')}). Trim it and try again.`,
+        'danger',
+      );
       textarea?.classList.add('is-invalid');
       return;
     }
@@ -228,7 +240,7 @@ async function processApplication(): Promise<void> {
       return;
     }
 
-    let errorDetail = 'Unknown server error';
+    let errorDetail = 'Unknown server error' + (response.status === 429 ? retryAfterSuffix(response) : '');
     let errorCode = '';
     try {
       const errorJson = JSON.parse(responseText) as {
@@ -316,8 +328,8 @@ function initNewApplicationPage(): void {
 
 document.addEventListener('DOMContentLoaded', async () => {
   if (!requireLogin()) return;
-  if (!(await syncProfileCompletionFromApi())) return;
   initNewApplicationPage();
+  if (!(await syncProfileCompletionFromApi())) return;
 });
 
 // Legacy global exports (e2e / extension compatibility)

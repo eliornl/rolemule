@@ -9,7 +9,7 @@
 {% include "partials/navbar_dashboard.html" %}
 {% endblock %}
 {% block content %}
-<div class="dashboard-container" id="main-content" role="main" aria-label="Dashboard">
+<div class="dashboard-container" id="main-content" tabindex="-1" role="main" aria-label="Dashboard">
 
     <!-- Welcome Card -->
     <div class="welcome-card">
@@ -68,7 +68,7 @@
         <!-- Section header -->
         <div class="dash-section-header">
             <div class="dash-section-title">
-                <h3 class="mb-0">Applications</h3>
+                <h3 class="mb-0" id="applicationsHeading" tabindex="-1">Applications</h3>
                 <span id="resultsCount" class="results-count is-hidden"></span>
             </div>
             <div class="dash-filter-bar" id="filterBar">

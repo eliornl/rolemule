@@ -10,7 +10,7 @@
 {% endblock %}
 {% block content %}
     <!-- Main Content -->
-    <div class="tools-container" id="main-content" role="main" aria-label="Career Tools">
+    <div class="tools-container" id="main-content" tabindex="-1" role="main" aria-label="Career Tools">
         <!-- Header -->
         <div class="tools-header">
             <h1><i class="fas fa-tools me-2"></i>Career Tools</h1>
@@ -606,7 +606,7 @@
                         <div class="col-md-6">
                             <div class="form-group">
                                 <label for="followupDays" class="form-label">Days Since Last Contact</label>
-                                <input type="number" class="form-control" id="followupDays" min="0" max="365" placeholder="e.g., 7">
+                                <input type="number" class="form-control" id="followupDays" placeholder="e.g., 7">
                             </div>
                         </div>
                     </div>

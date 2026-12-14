@@ -21,6 +21,7 @@ const WS_MAX_RECONNECT = 5;
 
 let ws: WebSocket | null = null;
 let wsReconnectAttempts = 0;
+let wsPingTimer: number | null = null;
 
 async function checkTrackedOnLoad(): Promise<void> {
   const tracked = getTrackedSessions();
@@ -71,6 +72,14 @@ function connectWs(): void {
 
   ws.onopen = () => {
     wsReconnectAttempts = 0;
+    // Heartbeat: server replies pong; keeps idle sockets alive through
+    // proxies and surfaces dead connections via onclose/reconnect.
+    if (wsPingTimer !== null) window.clearInterval(wsPingTimer);
+    wsPingTimer = window.setInterval(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try { ws.send(JSON.stringify({ type: 'ping' })); } catch { /* socket closing */ }
+      }
+    }, 25000);
   };
 
   ws.onmessage = (event) => {
@@ -95,6 +104,7 @@ function connectWs(): void {
 
   ws.onclose = (event) => {
     ws = null;
+    if (wsPingTimer !== null) { window.clearInterval(wsPingTimer); wsPingTimer = null; }
     const noRetry = [1000, 1008, 4001, 4429]; // 4429 = WS rate-limited — polling fallback covers updates
     if (noRetry.includes(event.code) || wsReconnectAttempts >= WS_MAX_RECONNECT) return;
     const delay = Math.min(1000 * 2 ** wsReconnectAttempts, 30000);

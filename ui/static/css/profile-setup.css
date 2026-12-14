@@ -534,6 +534,7 @@ button.profile-dd-toggle.profile-month-field-select:disabled {
                 background: var(--bg-tertiary);
             }
 .btn-navigation {
+                min-height: 4.75rem;
                 display: flex;
                 justify-content: space-between;
                 margin-top: 2rem;
@@ -888,3 +889,18 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
                 }}
 #progress-bar { width: 25%; }
 #summary { height: 120px; }
+
+/* Dropdown option focus (was invisible) */
+.profile-dd-option:focus-visible {
+    background: rgba(0, 212, 255, 0.18);
+    outline: 2px solid var(--accent-primary);
+    outline-offset: -2px;
+}
+
+/* Floating summary label wraps instead of clipping at narrow widths */
+.form-floating > label.summary-label {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.4;
+}

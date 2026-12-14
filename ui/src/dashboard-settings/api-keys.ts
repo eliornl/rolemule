@@ -93,7 +93,7 @@ export async function loadLlmUsage(): Promise<void> {
     }
     const data = (await response.json()) as LlmUsageResponse;
     const fmt = (n: number | undefined): string =>
-      (typeof n === 'number' && Number.isFinite(n) ? n : 0).toLocaleString();
+      (typeof n === 'number' && Number.isFinite(n) ? n : 0).toLocaleString('en-US');
     const rows = Object.entries(data.by_model ?? {})
       .sort(([, a], [, b]) => (b.calls ?? 0) - (a.calls ?? 0))
       .map(
@@ -201,7 +201,7 @@ export function updateApiKeyStatusUI(data: ApiKeyStatusResponse): void {
   }
 
   if (modelCard) {
-    const showModel = hasKey || hasCredentials;
+    const showModel = hasKey || hasCredentials || (data.models?.[preferred]?.length ?? 0) > 0;
     if (showModel) {
       modelCard.classList.remove('is-hidden');
       modelCard.style.display = 'block';

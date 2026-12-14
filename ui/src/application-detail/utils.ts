@@ -24,7 +24,7 @@ export function formatPostedDate(dateStr: string | null | undefined): string {
     const now = new Date();
     if (d > now) return '';
     if (d < new Date(2026, 0, 1)) return '';
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   } catch {
     return '';
   }

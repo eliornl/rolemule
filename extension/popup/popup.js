@@ -45,14 +45,6 @@ const JAA_LI_GUEST_PREFETCH_FILE = 'lib/linkedin-guest-prefetch.js';
  */
 async function runExtractPageContent(tabId, options = {}) {
   let forceDiagnostics = !!options.forceDiagnostics;
-  if (!forceDiagnostics) {
-    try {
-      const st = await chrome.storage.local.get(['extract_diagnostics']);
-      if (st.extract_diagnostics === true) forceDiagnostics = true;
-    } catch (e) {
-      /* ignore */
-    }
-  }
   if (!forceDiagnostics) forceDiagnostics = IS_DEV;
 
   try {
@@ -462,6 +454,7 @@ async function handleLogin(email, password) {
   // Update button state
   elements.loginSubmitBtn.disabled = true;
   elements.loginSubmitBtn.textContent = 'Signing in...';
+  elements.loginError.textContent = '';
   elements.loginError.classList.add('hidden');
 
   try {
@@ -581,7 +574,16 @@ async function applyServerUrl(rawValue) {
   if (pattern && chrome.permissions?.request) {
     try {
       const has = await chrome.permissions.contains({ origins: [pattern] });
-      granted = has || (await chrome.permissions.request({ origins: [pattern] }));
+      if (!has) {
+        // Bounded wait: an unanswered native prompt must not hang sign-in
+        // forever (e.g. prompt rendered behind the popup in automation).
+        granted = await Promise.race([
+          chrome.permissions.request({ origins: [pattern] }),
+          new Promise((resolve) => { setTimeout(() => resolve(false), 20000); }),
+        ]);
+      } else {
+        granted = true;
+      }
     } catch (e) {
       console.warn('Host permission request failed:', e);
     }
@@ -1361,26 +1363,3 @@ function setupEventListeners() {
     elements.matchProfileBtn.addEventListener('click', () => matchFormToProfile());
   }
 }
-
-// =============================================================================
-// MESSAGE HANDLING
-// =============================================================================
-
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === 'AUTH_SUCCESS') {
-    saveCredentials(message.token, message.user).then(() => {
-      updateAuthUI();
-      detectJobOnCurrentPage();
-      showToast('Signed in!', 'success');
-    });
-    sendResponse({ success: true });
-  } else if (message.type === 'AUTH_LOGOUT') {
-    clearCredentials().then(() => {
-      updateAuthUI();
-      showToast('Logged out', 'info');
-    });
-    sendResponse({ success: true });
-  }
-
-  return true;
-});

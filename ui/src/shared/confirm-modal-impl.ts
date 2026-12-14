@@ -33,6 +33,13 @@ export function showConfirmModal(
            placeholder="${esc(opts.inputPlaceholder || '')}" autocomplete="off">`
       : '';
 
+    const invoker = document.activeElement as HTMLElement | null;
+    const restoreFocus = (): void => {
+      if (invoker && invoker.isConnected && typeof invoker.focus === 'function') {
+        invoker.focus({ preventScroll: true });
+      }
+    };
+
     const el = document.createElement('div');
     el.id = 'sharedConfirmModal';
     el.className = 'modal fade confirm-modal';
@@ -62,9 +69,36 @@ export function showConfirmModal(
 
     el.addEventListener('shown.bs.modal', () => {
       const inp = document.getElementById('sharedConfirmInput') as HTMLInputElement | null;
-      if (inp) inp.focus();
+      if (inp) {
+        inp.focus();
+      } else {
+        // No input variant: land on Cancel (safe default) with visible focus.
+        document.getElementById('sharedConfirmCancel')?.focus();
+      }
     });
-    el.addEventListener('hidden.bs.modal', () => el.remove());
+    el.addEventListener('hidden.bs.modal', () => {
+      restoreFocus();
+      el.remove();
+    });
+    // Manual Tab trap: Bootstrap's focusEnforce alone lets Tab escape to
+    // <body> on the second cycle (no-input variants).
+    el.addEventListener('keydown', (e) => {
+      const ev = e as KeyboardEvent;
+      if (ev.key !== 'Tab') return;
+      const focusables = Array.from(
+        el.querySelectorAll<HTMLElement>('button, input'),
+      ).filter((n) => !(n as HTMLButtonElement).disabled && n.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault();
+        last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault();
+        first.focus();
+      }
+    });
 
     if (requiredInput && hasInput) {
       const okBtn = document.getElementById('sharedConfirmOk') as HTMLButtonElement | null;

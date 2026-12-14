@@ -98,7 +98,7 @@ function _startRecognition(): boolean {
   const rec = new Ctor();
   rec.continuous = true;
   rec.interimResults = true;
-  rec.lang = 'en-US';
+  rec.lang = navigator.language || 'en-US';
   rec.onresult = (event) => {
     if (ttsPausedMic) return;
     let interim = '';
@@ -196,7 +196,7 @@ export function speakText(text: string): void {
     window.speechSynthesis.cancel();
     pauseMicForTts();
     const u = new SpeechSynthesisUtterance(plain);
-    u.lang = 'en-US';
+    u.lang = navigator.language || 'en-US';
     u.rate = 1;
     u.onend = () => resumeMicAfterTtsIfNeeded();
     u.onerror = () => resumeMicAfterTtsIfNeeded();

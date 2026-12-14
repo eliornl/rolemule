@@ -248,6 +248,8 @@ body {
         }
 .form-actions {
             display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
             justify-content: space-between;
             align-items: center;
             padding-top: 1rem;
@@ -255,7 +257,8 @@ body {
             margin-top: 1rem;
         }
 .form-actions .btn {
-            min-width: 160px;
+            flex: 1 1 auto;
+            min-width: min(160px, 100%);
             padding: 0.75rem 1.5rem;
         }
 @media (max-width: 768px) {.form-container {

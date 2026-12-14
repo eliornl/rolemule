@@ -210,6 +210,11 @@
             color: var(--text-muted);
             cursor: pointer;
             padding: 0;
+            width: 2.5rem;
+            height: 2.5rem;
+            display: grid;
+            place-items: center;
+            transform: translateY(-0.5rem);
             z-index: 10;
             transition: color var(--transition-base);
         }
@@ -401,7 +406,7 @@
         Back to Home
     </a>
 
-    <main class="auth-page" id="main-content">
+    <main class="auth-page" id="main-content" tabindex="-1">
         <div class="auth-container">
             <div class="auth-card">
                 <div class="auth-header">

@@ -18,7 +18,7 @@
   /** Last LinkedIn jobs-guest attempt (shown in diagnostics when debug on). */
   var lastLinkedInGuestApiDiag = null;
 
-  /** Set by LinkedIn DOM resolution; read when `jaa_debug_extract` / `__JAA_EXTRACT_DEBUG` is on. */
+  /** Set by LinkedIn DOM resolution; read when `__JAA_EXTRACT_DEBUG` is on. */
   var lastLinkedInRootPath = null;
   var lastLinkedInDetailRootHint = '';
 
@@ -40,13 +40,6 @@
       enabled = typeof window !== 'undefined' && window.__JAA_EXTRACT_DEBUG === true;
     } catch (e0) {
       enabled = false;
-    }
-    if (!enabled) {
-      try {
-        enabled = typeof localStorage !== 'undefined' && localStorage.getItem('jaa_debug_extract') === '1';
-      } catch (e1) {
-        enabled = false;
-      }
     }
     if (!enabled) return out;
     try {

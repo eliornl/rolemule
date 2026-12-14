@@ -177,7 +177,7 @@ async function performLogin(credentials: {
     } else if (response.status === 423) {
       errorMessage = result.message || result.detail || 'Account temporarily locked. Please try again later.';
     } else if (response.status === 422 || response.status === 400) {
-      errorMessage = 'Please enter both email and password';
+      errorMessage = result.message || result.detail || 'Please enter both email and password';
     } else if (response.status === 500) {
       errorMessage = 'Server error. Please try again later.';
     }
@@ -187,6 +187,13 @@ async function performLogin(credentials: {
 }
 
 function checkUrlMessages(): void {
+  try {
+    if (sessionStorage.getItem('rolemule_session_expired') === '1') {
+      sessionStorage.removeItem('rolemule_session_expired');
+      showAlert('Your session expired. Please sign in again.', 'info', true);
+      return;
+    }
+  } catch { /* storage unavailable */ }
   const params = new URLSearchParams(window.location.search);
   const knownParams: Record<string, { msg: string; type: LoginAlertType }> = {
     registered: { msg: 'Account created! Please sign in.', type: 'success' },

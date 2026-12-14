@@ -124,21 +124,21 @@ function setPaneLoading(tabId: string, loading: boolean): void {
 
 document.addEventListener('DOMContentLoaded', async () => {
   if (!requireLogin()) return;
-  if (
-    typeof window.syncProfileCompletionFromApi !== 'function' ||
-    !(await window.syncProfileCompletionFromApi())
-  ) {
-    return;
-  }
 
   const pathParts = window.location.pathname.split('/');
   setCurrentSessionId(pathParts[pathParts.length - 1] ?? null);
 
-  if (getCurrentSessionId()) {
-    void loadApplicationData();
-  } else {
-    showError('No application ID provided');
-  }
+  // Profile sync gates only the data load, not listener wiring below —
+  // a slow /profile/ response must not leave tabs dead.
+  void (async () => {
+    if (typeof window.syncProfileCompletionFromApi !== 'function') return;
+    if (!(await window.syncProfileCompletionFromApi())) return;
+    if (getCurrentSessionId()) {
+      void loadApplicationData();
+    } else {
+      showError('No application ID provided');
+    }
+  })();
 
   window.addEventListener('rolemule:ws', (e) => {
     const msg = (e as CustomEvent).detail as Record<string, unknown> | undefined;
@@ -237,6 +237,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (ev.key === 'End') next = tabs.length - 1;
     tabs[next]?.focus();
     tabs[next]?.click();
+  });
+
+  // Sub-tab arrow-key navigation (mirrors page-tab roving pattern).
+  document.querySelectorAll('.sub-tabs').forEach((bar) => {
+    bar.addEventListener('keydown', (e) => {
+      const ev = e as KeyboardEvent;
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(ev.key)) return;
+      const tabs = Array.from(bar.querySelectorAll<HTMLElement>('.sub-tab'));
+      const idx = tabs.indexOf(document.activeElement as HTMLElement);
+      if (idx < 0) return;
+      ev.preventDefault();
+      let next = idx;
+      if (ev.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+      if (ev.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+      if (ev.key === 'Home') next = 0;
+      if (ev.key === 'End') next = tabs.length - 1;
+      tabs[next]?.focus();
+      tabs[next]?.click();
+    });
   });
 
   document.querySelectorAll('.sub-tab').forEach((btn) => {

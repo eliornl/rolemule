@@ -9,6 +9,7 @@ import { showError } from '../interview-prep/ui';
 
 document.addEventListener('DOMContentLoaded', async () => {
   if (!requireLogin()) return;
+  attachEventListeners();
   if (
     typeof window.syncProfileCompletionFromApi !== 'function' ||
     !(await window.syncProfileCompletionFromApi())
@@ -19,8 +20,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   const pathParts = window.location.pathname.split('/');
   const id = pathParts[pathParts.length - 1] || null;
   setSessionId(id);
-
-  attachEventListeners();
 
   if (id) {
     void loadInterviewPrep();

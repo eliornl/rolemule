@@ -67,7 +67,25 @@ export async function exportData(): Promise<void> {
       const chunks: Uint8Array[] = [];
       let received = 0;
       for (;;) {
-        const { done, value } = await reader.read();
+        // Stall guard: a stream that goes silent for 30s is abandoned with
+        // a clear error instead of hanging the loading alert forever.
+        let stallTimer: number | undefined;
+        const stall = new Promise<never>((_, reject) => {
+          stallTimer = window.setTimeout(
+            () => reject(new Error('Export stalled — no data received for 30 seconds. Please try again.')),
+            30000,
+          );
+        });
+        let chunk: ReadableStreamReadResult<Uint8Array>;
+        try {
+          chunk = await Promise.race([reader.read(), stall]);
+        } catch (readErr) {
+          await reader.cancel().catch(() => undefined);
+          throw readErr;
+        } finally {
+          window.clearTimeout(stallTimer);
+        }
+        const { done, value } = chunk;
         if (done) break;
         if (!value) continue;
         chunks.push(value);
@@ -103,6 +121,7 @@ export async function exportData(): Promise<void> {
         return;
       } catch (pickerError) {
         if ((pickerError as DOMException).name === 'AbortError') {
+          showAlert('Export cancelled.', 'info');
           return;
         }
         console.debug('showSaveFilePicker unavailable, falling back to download link', pickerError);
@@ -114,6 +133,10 @@ export async function exportData(): Promise<void> {
   } catch (error) {
     const err = error as Error;
     console.error('Error exporting data:', err);
+    if (err instanceof TypeError) {
+      showAlert('Export failed — could not reach the server. Please try again.', 'danger');
+      return;
+    }
     showAlert(err.message || 'Error exporting data. Please try again.', 'danger');
   }
 }

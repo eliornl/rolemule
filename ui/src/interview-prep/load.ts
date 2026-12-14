@@ -1,4 +1,5 @@
 import { getApiBase } from '../shared/auth';
+import { decodeEntities } from '../shared/dom-security';
 import { redirectIfUnauthorized } from '../shared/api';
 import { getAuthHeaders } from './api';
 import {
@@ -26,9 +27,9 @@ export async function loadJobInfo(): Promise<void> {
         const titleEl = document.getElementById('jobTitle');
         const compEl = document.getElementById('companyName');
         if (titleEl) {
-          titleEl.textContent = `Interview Prep: ${data.job_analysis.job_title || 'Position'}`;
+          titleEl.textContent = `Interview Prep: ${decodeEntities(data.job_analysis.job_title || 'Position')}`;
         }
-        if (compEl) compEl.textContent = data.job_analysis.company_name || '';
+        if (compEl) compEl.textContent = decodeEntities(data.job_analysis.company_name || '');
       }
     }
   } catch (error) {

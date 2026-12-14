@@ -48,7 +48,6 @@
       }
     } catch (e1) {
       try {
-        sessionStorage.setItem('jaa_li_guest_err_' + jid, String(e1 && e1.message ? e1.message : e1));
       } catch (se2) {
         /* ignore */
       }

@@ -365,52 +365,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 async function handleMessage(message, sender) {
   switch (message.type) {
-    // Authentication
-    case 'GET_AUTH_STATUS':
-      return {
-        success: true,
-        isAuthenticated: !!state.token,
-        user: state.user
-      };
-      
-    case 'LOGOUT':
-      await clearCredentials();
-      return { success: true };
-      
-    // Workflow
-    case 'START_WORKFLOW':
-      const result = await startWorkflow(
-        message.jobContent,
-        message.sourceUrl,
-        message.metadata
-      );
-      return { success: true, data: result };
-      
-    // Job detection notification
+    // Job detection notification (only live sender: content/content.js)
     case 'JOB_DETECTED':
-      // Update badge or icon when job is detected
       if (sender.tab) {
-        chrome.action.setBadgeText({ 
-          text: '!', 
-          tabId: sender.tab.id 
+        chrome.action.setBadgeText({
+          text: '!',
+          tabId: sender.tab.id
         });
-        chrome.action.setBadgeBackgroundColor({ 
+        chrome.action.setBadgeBackgroundColor({
           color: '#00d4ff',
           tabId: sender.tab.id
         });
       }
       return { success: true };
-      
-    // API proxy
-    case 'API_CALL':
-      const response = await apiCall(message.endpoint, message.method, message.data);
-      const responseData = await response.json().catch(() => null);
-      return { 
-        success: response.ok, 
-        status: response.status,
-        data: responseData 
-      };
-      
+
     default:
       throw new Error(`Unknown message type: ${message.type}`);
   }
@@ -497,13 +465,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     
     // Execute shared extractor (same logic as popup — selection-first, generic DOM scoring)
     try {
-      let forceDiag = IS_DEV;
-      try {
-        const st = await chrome.storage.local.get(['extract_diagnostics']);
-        if (st.extract_diagnostics === true) forceDiag = true;
-      } catch (e) {
-        /* ignore */
-      }
+      const forceDiag = IS_DEV;
 
       try {
         if (tab.url && isLinkedInJobsUrl(tab.url)) {

@@ -33,7 +33,7 @@
         </nav>
 {% endblock %}
 {% block content %}
-    <main id="main-content" role="main" aria-label="Interview preparation">
+    <main id="main-content" tabindex="-1" role="main" aria-label="Interview preparation">
         <h1 class="visually-hidden">Interview preparation</h1>
 <!-- Loading State -->
         <div class="prep-container" id="loadingState">
@@ -80,8 +80,8 @@
             <div class="prep-header">
                 <div class="row align-items-center">
                     <div class="col-md-8">
-                        <h2 class="job-title" id="jobTitle">Interview Preparation</h2>
-                        <div class="company-name" id="companyName"></div>
+                        <h2 class="job-title" id="jobTitle" dir="auto">Interview Preparation</h2>
+                        <div class="company-name" id="companyName" dir="auto"></div>
                         <div class="mt-2 text-muted">
                             <small>
                                 <i class="fas fa-clock me-1"></i>

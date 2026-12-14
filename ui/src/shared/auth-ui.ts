@@ -15,9 +15,9 @@ const PASSWORD_SPECIAL = /[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]/;
 export function validateStrongPassword(password: string): boolean {
   if (!password || password.length < 8 || password.length > 128) return false;
   return (
-    /[A-Z]/.test(password) &&
-    /[a-z]/.test(password) &&
-    /[0-9]/.test(password) &&
+    /\p{Lu}/u.test(password) &&
+    /\p{Ll}/u.test(password) &&
+    /\p{Nd}/u.test(password) &&
     PASSWORD_SPECIAL.test(password)
   );
 }

@@ -11,9 +11,9 @@ const REDIRECT_DELAY = 2000;
 
 const PASSWORD_REQ = {
   MIN_LENGTH: 8,
-  UPPERCASE: /[A-Z]/,
-  LOWERCASE: /[a-z]/,
-  NUMBER: /\d/,
+  UPPERCASE: /\p{Lu}/u,
+  LOWERCASE: /\p{Ll}/u,
+  NUMBER: /\p{Nd}/u,
   SPECIAL: /[!@#$%^&*()_+\-=[\]{}|;:,.<>?]/,
 };
 
@@ -83,18 +83,6 @@ function showSuccess(message: string): void {
   DOM.successAlert.setAttribute('aria-live', 'polite');
 }
 
-function showInfo(message: string): void {
-  if (!DOM.successMessage || !DOM.successAlert || !DOM.errorAlert) return;
-  DOM.successMessage.textContent = message;
-  DOM.successAlert.classList.remove('d-none', 'alert-success');
-  DOM.successAlert.classList.add('alert-info');
-  DOM.errorAlert.classList.add('d-none');
-  DOM.successAlert.setAttribute('aria-live', 'polite');
-  window.setTimeout(() => {
-    DOM.successAlert?.classList.remove('alert-info');
-    DOM.successAlert?.classList.add('alert-success');
-  }, 5000);
-}
 
 function hideAlerts(): void {
   DOM.errorAlert?.classList.add('d-none');
@@ -123,7 +111,8 @@ function isAuthenticated(): boolean {
 }
 
 function validateFullName(name: string): boolean {
-  const isValid = name.trim().length >= 2;
+  const trimmed = name.trim();
+  const isValid = trimmed.length >= 2 && trimmed.length <= 100 && /^[A-Za-z\s\-'.]+$/.test(trimmed);
   const container = document.getElementById('fullname-container');
   if (!DOM.fullNameField || !container) return isValid;
 
@@ -412,14 +401,6 @@ function setupEventListeners(): void {
 
 function initializeRegistrationPage(): void {
   try {
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('error') === 'user_not_found') {
-      ['authToken', 'access_token', 'token_type', 'user_data', 'profile_completed'].forEach(
-        (k) => localStorage.removeItem(k),
-      );
-      showInfo('Your account was not found in the database. Please register again.');
-    }
-
     if (isAuthenticated()) {
       const profileCompleted = localStorage.getItem('profile_completed') === 'true';
       window.location.href = profileCompleted ? '/dashboard' : '/profile/setup';

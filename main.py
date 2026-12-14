@@ -94,6 +94,7 @@ async def _check_gemini_health_cached() -> bool:
 # =============================================================================
 
 _asset_manifest: Optional[dict] = None
+_asset_fallback_warned: set = set()
 _UI_DIR = Path(__file__).parent / "ui"
 _MANIFEST_PATH = _UI_DIR / "static/dist/manifest.json"
 
@@ -129,6 +130,11 @@ def asset_url(path: str) -> str:
     hashed = manifest.get(path)
     if hashed:
         return f"/static/dist/{hashed}"
+    # Fallback is a silent 404 risk for js/* (no ui/static/js/ dir exists) —
+    # warn once per path so a missing manifest entry is visible in logs.
+    if path not in _asset_fallback_warned:
+        _asset_fallback_warned.add(path)
+        logger.warning('asset_url fallback (no manifest entry, serving unhashed): %s', sanitize_log_value(path))
     return f"/static/{path}"
 
 
@@ -853,6 +859,13 @@ def include_routers(app: FastAPI):
 
 def add_custom_routes(app: FastAPI):
     """Add custom routes for the application."""
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon_redirect():
+        """Default-path favicon requests (no <link> seen) -> static icon."""
+        from fastapi.responses import RedirectResponse
+
+        return RedirectResponse(url="/static/favicon.ico", status_code=307)
 
     # Health check endpoint
     @app.get("/health")

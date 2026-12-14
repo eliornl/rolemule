@@ -8,7 +8,8 @@ export interface EmailValidationResult {
   suggestion?: string;
 }
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Mirrors backend EMAIL_PATTERN (api/auth.py) so JS and server agree.
+const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
 const EMAIL_TYPO_DOMAINS: Record<string, string[]> = {
   'gmail.com': ['gmail.co', 'gamil.com', 'gmial.com', 'gmail.comm', 'gmail.con', 'gmail.om'],

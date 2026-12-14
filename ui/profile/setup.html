@@ -36,7 +36,7 @@
 {% block content %}
 <!-- Background glows -->
 
-        <div class="container" id="main-content" role="main" aria-label="Profile Setup">
+        <div class="container" id="main-content" tabindex="-1" role="main" aria-label="Profile Setup">
             <div class="setup-container">
                 <div class="setup-card">
                     <!-- Header -->
@@ -267,7 +267,7 @@
                                         maxlength="2000"
                                         required
                                     ></textarea>
-                                    <label for="summary"
+                                    <label class="summary-label" for="summary"
                                         >Professional Summary (3-4 sentences about your experience) *</label
                                     >
                                     <small class="form-text text-muted">
@@ -365,7 +365,7 @@
                                 <!-- Experience items will be added here dynamically -->
                             </div>
 
-                            <div class="add-experience" id="add-experience-btn">
+                            <div class="add-experience" id="add-experience-btn" role="button" tabindex="0" aria-label="Add work experience">
                                 <i
                                     class="fas fa-plus fa-2x mb-2 text-muted"
                                 ></i>

@@ -4,6 +4,7 @@ import { redirectIfUnauthorized } from '../shared/api';
 import { copyEmailParts } from './clipboard';
 import { el, getVal, showOutput } from './dom';
 import { postTool, splitCommaList } from './tool-request';
+import { notify } from './notify';
 
 /**
  * Populate the stage dropdown from GET /tools/followup-stages so the list
@@ -78,6 +79,14 @@ export async function handleFollowupSubmit(event: Event): Promise<void> {
   event.preventDefault();
   const rawPoints = getVal('followupKeyPoints');
   const daysVal = getVal('followupDays');
+  if (daysVal) {
+    const daysNum = Number(daysVal);
+    if (!Number.isInteger(daysNum) || daysNum < 0 || daysNum > 365) {
+      notify('Days since contact must be a whole number between 0 and 365.', 'warning');
+      el('followupDays')?.focus();
+      return;
+    }
+  }
   await postTool(
     '/tools/followup',
     {

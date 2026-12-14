@@ -18,7 +18,7 @@ interface PatItem {
 function fmtDate(value?: string | null): string {
   if (!value) return '—';
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-US');
 }
 
 export async function loadPersonalAccessTokens(): Promise<void> {
@@ -66,6 +66,11 @@ export async function createPersonalAccessToken(): Promise<void> {
   const nameInput = inputEl('patName') as HTMLInputElement | null;
   const expirySelect = el('patExpiry') as HTMLSelectElement | null;
   const name = (nameInput?.value ?? '').trim();
+  if (name.length > 100) {
+    showAlert('Token name must be 100 characters or fewer.', 'warning');
+    nameInput?.focus();
+    return;
+  }
   if (!name) {
     showAlert('Give your token a name first (for example, "My laptop CLI").', 'warning');
     nameInput?.focus();
@@ -73,7 +78,7 @@ export async function createPersonalAccessToken(): Promise<void> {
   }
   const expiresRaw = expirySelect?.value ?? '';
   const body: Record<string, unknown> = { name };
-  if (expiresRaw) body['expires_days'] = Number(expiresRaw);
+  body['expires_days'] = expiresRaw ? Number(expiresRaw) : null;
   try {
     const response = await fetch(`${getApiBase()}/auth/tokens`, {
       method: 'POST',

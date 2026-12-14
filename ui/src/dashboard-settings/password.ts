@@ -6,8 +6,12 @@ import { showAlert } from './notify';
 export function togglePasswordSection(): void {
   const header = document.querySelector('.password-header');
   const content = el('passwordFormContent');
-  header?.classList.toggle('collapsed');
-  content?.classList.toggle('expanded');
+  const expanded = content?.classList.toggle('expanded') ?? false;
+  header?.classList.toggle('collapsed', !expanded);
+  header?.setAttribute('aria-expanded', String(expanded));
+  // Collapsed fields are visually hidden (max-height:0) but would remain
+  // keyboard-focusable without inert.
+  if (content) content.inert = !expanded;
 }
 
 export function togglePasswordField(fieldId: string): void {
@@ -26,9 +30,9 @@ export function togglePasswordField(fieldId: string): void {
 export function validateNewPassword(password: string): boolean {
   const req = {
     length: password.length >= 8 && password.length <= 128,
-    uppercase: /[A-Z]/.test(password),
-    lowercase: /[a-z]/.test(password),
-    number: /[0-9]/.test(password),
+    uppercase: /\p{Lu}/u.test(password),
+    lowercase: /\p{Ll}/u.test(password),
+    number: /\p{Nd}/u.test(password),
     special: /[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]/.test(password),
   };
   el('req-length')?.classList.toggle('valid', req.length);

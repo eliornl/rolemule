@@ -176,6 +176,7 @@ export function createProfileStyledDropdown(
             syncToggleText();
             refreshSelectedMarks();
             closePanel();
+            toggle.focus();
             onPick(value);
         });
         panel.appendChild(optBtn);

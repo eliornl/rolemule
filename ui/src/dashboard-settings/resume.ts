@@ -47,7 +47,9 @@ export async function handleResumeUpload(input: HTMLInputElement): Promise<void>
       };
       if (result.success) {
         showAlert('Resume parsed! Redirecting to update your profile...', 'success');
-        sessionStorage.setItem('parsedResumeData', JSON.stringify(result.data));
+        if (result.data != null) {
+          sessionStorage.setItem('parsedResumeData', JSON.stringify(result.data));
+        }
         window.setTimeout(() => {
           window.location.href = '/profile/setup?edit=true&fromResume=true';
         }, 1500);

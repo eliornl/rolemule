@@ -10,9 +10,11 @@ async function bootstrapSettingsPage(): Promise<void> {
     console.error('profile-completion-sync.js must load before dashboard-settings.js');
     return;
   }
+  // Wire controls before the profile sync so a slow /profile/ response
+  // never leaves a fully-rendered but dead page.
+  attachEventListeners();
   if (!(await window.syncProfileCompletionFromApi())) return;
 
-  attachEventListeners();
   await initSettingsPage();
 }
 

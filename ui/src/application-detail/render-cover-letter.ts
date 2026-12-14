@@ -49,7 +49,7 @@ export function renderCoverLetter(
 
   const wordCount = letter.trim().split(/\s+/).filter(Boolean).length;
   const generatedAt = cover.generated_at
-    ? new Date(cover.generated_at).toLocaleDateString(undefined, {
+    ? new Date(cover.generated_at).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
         year: 'numeric',

@@ -18,7 +18,7 @@ export function renderHeader(job: JobAnalysis, match: ProfileMatching): void {
     });
     cnEl.textContent = effective ? decodeEntities(effective) : 'Unknown';
   }
-  if (cdEl) cdEl.textContent = new Date().toLocaleDateString();
+  if (cdEl) cdEl.textContent = new Date().toLocaleDateString('en-US');
 
   const extraLocations = Array.isArray(job.additional_locations)
     ? job.additional_locations.filter(Boolean)
@@ -30,7 +30,7 @@ export function renderHeader(job: JobAnalysis, match: ProfileMatching): void {
   if (location) {
     const jlEl = document.getElementById('jobLocation');
     const lmEl = document.getElementById('locationMeta');
-    if (jlEl) jlEl.textContent = location;
+    if (jlEl) jlEl.textContent = decodeEntities(location);
     if (lmEl) lmEl.style.display = 'flex';
   }
 

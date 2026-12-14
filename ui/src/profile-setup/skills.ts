@@ -1,10 +1,23 @@
 import { getSkills, setSkills } from './state-access';
 import { skillsContainer } from './dom';
+import { showError, hideAlerts } from './alerts';
+
+// Mirrors backend SKILL_PATTERN (api/profile.py) — the server rejects
+// anything else at save time, so fail fast here instead of losing the
+// whole profile save later.
+const SKILL_PATTERN = /^[a-zA-Z0-9\s\-\.\+\#\&\(\)\/]+$/;
 
 export function addSkill(skill: string): void {
-  const exists = getSkills().some((s) => s.toLowerCase() === skill.toLowerCase());
-  if (skill && !exists) {
-    getSkills().push(skill);
+  const trimmed = skill.trim();
+  if (!trimmed) return;
+  if (!SKILL_PATTERN.test(trimmed)) {
+    showError('Skills may only contain letters, numbers, spaces, and - . + # & ( ) / characters.');
+    return;
+  }
+  hideAlerts();
+  const exists = getSkills().some((s) => s.toLowerCase() === trimmed.toLowerCase());
+  if (!exists) {
+    getSkills().push(trimmed);
     renderSkills();
   }
 }

@@ -12,7 +12,6 @@ export class JobApplicationAssistant {
   apiBaseUrl: string;
   token: string | null;
   user: User;
-  csrfToken: string | null;
   refreshPromise: Promise<unknown> | null;
   refreshTimer: number | null;
 
@@ -26,8 +25,6 @@ export class JobApplicationAssistant {
     /** Current user data */
     this.user = JSON.parse(localStorage.getItem('user') || '{}') as User;
         
-        /** @type {string|null} CSRF token (not used with JWT auth) */
-        this.csrfToken = this.getCSRFToken();
         
         /** @type {Promise<any>|null} Tracks ongoing token refresh to prevent duplicates */
         this.refreshPromise = null;
@@ -129,21 +126,6 @@ export class JobApplicationAssistant {
     setupAjaxDefaults() {
         // Headers are now applied in the apiCall method only
         // This avoids interfering with third-party requests
-    }
-
-    /**
-     * Get CSRF token from meta tag or cookie
-     * Note: This app uses JWT authentication, not CSRF tokens
-     */
-    getCSRFToken() {
-        const metaTag = document.querySelector('meta[name="csrf-token"]');
-        if (metaTag) {
-            return metaTag.getAttribute('content');
-        }
-
-        // Fallback to cookie
-        const cookieMatch = document.cookie.match(/csrftoken=([^;]+)/);
-        return cookieMatch ? cookieMatch[1] : null;
     }
 
     /**
@@ -313,6 +295,7 @@ export class JobApplicationAssistant {
             
             // Update stored token
             this.token = result.access_token;
+            localStorage.setItem('access_token', result.access_token);
             localStorage.setItem('authToken', result.access_token);
             
             // Set up auto-refresh for the new token
@@ -832,7 +815,7 @@ export class JobApplicationAssistant {
             day: 'numeric',
             ...options,
         };
-        return date.toLocaleDateString(undefined, defaultOptions);
+        return date.toLocaleDateString('en-US', defaultOptions);
     }
 
     /**
@@ -931,7 +914,11 @@ export class JobApplicationAssistant {
         localStorage.removeItem('token_type');
         localStorage.removeItem('user_data');
         localStorage.removeItem('profile_completed');
-        
+        localStorage.removeItem('rolemule_tracked_sessions');
+        localStorage.removeItem('rolemule_notified_analyses');
+        localStorage.removeItem('rolemule_badge');
+        try { sessionStorage.clear(); } catch { /* storage unavailable */ }
+
         // Clear auto-refresh timer
         if (this.refreshTimer) {
             clearTimeout(this.refreshTimer);
@@ -1008,15 +995,6 @@ export class JobApplicationAssistant {
     }
 
     /**
-     * Get URL parameters
-     */
-    getUrlParams(): Record<string, string> {
-        const params = new URLSearchParams(window.location.search);
-
-        return Object.fromEntries(params.entries());
-    }
-
-    /**
      * Get the current authentication token
      * @returns {string|null}
      */
@@ -1048,28 +1026,6 @@ export class JobApplicationAssistant {
         };
         const normalized = typeof status === 'string' ? status.toLowerCase() : String(status);
         return map[normalized] || status;
-    }
-
-    /**
-     * Update URL without reload
-     * @param {Record<string, string|null|undefined>} params
-     * @param {boolean} [replaceState]
-     */
-    updateUrl(params: Record<string, string | number | null | undefined>, replaceState = false) {
-        const url = new URL(window.location.href);
-        Object.keys(params).forEach(key => {
-            if (params[key] === null || params[key] === undefined) {
-                url.searchParams.delete(key);
-            } else {
-                url.searchParams.set(key, String(params[key]));
-            }
-        });
-
-        if (replaceState) {
-            window.history.replaceState({}, '', url);
-        } else {
-            window.history.pushState({}, '', url);
-        }
     }
 }
 

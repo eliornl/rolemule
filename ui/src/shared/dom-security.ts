@@ -19,9 +19,12 @@ export function decodeEntities(str: string | null | undefined): string {
     .replace(/&#39;/g, "'")
     .replace(/&#039;/g, "'")
     .replace(/&apos;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>');
+    .replace(/&quot;/gi, '"')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#38;/g, '&')
+    .replace(/&#x26;/gi, '&')
+    .replace(/&copy;/gi, '\u00a9');
 }
 
 /** Encode decoded text for safe insertion into HTML (no DOM round-trip). */

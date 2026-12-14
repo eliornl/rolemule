@@ -16,7 +16,7 @@ export function storeLoginAuthData(authData: {
     localStorage.setItem(AUTH_TOKEN_KEY, authData.access_token);
     localStorage.setItem(AUTH_TOKEN_LEGACY, authData.access_token);
     localStorage.setItem('user', JSON.stringify(authData.user));
-    localStorage.setItem('profile_completed', String(authData.profile_completed));
+    localStorage.setItem('profile_completed', String(Boolean(authData.profile_completed)));
     return true;
   } catch (error) {
     console.error('Failed to store authentication data:', error);
@@ -25,8 +25,8 @@ export function storeLoginAuthData(authData: {
 }
 
 /**
- * Store tokens after registration only when email is already verified (dev bypass).
- * Normal registration must NOT call this — verify-code issues the token.
+ * Store tokens after registration. Registration issues a token immediately
+ * (local-auth model — no email verification step exists).
  */
 export function storeRegisterAuthData(response: {
   access_token?: string;
@@ -37,9 +37,8 @@ export function storeRegisterAuthData(response: {
   if (!response.access_token) return;
   localStorage.setItem(AUTH_TOKEN_KEY, response.access_token);
   localStorage.setItem(AUTH_TOKEN_LEGACY, response.access_token);
-  localStorage.setItem('token_type', String(response.token_type ?? ''));
-  localStorage.setItem('user_data', JSON.stringify(response.user));
-  localStorage.setItem('profile_completed', String(response.profile_completed));
+  localStorage.setItem('user', JSON.stringify(response.user));
+  localStorage.setItem('profile_completed', String(Boolean(response.profile_completed)));
 }
 
 export function redirectAfterLogin(profileCompleted: boolean | undefined): void {

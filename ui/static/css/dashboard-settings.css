@@ -288,7 +288,11 @@ a.account-card:hover .account-title {
             border: none;
             color: var(--text-muted);
             cursor: pointer;
-            padding: 5px;
+            padding: 0;
+            width: 2.5rem;
+            height: 2.5rem;
+            display: grid;
+            place-items: center;
             z-index: 10;
         }
 .password-field .password-toggle:hover {
@@ -666,3 +670,18 @@ a.account-card { text-decoration: none; display: block; }
             text-align: right;
         }
 .text-muted-xs { color: var(--text-muted); font-size: 0.78rem; }
+
+/* Active nav pill keeps a visible focus ring (specificity beats .active outline:none) */
+.settings-nav .nav-link.active:focus-visible,
+.tools-nav .nav-link.active:focus-visible {
+    outline: 2px solid var(--accent-primary) !important;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25) !important;
+}
+.pref-range:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 4px;
+}
+
+/* Danger-zone buttons wrap below the label instead of overflowing 320px */
+.account-card--danger > .d-flex { flex-wrap: wrap; }

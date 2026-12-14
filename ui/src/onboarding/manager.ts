@@ -28,8 +28,12 @@ function clearHighlights(): void {
   });
 }
 
+let onboardingInvoker: HTMLElement | null = null;
+
 function destroyOverlay(controller: OnboardingController): void {
   clearHighlights();
+  const invoker = onboardingInvoker;
+  onboardingInvoker = null;
   if (controller.overlay) {
     controller.overlay.classList.remove('visible');
     const overlay = controller.overlay;
@@ -37,11 +41,13 @@ function destroyOverlay(controller: OnboardingController): void {
       overlay.remove();
       controller.overlay = null;
       controller.modal = null;
+      if (invoker && invoker.isConnected) invoker.focus({ preventScroll: true });
     }, 300);
   }
 }
 
 function createOverlay(controller: OnboardingController): void {
+  onboardingInvoker = document.activeElement as HTMLElement | null;
   const overlay = document.createElement('div');
   overlay.id = 'onboarding-overlay';
   overlay.innerHTML = `

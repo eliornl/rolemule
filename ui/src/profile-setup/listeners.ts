@@ -6,6 +6,17 @@ import { addEducation } from './education';
 import { educationContainer, experienceContainer } from './dom';
 
 export function initializeEventListeners(): void {
+  // Keyboard activation for div-based "add entry" buttons (role=button):
+  // Enter/Space triggers the same click path mouse users get.
+  ['add-experience-btn', 'add-education-btn'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('keydown', (e) => {
+      const ev = e as KeyboardEvent;
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        (ev.currentTarget as HTMLElement).click();
+      }
+    });
+  });
   initializeResumeUpload();
 
   // Wizard sections are <form>s for semantics only — never submit natively

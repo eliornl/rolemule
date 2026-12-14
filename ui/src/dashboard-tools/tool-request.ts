@@ -1,5 +1,5 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { redirectIfUnauthorized, retryAfterSuffix } from '../shared/api';
 import { hideLoading, showLoading } from './loading';
 import { showAlert } from './notify';
 import {
@@ -40,12 +40,10 @@ export async function postTool(
     } else if (response.status === 401) {
       redirectIfUnauthorized(response);
     } else if (response.status === 429) {
-      const retryAfter = response.headers.get('Retry-After');
-      const secs = retryAfter && /^\d+$/.test(retryAfter) ? ` (retry in ${retryAfter}s)` : '';
-      showAlert(
-        (options.rateLimitMessage ?? 'Rate limit exceeded. Please wait before trying again.') + secs,
-        'warning',
-      );
+      const errData = (await response.json().catch(() => ({}))) as ToolErrorResponse;
+      const serverMsg = errData.message || errData.detail || '';
+      const base = options.rateLimitMessage ?? (serverMsg || 'Rate limit exceeded. Please wait before trying again.');
+      showAlert(base + retryAfterSuffix(response), 'warning');
     } else {
       const errData = (await response.json()) as ToolErrorResponse;
       showAlert(

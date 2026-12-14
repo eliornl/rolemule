@@ -60,6 +60,8 @@ interface ProcessingAppInfo {
 
 const _processingApps = new Map<string, ProcessingAppInfo>();
 let _pollTimer: number | null = null;
+let _pollTick = 0;
+let _pollErrorStreak = 0;
 const _submittedToastShownForSession = new Set<string>();
 
 function rememberSubmittedToast(sessionId: string): void {
@@ -77,7 +79,9 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
     // =============================================================================
 
     function relativeTime(dateStr: string): string {
-        const diff = new Date().getTime() - new Date(dateStr).getTime();
+        const parsed = new Date(dateStr).getTime();
+        if (Number.isNaN(parsed)) return '';
+        const diff = Math.max(0, new Date().getTime() - parsed);
         const days = Math.floor(diff / 86400000);
         if (days === 0) return 'Today';
         if (days === 1) return 'Yesterday';
@@ -88,7 +92,7 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
     }
 
     function fullDate(dateStr: string): string {
-        return new Date(dateStr).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+        return new Date(dateStr).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
     }
 
     function needsFollowUp(app: DashboardApplication): boolean {
@@ -247,10 +251,10 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
         const isProcessing = status === 'processing';
         const hasRealTitle = app.job_title && !isPlaceholderJobTitle(app.job_title);
         const titleHtml = hasRealTitle
-            ? `<h6 class="application-title">${escapeHtml(String(app.job_title))}</h6>`
+            ? `<h6 class="application-title"><a class="card-title-link" dir="auto" href="/dashboard/application/${encodeURIComponent(detailId)}">${escapeHtml(String(app.job_title))}</a></h6>`
             : isProcessing
                 ? `<div class="skeleton-line skeleton-title" aria-hidden="true"></div>`
-                : `<h6 class="application-title">Job Application</h6>`;
+                : `<h6 class="application-title"><a class="card-title-link" dir="auto" href="/dashboard/application/${encodeURIComponent(detailId)}">Job Application</a></h6>`;
         const companyHtml = app.company_name && !isPlaceholderCompanyName(app.company_name)
             ? `<div class="company-name">${escapeHtml(String(app.company_name))}</div>`
             : isProcessing
@@ -486,7 +490,7 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
             const err = /** @type {Error} */ (error);
             console.error('Error loading applications:', err);
             if (list && reset) {
-                list.innerHTML = `<div class="alert alert-danger"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>Error loading applications. Please try again.</div>`;
+                list.innerHTML = `<div class="alert alert-danger" role="alert"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>Error loading applications. Please try again. <button type="button" class="btn btn-sm btn-outline-danger ms-2" data-action="retry-loads">Retry</button></div>`;
             } else {
                 notify('Error loading more applications. Please try again.', 'error');
             }
@@ -537,6 +541,13 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
     /** Polls workflow status for each tracked processing app and fires notifications on completion. */
     async function pollProcessingApps() {
         if (document.hidden) return;
+        // Error backoff: skip ticks geometrically while status fetches fail
+        // (5s -> 10s -> 20s ... capped ~30s), reset on first success.
+        _pollTick += 1;
+        if (_pollErrorStreak > 0) {
+            const skipEvery = Math.min(2 ** _pollErrorStreak, 6);
+            if (_pollTick % skipEvery !== 0) return;
+        }
         if (_processingApps.size === 0) {
             if (_pollTimer !== null) { clearInterval(_pollTimer); _pollTimer = null; }
             return;
@@ -544,6 +555,7 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
         const token = getAuthToken();
         if (!token) return;
 
+        let anyPollError = false;
         const finished: Array<{
             id: string;
             detailId: string;
@@ -559,7 +571,7 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                     headers: { Authorization: `Bearer ${token}` },
                 });
                 redirectIfUnauthorized(res);
-                if (!res.ok) continue;
+                if (!res.ok) { anyPollError = true; continue; }
                 const data = (await res.json()) as WorkflowStatusResponse;
                 const wfStatus = String(data.status || '').toLowerCase();
                 const done  = ['completed', 'analysis_complete', 'awaiting_confirmation'].includes(wfStatus);
@@ -572,7 +584,7 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                     finished.push({ id, ...info, failed, failureDetail });
                     _processingApps.delete(id);
                 }
-            } catch (_e) { /* network hiccup — retry next tick */ }
+            } catch (_e) { anyPollError = true; /* network hiccup — backoff applies next ticks */ }
         }
 
         for (const app of finished) {
@@ -581,6 +593,8 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                 notifyReady(app.jobTitle, app.companyName, app.detailId, app.failed, app.failureDetail);
             }
         }
+
+        _pollErrorStreak = anyPollError ? Math.min(_pollErrorStreak + 1, 10) : 0;
 
         if (finished.length > 0) {
             loadApplications(true);
@@ -1058,7 +1072,14 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
             switch (actionEl.dataset['action']) {
                 case 'clear-filters':  clearFilters();   break;
                 case 'retry-loads':    loadApplications(true); break;
-                case 'load-more':      loadApplications(false); break;
+                case 'load-more':
+                    void loadApplications(false).then(() => {
+                        const wrap = document.getElementById('loadMoreWrapper');
+                        if (wrap?.classList.contains('is-hidden')) {
+                            document.getElementById('applicationsHeading')?.focus({ preventScroll: true });
+                        }
+                    });
+                    break;
                 case 'bulk-delete':    bulkDelete();     break;
                 case 'logout':         e.preventDefault(); logout(); break;
             }
@@ -1138,6 +1159,7 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                     e.stopPropagation();
                     const id = actionEl.dataset.id ?? '';
                     const action = actionEl.dataset.action ?? '';
+                    if (action === 'retry-loads') { void loadApplications(true); return; }
                     if (action === 'delete') void deleteApplication(id);
                     if (action === 'set-tracking') {
                         const chosen = actionEl.dataset.value ?? '';

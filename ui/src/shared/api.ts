@@ -46,6 +46,7 @@ export function pollBackoffDelay(consecutiveErrors: number, response?: Response 
 /** Clear dead tokens and redirect to login. Use after any raw fetch that sees 401. */
 export function redirectToLogin(): never {
   clearAuthStorage();
+  try { sessionStorage.setItem('rolemule_session_expired', '1'); } catch { /* storage unavailable */ }
   window.location.href = getLoginUrl();
   throw new ApiError('Unauthorized', 401);
 }

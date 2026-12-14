@@ -379,6 +379,7 @@ body {
 .cover-letter-body {
                 padding: 2rem 2.5rem;
                 white-space: pre-wrap;
+                overflow-wrap: anywhere;
                 font-size: 0.88rem;
                 line-height: 1.9;
                 color: var(--text-secondary);

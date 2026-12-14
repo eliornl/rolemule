@@ -803,3 +803,15 @@ body {
 }
 .salary-key-messages { margin: 0.5rem 0; padding-left: 1.25rem; }
 .salary-email-template .salary-script-text { white-space: pre-wrap; }
+
+/* Active nav pill keeps a visible focus ring (specificity beats .active outline:none) */
+.settings-nav .nav-link.active:focus-visible,
+.tools-nav .nav-link.active:focus-visible {
+    outline: 2px solid var(--accent-primary) !important;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25) !important;
+}
+.pref-range:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 4px;
+}

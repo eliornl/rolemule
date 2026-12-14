@@ -7,6 +7,7 @@ import { attachEventListeners } from '../dashboard-tools/listeners';
 
 document.addEventListener('DOMContentLoaded', async () => {
   if (!requireLogin()) return;
+  attachEventListeners();
   if (
     typeof window.syncProfileCompletionFromApi !== 'function' ||
     !(await window.syncProfileCompletionFromApi())
@@ -14,7 +15,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
-  attachEventListeners();
   void loadFollowupStages();
 });
 

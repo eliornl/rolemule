@@ -10,7 +10,7 @@
 {% endblock %}
 {% block content %}
 <!-- Main Content -->
-    <div class="settings-container" id="main-content" role="main" aria-label="Settings">
+    <div class="settings-container" id="main-content" tabindex="-1" role="main" aria-label="Settings">
         <!-- Header -->
         <div class="settings-header">
             <h1><i class="fas fa-cog me-2"></i>Settings</h1>
@@ -386,7 +386,7 @@
                         </div>
                         <i class="fas fa-chevron-down collapse-icon text-muted"></i>
                     </div>
-                    <div class="password-form-content" id="passwordFormContent">
+                    <div class="password-form-content" id="passwordFormContent" inert>
                         <form id="passwordForm">
                             <!-- Current Password -->
                             <div class="form-floating password-field mb-3">
@@ -446,7 +446,7 @@
                     <div class="account-subtitle mb-3">Long-lived tokens for the CLI and automation. The full token is shown only once, when created.</div>
                     <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
                         <label class="visually-hidden" for="patName">Token name</label>
-                        <input type="text" class="form-control w-auto flex-grow-1" id="patName" placeholder="Token name (e.g. My laptop CLI)" maxlength="100">
+                        <input type="text" class="form-control w-auto flex-grow-1" id="patName" placeholder="Token name (e.g. My laptop CLI)">
                         <label class="visually-hidden" for="patExpiry">Expiry</label>
                         <select class="form-select w-auto" id="patExpiry">
                             <option value="90">Expires in 90 days</option>
@@ -476,7 +476,7 @@
                             <div class="account-title account-title--red">Danger Zone</div>
                             <div class="account-subtitle">These actions cannot be undone</div>
                         </div>
-                        <div class="d-flex gap-2">
+                        <div class="d-flex gap-2 flex-wrap">
                             <button type="button" class="btn btn-danger" data-action="clearAllData">
                                 Clear Applications
                             </button>

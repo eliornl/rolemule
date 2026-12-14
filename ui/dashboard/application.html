@@ -13,7 +13,7 @@
 <!-- Navbar -->
 
         <!-- Main Content -->
-        <main class="page-container" id="main-content">
+        <main class="page-container" id="main-content" tabindex="-1">
             <!-- Loading State -->
             <div id="loadingState" class="loading-container">
                 <div class="loading-spinner"></div>
@@ -30,6 +30,7 @@
                     </div>
                 </div>
                 <div class="text-center mt-4">
+                    <button type="button" class="btn btn-outline-secondary me-2" id="retryLoadBtn">Retry</button>
                     <a href="/dashboard" class="btn btn-primary">Return to Dashboard</a>
                 </div>
             </div>
@@ -41,8 +42,8 @@
                 <header class="job-header">
                     <div class="job-header-top">
                         <div class="job-header-left">
-                            <h1 class="job-title" id="jobTitle">Loading...</h1>
-                            <div class="job-company" id="companyName">Company</div>
+                            <h1 class="job-title" id="jobTitle" dir="auto">Loading...</h1>
+                            <div class="job-company" id="companyName" dir="auto">Company</div>
                             <div class="job-meta">
                                 <span class="job-meta-item is-hidden" id="locationMeta">
                                     <i class="fas fa-map-marker-alt"></i>
@@ -275,7 +276,7 @@
                                     <div class="section-title"><i class="fas fa-file-alt"></i> Optimized CV</div>
                                     <div class="cover-letter-wrapper">
                                         <div class="cover-letter-box">
-                                            <div class="cover-letter-body" id="cvo-optimized-cv"></div>
+                                            <div class="cover-letter-body" id="cvo-optimized-cv" dir="auto"></div>
                                             <div class="cover-letter-box-footer">
                                                 <div class="cl-footer-meta" id="cvo-cv-footer-meta">
                                                     <span id="cvo-cv-word-count"><i class="fas fa-align-left"></i> 0 words</span>
@@ -301,7 +302,7 @@
                                     </p>
                                     <div id="cvo-cover-letter-doc" class="cover-letter-wrapper">
                                         <div class="cover-letter-box">
-                                            <div class="cover-letter-body" id="cvo-cover-letter"></div>
+                                            <div class="cover-letter-body" id="cvo-cover-letter" dir="auto"></div>
                                             <div class="cover-letter-box-footer">
                                                 <div class="cl-footer-meta" id="cvo-cl-footer-meta">
                                                     <span id="cvo-cl-word-count"><i class="fas fa-align-left"></i> 0 words</span>

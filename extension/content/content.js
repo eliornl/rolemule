@@ -34,7 +34,6 @@ function initContentScript() {
   detectJobPage();
   
   // Listen for messages from popup/background
-  chrome.runtime.onMessage.addListener(handleMessage);
   
   // Observe DOM changes for SPAs
   observeDOMChanges();
@@ -144,67 +143,12 @@ function isJobRelatedURL(url) {
 // CONTENT EXTRACTION (simple, no per-site selectors)
 // =============================================================================
 
-function extractJobTitle() {
-  // Just grab the first h1 — the AI will figure out the rest
-  const h1 = document.querySelector('h1');
-  if (h1) {
-    const text = h1.textContent.trim();
-    if (text.length > 0 && text.length < 200) return text;
-  }
-  return document.title.split(' - ')[0].trim();
-}
 
-function extractCompanyName() {
-  // Try meta tag first (most reliable), then generic selectors
-  const ogSite = document.querySelector('meta[property="og:site_name"]');
-  if (ogSite) {
-    const content = ogSite.getAttribute('content');
-    if (content && content.length < 100) return content;
-  }
-
-  for (const sel of ['[class*="company-name"]', '[class*="companyName"]', '[class*="employer"]']) {
-    const el = document.querySelector(sel);
-    if (el) {
-      const text = el.textContent.trim();
-      if (text.length > 0 && text.length < 100) return text;
-    }
-  }
-
-  return '';
-}
 
 // =============================================================================
 // MESSAGE HANDLING
 // =============================================================================
 
-function handleMessage(message, sender, sendResponse) {
-  switch (message.type) {
-    case 'GET_JOB_INFO':
-      sendResponse({
-        success: true,
-        data: {
-          title: extractJobTitle(),
-          company: extractCompanyName(),
-          isJobPage: jaaState.jobDetected,
-          url: window.location.href
-        }
-      });
-      break;
-      
-    case 'IS_JOB_PAGE':
-      sendResponse({ isJobPage: jaaState.jobDetected });
-      break;
-      
-    case 'PING':
-      sendResponse({ pong: true });
-      break;
-      
-    default:
-      sendResponse({ success: false, error: 'Unknown message type' });
-  }
-  
-  return true; // Keep channel open for async response
-}
 
 // =============================================================================
 // DOM OBSERVATION (for SPAs)
