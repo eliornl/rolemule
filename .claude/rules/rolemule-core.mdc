@@ -11,7 +11,7 @@ Canonical-detail map: PAT/auth → `auth-patterns.mdc`; uploads → `security-py
 Product/package: **RoleMule** (`settings.app_name` in templates; pip package `rolemule`). Repo folder on disk: `applypilot`.
 
 ## Error system — never bare `HTTPException`
-Always `APIError` / factories from `utils/error_responses.py` (`unauthorized_error`, `forbidden_error`, `not_found_error`, `validation_error`, `rate_limit_error`, `internal_error`, `no_api_key_error`, `account_locked_error`, `external_service_error`, `not_implemented_error`, `create_error_response`). Namespaces: `AUTH_1xxx`, `VAL_2xxx`, `RES_3xxx`, `RATE_4xxx`, `EXT_5xxx`, `CFG_6xxx`, `INT_9xxx`. `ErrorDetail` shape: `{field, message, code}`.
+Always `APIError` / factories from `utils/error_responses.py` (`unauthorized_error`, `forbidden_error`, `not_found_error`, `validation_error`, `rate_limit_error`, `internal_error`, `no_api_key_error`, `account_locked_error`, `external_service_error`, `conflict_error`, `create_error_response`). Namespaces: `AUTH_1xxx`, `VAL_2xxx`, `RES_3xxx`, `RATE_4xxx`, `EXT_5xxx`, `CFG_6xxx`, `INT_9xxx`. `ErrorDetail` shape: `{field, message, code}`.
 - `CFG_6001` (no usable LLM context, HTTP 422): use `no_api_key_error()` via the shared gate `require_user_llm_context(db, user_id)` (`utils/llm_context.py`) — **never `validation_error()`** (frontend keys off `error_code === 'CFG_6001'`). Readiness details: `llm-integration.mdc` (9 providers; no legacy-Gemini fallback in `resolve_user_llm_context`).
 - Auth deps beyond `get_current_user`: `get_current_user_with_complete_profile` (`utils/auth.py`). There is no admin role.
 
