@@ -251,6 +251,17 @@ def validation_error(
     )
 
 
+def conflict_error(
+    message: str = "Resource conflict",
+) -> APIError:
+    """Create conflict (409 RES_3003) error — wrong state or lost CAS dispatch race."""
+    return APIError(
+        error_code=ErrorCode.RESOURCE_CONFLICT,
+        message=message,
+        status_code=status.HTTP_409_CONFLICT,
+    )
+
+
 def rate_limit_error(
     message: str = "Rate limit exceeded",
     retry_after: Optional[int] = None,
