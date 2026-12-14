@@ -24,6 +24,20 @@ function messageFromBody(body: Record<string, unknown>, fallback: string): strin
   return fallback;
 }
 
+/** Parse a delta-seconds Retry-After header; null when absent/invalid. */
+export function retryAfterSeconds(response: Response): number | null {
+  const raw = response.headers.get('Retry-After');
+  if (!raw || !/^\d+$/.test(raw.trim())) return null;
+  return Number(raw.trim());
+}
+
+/** Human countdown suffix for rate-limit messages: " (retry in 45s)" / " (retry in 12 min)". */
+export function retryAfterSuffix(response: Response): string {
+  const secs = retryAfterSeconds(response);
+  if (secs === null || secs <= 0) return '';
+  return secs >= 60 ? ` (retry in ${Math.ceil(secs / 60)} min)` : ` (retry in ${secs}s)`;
+}
+
 /** Clear dead tokens and redirect to login. Use after any raw fetch that sees 401. */
 export function redirectToLogin(): never {
   clearAuthStorage();

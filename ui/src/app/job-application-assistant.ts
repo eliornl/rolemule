@@ -764,7 +764,7 @@ export class JobApplicationAssistant {
                 <button type="button" class="btn btn-primary confirm-btn">Confirm</button>
             `;
 
-            const modal = this.showModal(title, message, { footer });
+            const modal = this.showModal(title, escapeHtml(message), { footer });
 
             if (modal) {
                 const confirmBtn = modal._element?.querySelector('.confirm-btn');

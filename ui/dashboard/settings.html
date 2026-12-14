@@ -193,7 +193,7 @@
                                     <i class="fas fa-check-circle"></i> Saved
                                 </div>
                             </div>
-                            <div class="account-subtitle">Defaults to the recommended model for your provider — change only if you need a different trade-off.</div>
+                            <div class="account-subtitle">Defaults to the recommended model for your provider — change only if you need a different trade-off. Some steps may use a faster lite model instead when the server operator enables efficiency mode (<code>LLM_EFFICIENCY_MODE=cheap</code>, the default), escalating to your selected model only when needed.</div>
                         </div>
                     </div>
                     <div class="ai-setup-card-controls">
@@ -211,11 +211,12 @@
                         <div class="flex-1">
                             <div class="account-title">LLM Usage (this server run)</div>
                             <div class="account-subtitle">Provider-reported token usage since the server started (all users on this instance).</div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="llmUsageRefresh">Refresh</button>
                         </div>
                     </div>
                     <div class="ai-setup-card-controls">
                         <div id="llmUsageBody" role="status" aria-live="polite">Loading…</div>
-                        <p class="text-muted-xs mt-2 mb-0">Counters reset when the server restarts. Token counts are provider-reported actuals.</p>
+                        <p class="text-muted-xs mt-2 mb-0">Counters reset when the server restarts. Token counts are provider-reported actuals for completed non-streaming calls; cached responses and streaming (voice practice) are not counted.</p>
                     </div>
                 </div>
 
@@ -242,7 +243,7 @@
                         </div>
                         <div class="flex-1">
                             <div class="account-title">Minimum Match Threshold</div>
-                            <div class="account-subtitle">Only continue the workflow when your profile matches this percentage of the job requirements. Jobs below the threshold stop early to save AI credits.</div>
+                            <div class="account-subtitle">Only generate documents when your profile matches at least this percentage of the job requirements. Below the threshold the workflow pauses for your confirmation (fit analysis and company research still run).</div>
                         </div>
                         <span id="gateThresholdDisplay" class="threshold-display">50%</span>
                     </div>
@@ -340,7 +341,7 @@
                         </div>
                         <div class="flex-1">
                             <div class="account-title">Server Backup</div>
-                            <div class="account-subtitle">Full-instance backups (database + secrets) are taken from the server host, not the browser: run <code>make backup</code> or <code>python scripts/backup.py</code>. Restore with <code>python scripts/restore_backup.py</code>. Keep <code>secrets.json</code> with the backup — without it, stored API keys cannot be decrypted.</div>
+                            <div class="account-subtitle">Full-instance backups (database + secrets) are taken from the server host, not the browser: run <code>make backup</code> or <code>python scripts/backup.py</code>. Restore with <code>python scripts/restore_backup.py &lt;archive.tar.gz&gt; --force</code> (stop the server first; Docker installs restore the data volume instead). Keep <code>secrets.json</code> with the backup — without it, stored API keys cannot be decrypted.</div>
                         </div>
                     </div>
                 </div>

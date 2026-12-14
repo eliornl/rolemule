@@ -36,7 +36,7 @@ test.describe('A. Login Rate Limiting', () => {
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '60' },
-      body: JSON.stringify({ detail: 'Too many login attempts. Please try again in 60 seconds.' }),
+      body: JSON.stringify({ message: 'Too many login attempts. Please try again in 60 seconds.' }),
     }));
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -54,7 +54,7 @@ test.describe('A. Login Rate Limiting', () => {
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '60' },
-      body: JSON.stringify({ detail: 'Too many login attempts' }),
+      body: JSON.stringify({ message: 'Too many login attempts' }),
     }));
     await page.goto('/auth/login');
     await page.locator('input[type="email"]').fill('user@example.com');
@@ -65,12 +65,27 @@ test.describe('A. Login Rate Limiting', () => {
     await expect(page).toHaveURL(/login/);
   });
 
-  test('account locked 429 response shows lockout indicator', async ({ page }) => {
+  test('429 login response shows the rate-limit message, not a credential error', async ({ page }) => {
     await page.route('**/api/v1/auth/login', (route) => route.fulfill({
       status: 429,
       contentType: 'application/json',
+      headers: { 'Retry-After': '60' },
+      body: JSON.stringify({ message: 'Too many login attempts.', error_code: 'RATE_4001' }),
+    }));
+    await page.goto('/auth/login');
+    await page.locator('input[type="email"]').fill('user@example.com');
+    await page.locator('input[type="password"]').fill('password123');
+    await page.locator('button[type="submit"], #login-btn').first().click();
+    await expect(page.locator('.alert-danger').first()).toContainText(/Too many login attempts/, { timeout: 10000 });
+    await expect(page.locator('.alert-danger').first()).not.toContainText('Invalid email or password');
+  });
+
+  test('account locked 423 response shows lockout indicator', async ({ page }) => {
+    await page.route('**/api/v1/auth/login', (route) => route.fulfill({
+      status: 423,
+      contentType: 'application/json',
       headers: { 'Retry-After': '900' },
-      body: JSON.stringify({ detail: 'Account locked. Try again in 15 minutes.', error_code: 'AUTH_1004' }),
+      body: JSON.stringify({ message: 'Account locked. Try again in 15 minutes.', error_code: 'AUTH_1004' }),
     }));
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -78,8 +93,7 @@ test.describe('A. Login Rate Limiting', () => {
     await page.locator('input[type="email"]').fill('locked@example.com');
     await page.locator('input[type="password"]').fill('password123');
     await page.locator('button[type="submit"], #login-btn').first().click();
-    // Login UI collapses the 429 detail into the generic credential error —
-    // what matters here is that feedback is shown (and no crash).
+    // Lockout (423) message must reach the user verbatim.
     await expect(page.locator('.alert-danger').first()).toBeVisible({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
@@ -99,7 +113,7 @@ test.describe('B. Registration Rate Limiting', () => {
       status: 429,
       contentType: 'application/json',
       headers: { 'Retry-After': '3600' },
-      body: JSON.stringify({ detail: 'Too many registrations from this IP. Try again later.' }),
+      body: JSON.stringify({ message: 'Too many registrations from this IP. Try again later.' }),
     }));
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));

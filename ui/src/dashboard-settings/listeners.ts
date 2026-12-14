@@ -144,6 +144,9 @@ export function attachEventListeners(): void {
     showSection('privacy');
   }
 
+  el('llmUsageRefresh')?.addEventListener('click', () => {
+    void loadLlmUsage();
+  });
   el('preferredModelSelect')?.addEventListener('change', scheduleModelSave);
   el('preferredProviderSelect')?.addEventListener('change', scheduleProviderSave);
 

@@ -1,5 +1,5 @@
 import { getApiBase } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { redirectIfUnauthorized, retryAfterSuffix } from '../shared/api';
 import { getAuthHeaders } from './api';
 import { getSessionId } from './state-access';
 import { connectWs, disconnectWs } from './websocket';
@@ -20,7 +20,7 @@ export async function generateInterviewPrep(): Promise<void> {
     if (!response.ok) {
       const errData = (await response.json()) as { message?: string; detail?: string };
       throw new Error(
-        errData.message || errData.detail || 'Failed to generate interview prep',
+        (errData.message || errData.detail || 'Failed to generate interview prep') + retryAfterSuffix(response),
       );
     }
     startPollingFallback();
@@ -87,7 +87,7 @@ export async function regenerateInterviewPrep(): Promise<void> {
     redirectIfUnauthorized(response);
     if (!response.ok) {
       const errData = (await response.json()) as { message?: string; detail?: string };
-      throw new Error(errData.message || errData.detail || 'Failed to regenerate');
+      throw new Error((errData.message || errData.detail || 'Failed to regenerate') + retryAfterSuffix(response));
     }
     startPollingFallback();
   } catch (error) {

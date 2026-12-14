@@ -2,7 +2,7 @@
 
 Command-line client for a running RoleMule server. Full API parity for auth, profile, workflows, applications, interview prep, CV optimization, career tools, extension autofill testing, and admin monitoring.
 
-**Status:** Merged / complete — 87 leaf commands, **395** mocked CLI tests + **6** ASGI integration tests.
+**Status:** Merged / complete — 88 leaf commands, **395** mocked CLI tests + **6** ASGI integration tests.
 
 ---
 
@@ -134,7 +134,7 @@ rolemule config set --base-url https://apply.example.com --format json
 | `auth login [--email] [--remember-me]` | `POST /api/v1/auth/login` |
 | `auth logout` | `POST /api/v1/auth/logout` + clear local credentials |
 | `auth whoami` | `GET /api/v1/auth/verify` |
-| `auth refresh` | `POST /api/v1/auth/refresh` |
+| `auth refresh` | `POST /api/v1/auth/refresh` (PATs cannot refresh — re-login or mint a new PAT) |
 | `auth register` | `POST /api/v1/auth/register` (does **not** save JWT) |
 | `auth verify-code --email EMAIL --code CODE` | `POST /api/v1/auth/verify-code` (saves JWT) |
 | `auth change-password` | `PUT /api/v1/auth/change-password` |
@@ -171,9 +171,9 @@ Google OAuth users: log in via the browser, then `rolemule auth token set`. For 
 | `profile resume show` | `GET /api/v1/profile/resume` |
 | `profile resume delete --confirm` | `DELETE /api/v1/profile/resume` |
 | `profile api-key status` | `GET /api/v1/profile/api-key/status` |
-| `profile api-key set [--provider gemini\|openai\|anthropic\|deepseek\|glm\|meta\|kimi\|huggingface]` | `POST /api/v1/profile/api-key` |
+| `profile api-key set [--provider gemini\|openai\|anthropic\|deepseek\|glm\|meta\|kimi\|huggingface] [--api-key KEY]` (non-TTY) | `POST /api/v1/profile/api-key` |
 | `profile api-key delete --confirm [--provider …]` | `DELETE /api/v1/profile/api-key?provider=` |
-| `profile api-key validate [--provider …]` | `POST /api/v1/profile/api-key/validate` |
+| `profile api-key validate [--provider …] [--api-key KEY]` (non-TTY) | `POST /api/v1/profile/api-key/validate` |
 | `profile workflow-preferences show` | `GET /api/v1/profile/preferences` |
 | `profile workflow-preferences set` | `PATCH /api/v1/profile/preferences` |
 
@@ -204,6 +204,7 @@ JSON sections accept `--file path.json` or `--file -` (stdin).
 | `workflow watch SESSION` | WebSocket `/api/v1/ws/workflow/{id}` (live progress; human lines by default, `--format json` for raw events) |
 | `workflow history` | `GET /api/v1/workflow/history` |
 | `workflow continue SESSION --confirm` | `POST /api/v1/workflow/continue/{id}` |
+| `workflow resume SESSION` | `POST /api/v1/workflow/resume-failed/{id}` (failed sessions only; resumes from last checkpoint, 7-day retention) |
 | `workflow generate-documents SESSION` | `POST /api/v1/workflow/generate-documents/{id}` |
 | `workflow regenerate cover-letter SESSION` | `POST .../regenerate-cover-letter/{id}` |
 | `workflow regenerate resume SESSION` | `POST .../regenerate-resume/{id}` |

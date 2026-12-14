@@ -428,30 +428,25 @@ test.describe('Security', () => {
   });
   
   test.describe('Content Security', () => {
-    
-    test('should have Content-Security-Policy header', async ({ page }) => {
+
+    test('should have Content-Security-Policy header with nonce script-src', async ({ page }) => {
       const response = await page.goto('/');
-      void response?.headers();
-      
-      // CSP header should be present (may not be in dev)
-      // Just check page loads
       expect(response?.status()).toBe(200);
+      const csp = response?.headers()['content-security-policy'] ?? '';
+      expect(csp).toContain("script-src 'self'");
+      expect(csp).toContain("'nonce-");
+      expect(csp).not.toContain("'unsafe-inline'");
+      expect(csp).not.toContain('posthog');
     });
-    
-    test('should not allow inline scripts when CSP is enabled', async ({ page }) => {
-      await page.goto('/');
-      
-      // Try to execute inline script
-      await page.evaluate(() => {
-        try {
-          // This should work if CSP allows eval
-          return eval('1 + 1');
-        } catch {
-          return 'blocked';
-        }
-      });
-      
-      // May or may not be blocked depending on CSP
+
+    test('inline scripts in served HTML all carry the CSP nonce', async ({ page }) => {
+      const response = await page.goto('/');
+      const html = await response?.text() ?? '';
+      const inlineScripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>/gi)].map((m) => m[0]);
+      expect(inlineScripts.length).toBeGreaterThan(0);
+      for (const tag of inlineScripts) {
+        expect(tag).toMatch(/\bnonce="[^"]+"/);
+      }
     });
   });
 });

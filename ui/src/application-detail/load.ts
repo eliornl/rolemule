@@ -41,13 +41,19 @@ interface WorkflowStatusResponse {
   [key: string]: unknown;
 }
 
+// profile_matching and company_research run in parallel (one super-step),
+// so they share a single displayed step; company_research agent updates
+// map onto it.
 const AGENT_STEPS = [
   { id: 'job_analyzer', label: 'Analyzing job requirements', icon: 'fa-search' },
-  { id: 'profile_matching', label: 'Matching your profile', icon: 'fa-user-check' },
-  { id: 'company_research', label: 'Researching the company', icon: 'fa-building' },
+  { id: 'profile_matching', label: 'Matching your profile & researching the company', icon: 'fa-building' },
   { id: 'cover_letter_writer', label: 'Writing cover letter', icon: 'fa-envelope' },
   { id: 'resume_advisor', label: 'Generating resume tips', icon: 'fa-file-alt' },
 ] as const;
+
+const AGENT_STEP_ALIASES: Record<string, string> = {
+  company_research: 'profile_matching',
+};
 
 export function showError(message: string): void {
   const ls = document.getElementById('loadingState');
@@ -63,7 +69,8 @@ export function showProcessing(currentAgent: string | null = null): void {
   if (!ls) return;
 
   const stepOrder = AGENT_STEPS.map((s) => s.id);
-  const currentIdx = currentAgent ? stepOrder.indexOf(currentAgent as (typeof stepOrder)[number]) : 0;
+  const aliasedAgent = currentAgent ? (AGENT_STEP_ALIASES[currentAgent] ?? currentAgent) : null;
+  const currentIdx = aliasedAgent ? stepOrder.indexOf(aliasedAgent as (typeof stepOrder)[number]) : 0;
   const safeIdx = currentIdx >= 0 ? currentIdx : 0;
 
   const stepsHtml = AGENT_STEPS.map((step, idx) => {
@@ -117,9 +124,14 @@ function scheduleProcessingRefresh(): void {
   );
 }
 
+let resumeInFlight = false;
+
 async function resumeFailedWorkflow(): Promise<void> {
   const sessionId = getCurrentSessionId();
-  if (!sessionId) return;
+  if (!sessionId || resumeInFlight) return;
+  resumeInFlight = true;
+  const btn = document.getElementById('resumeFailedBtn') as HTMLButtonElement | null;
+  if (btn) btn.disabled = true;
   try {
     const res = await fetch(
       `${API_BASE}/workflow/resume-failed/${encodeURIComponent(sessionId)}`,
@@ -135,12 +147,23 @@ async function resumeFailedWorkflow(): Promise<void> {
       showProcessing(null);
       return;
     }
+    if (res.status === 429) {
+      const errData = (await res.json().catch(() => ({}))) as { message?: string; detail?: string };
+      showApplicationToast(
+        errData.message || errData.detail || 'Too many resume attempts. Please try again later.',
+        'error',
+      );
+      return;
+    }
     if (!res.ok) throw new Error('Could not resume this analysis.');
     pollProcessing = true;
-    showApplicationToast('Resuming analysis from the failed step…');
+    showApplicationToast('Resuming analysis — completed steps are kept; the failed step will re-run…');
     showProcessing(null);
   } catch {
     showApplicationToast('Could not resume this analysis. Please try again.', 'error');
+  } finally {
+    resumeInFlight = false;
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -152,16 +175,35 @@ function renderFailedBanner(data: WorkflowResults): void {
     banner.innerHTML = '';
     return;
   }
-  const detail = formatWorkflowFailureDetail(data.error_messages?.[0]);
+  // Last message is the most recent reason (resume-expiry failures append).
+  const messages = data.error_messages ?? [];
+  const detail = formatWorkflowFailureDetail(messages[messages.length - 1] ?? messages[0]);
+  // Failed checkpoints are swept after 7 days (main.py retention sweep);
+  // completed_at carries updated_at for failed sessions.
+  const failedAt = data.completed_at ? new Date(data.completed_at) : null;
+  const resumableUntil = failedAt && !Number.isNaN(failedAt.getTime())
+    ? new Date(failedAt.getTime() + 7 * 24 * 60 * 60 * 1000)
+    : null;
+  const expired = resumableUntil !== null && Date.now() > resumableUntil.getTime();
   banner.innerHTML = `
     <div class="alert alert-danger d-flex flex-wrap align-items-center gap-3" role="alert">
       <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
       <div class="flex-grow-1">
         <strong>Analysis failed.</strong>
         ${detail ? `<span>${escapeHtml(detail)}</span>` : ''}
-        <span>Completed steps are kept — you can resume from where it stopped.</span>
+        ${
+          expired
+            ? `<span>This failure is too old to resume (checkpoints are kept for 7 days). Start a new application instead.</span>`
+            : resumableUntil
+              ? `<span>Completed steps are kept — you can resume until ${escapeHtml(resumableUntil.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))}. The failed step (and its parallel sibling) will re-run.</span>`
+              : `<span>Completed steps are kept — you can resume; the failed step (and its parallel sibling) will re-run.</span>`
+        }
       </div>
-      <button type="button" class="btn btn-danger btn-sm" id="resumeFailedBtn">Resume Analysis</button>
+      ${
+        expired
+          ? `<a class="btn btn-danger btn-sm" href="/dashboard/new-application">New Application</a>`
+          : `<button type="button" class="btn btn-danger btn-sm" id="resumeFailedBtn">Resume Analysis</button>`
+      }
     </div>`;
   banner.classList.remove('is-hidden');
   document.getElementById('resumeFailedBtn')?.addEventListener('click', () => {
@@ -274,6 +316,12 @@ async function loadApplicationDataOnce(): Promise<void> {
       const statusErrors = statusData.error_messages as string[] | undefined;
       if (!results.error_messages?.length && statusErrors?.length) {
         results.error_messages = statusErrors;
+      }
+      if (!results.completed_at && typeof statusData.completed_at === 'string') {
+        results.completed_at = statusData.completed_at;
+      }
+      if (!results.started_at && typeof statusData.started_at === 'string') {
+        results.started_at = statusData.started_at;
       }
       setApplicationData(results);
     } else {

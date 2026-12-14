@@ -1,5 +1,5 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { redirectIfUnauthorized, retryAfterSuffix } from '../shared/api';
 import {
   apiErrorMessage,
   formatWorkflowFailureDetailForPage,
@@ -69,7 +69,7 @@ export async function generateSingle(
     redirectIfUnauthorized(res);
     if (res.status === 429) {
       const errData = await res.json().catch(() => ({}));
-      showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.'), 'error');
+      showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.') + retryAfterSuffix(res), 'error');
       if (which === 'resume') {
         patchApplicationData({ resume_recommendations: undefined });
         renderResumeTipsEmptyState();
@@ -139,7 +139,7 @@ export async function continueWorkflow(): Promise<void> {
 
     redirectIfUnauthorized(res);
     if (res.status === 429) {
-      showToast('Rate limit reached. Please try again later.', 'error');
+      showToast('Rate limit reached. Please try again later.' + retryAfterSuffix(res), 'error');
       return;
     }
 
@@ -182,6 +182,8 @@ export async function continueWorkflow(): Promise<void> {
               'error',
             );
             setContinuingWorkflow(false);
+            // Reload so the failed banner (with Resume) appears without a manual refresh.
+            await loadApplicationData();
             if (btn) {
               btn.disabled = false;
               btn.classList.remove('loading');
@@ -240,7 +242,7 @@ export async function regenerateCoverLetter(btn: HTMLButtonElement): Promise<voi
     redirectIfUnauthorized(res);
     if (res.status === 429) {
       const errData = await res.json().catch(() => ({}));
-      showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.'), 'error');
+      showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.') + retryAfterSuffix(res), 'error');
       return;
     }
 
@@ -298,7 +300,7 @@ export async function regenerateResume(btn: HTMLButtonElement): Promise<void> {
     redirectIfUnauthorized(res);
     if (res.status === 429) {
       const errData = await res.json().catch(() => ({}));
-      showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.'), 'error');
+      showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.') + retryAfterSuffix(res), 'error');
       patchApplicationData({ resume_recommendations: undefined });
       renderResumeTipsEmptyState();
       return;
@@ -356,7 +358,7 @@ export async function generateInterviewPrep(btn?: HTMLButtonElement): Promise<vo
     redirectIfUnauthorized(res);
     if (res.status === 429) {
       const errData = await res.json().catch(() => ({}));
-      showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.'), 'error');
+      showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.') + retryAfterSuffix(res), 'error');
       return;
     }
 

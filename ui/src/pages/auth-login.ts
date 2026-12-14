@@ -172,7 +172,17 @@ async function performLogin(credentials: {
       throw new Error('VERIFICATION_REQUIRED');
     }
     let errorMessage = 'Invalid email or password';
-    if (response.status === 423) {
+    if (response.status === 429) {
+      const retryAfter = response.headers.get('Retry-After');
+      const secs = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : 0;
+      const wait = secs >= 3600
+        ? `Try again in ${Math.ceil(secs / 60)} minutes.`
+        : secs > 0
+          ? `Try again in ${secs} seconds.`
+          : 'Please wait before trying again.';
+      errorMessage = result.message || result.detail || `Too many sign-in attempts. ${wait}`;
+      if (result.message || result.detail) errorMessage += ` ${wait}`;
+    } else if (response.status === 423) {
       errorMessage = result.message || result.detail || 'Account temporarily locked. Please try again later.';
     } else if (response.status === 422 || response.status === 400) {
       errorMessage = 'Please enter both email and password';

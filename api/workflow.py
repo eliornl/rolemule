@@ -705,7 +705,7 @@ async def start_workflow(
             response.headers[header] = value
         
         if not rate_result.allowed:
-            raise rate_limit_error(f"Rate limit exceeded. Maximum 30 workflows per hour. Resets in {rate_result.reset_seconds} seconds.")
+            raise rate_limit_error(f"Rate limit exceeded. Maximum 30 workflows per hour. Resets in {rate_result.reset_seconds} seconds.", retry_after=rate_result.reset_seconds)
 
         # Concurrency guard: prevent two simultaneous start_workflow calls for the
         # same user (would create duplicate sessions and consume double LLM credits).
@@ -1206,7 +1206,7 @@ async def regenerate_cover_letter(
         response.headers["X-RateLimit-Remaining"] = str(rate_result.remaining)
         response.headers["X-RateLimit-Reset"] = str(rate_result.reset_seconds)
         if not rate_result.allowed:
-            raise rate_limit_error("Rate limit exceeded. Maximum 5 regenerations per hour.")
+            raise rate_limit_error("Rate limit exceeded. Maximum 5 regenerations per hour.", retry_after=rate_result.reset_seconds)
 
         # Load workflow session
         result = await db.execute(
@@ -1337,7 +1337,7 @@ async def regenerate_resume(
         response.headers["X-RateLimit-Remaining"] = str(rate_result.remaining)
         response.headers["X-RateLimit-Reset"] = str(rate_result.reset_seconds)
         if not rate_result.allowed:
-            raise rate_limit_error("Rate limit exceeded. Maximum 5 regenerations per hour.")
+            raise rate_limit_error("Rate limit exceeded. Maximum 5 regenerations per hour.", retry_after=rate_result.reset_seconds)
 
         result = await db.execute(
             select(WorkflowSession).where(
@@ -1515,7 +1515,7 @@ async def generate_interview_prep(
         response.headers["X-RateLimit-Reset"] = str(rate_result.reset_seconds)
         response.headers["Deprecation"] = "true"
         if not rate_result.allowed:
-            raise rate_limit_error("Rate limit exceeded. Maximum 5 generations per hour.")
+            raise rate_limit_error("Rate limit exceeded. Maximum 5 generations per hour.", retry_after=rate_result.reset_seconds)
 
         _u, llm_ctx, _prefs = await require_user_llm_context(db, user_id)
         preferred_model = await load_preferred_model(
@@ -1779,7 +1779,7 @@ async def generate_documents(
         response.headers["X-RateLimit-Remaining"] = str(rate_result.remaining)
         response.headers["X-RateLimit-Reset"] = str(rate_result.reset_seconds)
         if not rate_result.allowed:
-            raise rate_limit_error("Rate limit exceeded. Maximum 5 document generations per hour.")
+            raise rate_limit_error("Rate limit exceeded. Maximum 5 document generations per hour.", retry_after=rate_result.reset_seconds)
 
         result = await db.execute(
             select(WorkflowSession).where(

@@ -161,11 +161,7 @@ test.describe('Performance', () => {
     test('should respond to health check within reasonable time', async ({ page }) => {
       const startTime = Date.now();
       
-      // Try both possible health check endpoints
-      let response = await page.request.get('/health').catch(() => null);
-      if (!response || response.status() === 404) {
-        response = await page.request.get('/api/health');
-      }
+      const response = await page.request.get('/health').catch(() => null);
       
       const responseTime = Date.now() - startTime;
       

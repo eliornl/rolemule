@@ -223,7 +223,12 @@ test.describe('Hiring Outreach tab', () => {
 test.describe('Workflow gate (awaiting_confirmation)', () => {
   test('below-gate company pane offers continue and posts to /continue', async ({ page }) => {
     await openApplication(page);
-    const results = { ...MOCK_RESULTS, company_research: undefined };
+    // Parallel gate semantics: company research already ran before the
+    // pause, so company_research is POPULATED and the CTA must still show.
+    const results = {
+      ...MOCK_RESULTS,
+      company_research: { company_name: 'TechCorp Inc.', mission_vision: 'Build great tools.', industry: 'Technology' },
+    };
     await mockApplication(page, { status: 'awaiting_confirmation', results });
     let continued = false;
     await page.route(`**/api/v1/workflow/continue/${SESSION_ID}`, async (route) => {
@@ -292,5 +297,53 @@ test.describe('Lazy tab bundles', () => {
     await page.goto(PAGE_URL);
     await page.locator(`[data-tab="optimize"]`).click();
     await expect(page.getByText(/Could not load this tab/)).toBeVisible({ timeout: 10000 });
+  });
+});
+
+test.describe('Failed workflow resume', () => {
+  test('recent failure offers Resume and posts to /resume-failed', async ({ page }) => {
+    await openApplication(page);
+    const recent = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    await mockApplication(page, {
+      status: 'failed',
+      results: { ...MOCK_RESULTS, status: 'failed', error_messages: ['boom'], completed_at: recent },
+    });
+    let resumed = false;
+    await page.route(`**/api/v1/workflow/resume-failed/${SESSION_ID}`, async (route) => {
+      resumed = true;
+      return json(route, { session_id: SESSION_ID, status: 'in_progress' });
+    });
+    await page.goto(PAGE_URL);
+    await expect(page.locator('#resumeFailedBtn')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#failedBanner')).toContainText(/resume until/i);
+    await page.locator('#resumeFailedBtn').click();
+    await expect.poll(() => resumed, { timeout: 10000 }).toBe(true);
+  });
+
+  test('expired failure (checkpoint swept) offers New Application instead of Resume', async ({ page }) => {
+    await openApplication(page);
+    const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+    await mockApplication(page, {
+      status: 'failed',
+      results: { ...MOCK_RESULTS, status: 'failed', error_messages: ['boom'], completed_at: old },
+    });
+    await page.goto(PAGE_URL);
+    await expect(page.locator('#failedBanner')).toContainText(/too old to resume/i, { timeout: 10000 });
+    await expect(page.locator('#resumeFailedBtn')).toHaveCount(0);
+    await expect(page.locator('#failedBanner a[href="/dashboard/new-application"]')).toBeVisible();
+  });
+
+  test('banner shows the LAST error message (most recent failure reason)', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page, {
+      status: 'failed',
+      results: {
+        ...MOCK_RESULTS,
+        status: 'failed',
+        error_messages: ['original failure', 'No resumable checkpoint found'],
+      },
+    });
+    await page.goto(PAGE_URL);
+    await expect(page.locator('#failedBanner')).toContainText(/No resumable checkpoint/, { timeout: 10000 });
   });
 });

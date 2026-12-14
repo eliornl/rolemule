@@ -41,6 +41,24 @@
     .bg-glow, .bg-glow-1, .bg-glow-2 { animation: none !important; }
 }
 
+/* Floating toast (application-detail + cv-optimizer fallbacks) */
+.app-toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    max-width: min(420px, calc(100vw - 2rem));
+    line-height: 1.5;
+    color: #fff;
+    padding: 0.75rem 1.25rem;
+    border-radius: 8px;
+    z-index: 9999;
+    font-size: 0.85rem;
+    animation: slideIn 0.3s ease;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.app-toast--success { background: #10b981; }
+.app-toast--error { background: #ef4444; }
+
 /* Utilities replacing CSP-blocked inline style= in TS templates */
 .mt-05 { margin-top: 0.5rem; }
 .mt-075 { margin-top: 0.75rem; }

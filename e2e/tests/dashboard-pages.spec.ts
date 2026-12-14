@@ -1660,3 +1660,91 @@ test.describe('4Z. Career Tools — Submit Renders Output', () => {
     await expect(page.locator('#salaryOutput')).toContainText('below market');
   });
 });
+
+// ---------------------------------------------------------------------------
+// 3L. SETTINGS — GOOGLE LINK + PERSONAL ACCESS TOKENS
+// ---------------------------------------------------------------------------
+test.describe('3L. Settings — Google link + PAT', () => {
+  const profileWithGoogle = (linked: boolean) => {
+    const base = buildMockGetProfileResponse();
+    return {
+      ...base,
+      user_info: {
+        ...(base.user_info as Record<string, unknown>),
+        auth_method: 'local',
+        has_google_linked: linked,
+        has_password: true,
+      },
+    };
+  };
+
+  async function openAccountSection(page: Page, linked: boolean) {
+    await setupAuth(page);
+    await page.route('**/api/v1/profile/preferences**', (r) => r.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({}),
+    }));
+    await page.route('**/api/v1/profile/', (r) => r.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify(profileWithGoogle(linked)),
+    }));
+    await page.goto('/dashboard/settings');
+    await page.waitForLoadState('domcontentloaded');
+    await page.locator('[data-section="account"]').click();
+  }
+
+  test('unlinked account shows Link Google and posts to link endpoint', async ({ page }) => {
+    let linkPosted = false;
+    await openAccountSection(page, false);
+    await page.route('**/api/v1/auth/google/link', async (route) => {
+      linkPosted = true;
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ oauth_url: 'https://accounts.google.com/o/oauth2/auth?state=x' }),
+      });
+    });
+    await expect(page.locator('#linkGoogleBtn')).toBeVisible({ timeout: 10000 });
+    await page.locator('#linkGoogleBtn').click();
+    await expect.poll(() => linkPosted, { timeout: 10000 }).toBe(true);
+  });
+
+  test('linked account shows Unlink and DELETEs after confirm', async ({ page }) => {
+    let unlinked = false;
+    await openAccountSection(page, true);
+    await page.route('**/api/v1/auth/google/unlink', async (route) => {
+      unlinked = true;
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ message: 'Google account unlinked successfully' }),
+      });
+    });
+    const unlinkBtn = page.locator('#unlinkGoogleBtn');
+    await expect(unlinkBtn).toBeVisible({ timeout: 10000 });
+    await expect(unlinkBtn).toBeEnabled();
+    await unlinkBtn.click();
+    await page.locator('#sharedConfirmOk').click();
+    await expect.poll(() => unlinked, { timeout: 10000 }).toBe(true);
+  });
+
+  test('PAT create reveals the one-time token', async ({ page }) => {
+    await openAccountSection(page, false);
+    await page.route('**/api/v1/auth/tokens', async (route) => {
+      if (route.request().method() === 'POST') {
+        return route.fulfill({
+          status: 200, contentType: 'application/json',
+          body: JSON.stringify({
+            id: 'pat-1', name: 'CLI', token_prefix: 'rm_pat_x',
+            token: 'rm_pat_secret_value', expires_at: null,
+            created_at: new Date().toISOString(),
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ tokens: [] }),
+      });
+    });
+    await page.locator('#patName').fill('My laptop CLI');
+    await page.locator('[data-action="createPat"]').click();
+    await expect(page.locator('#patRevealed')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#patTokenValue')).toContainText('rm_pat_secret_value');
+  });
+});

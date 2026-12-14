@@ -2,7 +2,8 @@ import { getSkills, setSkills } from './state-access';
 import { skillsContainer } from './dom';
 
 export function addSkill(skill: string): void {
-  if (skill && !getSkills().includes(skill)) {
+  const exists = getSkills().some((s) => s.toLowerCase() === skill.toLowerCase());
+  if (skill && !exists) {
     getSkills().push(skill);
     renderSkills();
   }

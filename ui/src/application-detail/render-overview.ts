@@ -139,6 +139,21 @@ export function renderMainContent(
             : '';
 
     // ========== SUB-PANE 1: COMPANY INFO ==========
+    // Gate pause: matching + company research already ran in parallel
+    // before the gate; only document generation is deferred. The Continue
+    // CTA must render regardless of whether research produced content.
+    const isAwaitingConfirmation = getWorkflowStatus() === 'awaiting_confirmation';
+    const gateBannerHtml = isAwaitingConfirmation && getCurrentSessionId()
+        ? `<div class="empty-state gate-continue-banner">
+               <i class="fas fa-flag-checkered empty-state-icon" aria-hidden="true"></i>
+               <p class="empty-state-title">Match Below Your Threshold</p>
+               <p class="empty-state-desc">Your match score is below your workflow threshold, so document generation is paused. Your fit analysis and company research above already ran — continue to generate the cover letter and resume tips, or generate them individually from their tabs.</p>
+               <button class="regen-btn" id="continueWorkflowBtn" data-action="continue-workflow">
+                   <span class="spinner"></span>
+                   <span class="btn-text">Run Full Analysis Anyway</span>
+               </button>
+           </div>`
+        : '';
     let companyHtml = '';
     if (company && Object.keys(company).length > 0) {
         let researchNoticeHtml = '';
@@ -176,6 +191,7 @@ export function renderMainContent(
         const safeWebsiteHref   = encodeURI(_validWebsite).replace(/"/g, '%22');
         const safeWebsiteLabel  = escapeHtml(_validWebsite ? _validWebsite.replace('https://', '').replace('http://', '') : '');
         companyHtml += `
+            ${gateBannerHtml}
             ${researchNoticeHtml}
             <div class="content-section">
                 <h2 class="section-title"><i class="fas fa-building"></i> About ${aboutCompanyHeading}</h2>
@@ -190,6 +206,7 @@ export function renderMainContent(
                             <span class="stat-value">${escapeHtml(strField(company.company_size) || 'Not specified')}</span>
                         </div>
                         ${strField(company.headquarters) ? `<div class="company-stat"><span class="stat-label">Location</span><span class="stat-value">${escapeHtml(strField(company.headquarters))}</span></div>` : ''}
+                        ${strField(company.resolved_company_name) && strField(company.resolved_company_name) !== effectiveCompanyName ? `<div class="company-stat"><span class="stat-label">Resolved Employer</span><span class="stat-value">${escapeHtml(strField(company.resolved_company_name))}${strField(company.employer_type) ? ` <span class="stat-estimated">(${escapeHtml(strField(company.employer_type))})</span>` : ''}</span></div>` : ''}
                         ${_validWebsite ? `<div class="company-stat"><span class="stat-label">Website</span><span class="stat-value"><a href="${safeWebsiteHref}" target="_blank" rel="noopener noreferrer" class="accent-link">${safeWebsiteLabel}</a></span></div>` : ''}
                         ${company.founded_year ? `<div class="company-stat"><span class="stat-label">Founded</span><span class="stat-value">${escapeHtml(String(company.founded_year))}</span></div>` : ''}
                         ${strField(company.hiring_timeline) ? `<div class="company-stat"><span class="stat-label">Hiring Timeline</span><span class="stat-value">${escapeHtml(strField(company.hiring_timeline))} <span class="stat-estimated">(estimated)</span></span></div>` : ''}
@@ -239,14 +256,11 @@ export function renderMainContent(
         const isWeakMatch = matchRec === 'NOT_RECOMMENDED' || matchRec === 'WEAK_MATCH';
         if (isBelowGate || isWeakMatch) {
             companyHtml = `
+                ${gateBannerHtml}
                 <div class="empty-state">
                     <i class="fas fa-building empty-state-icon"></i>
                     <p class="empty-state-title">Company Research</p>
-                    <p class="empty-state-desc">Company research was skipped due to a low match score. You can still continue — company research, cover letter, and resume tips will all be generated.</p>
-                    ${getCurrentSessionId() ? `<button class="regen-btn" id="continueWorkflowBtn" data-action="continue-workflow">
-                        <span class="spinner"></span>
-                        <span class="btn-text">Run Full Analysis Anyway</span>
-                    </button>` : ''}
+                    <p class="empty-state-desc">No company details were returned for this role yet. ${isBelowGate ? 'Document generation is paused at the match gate above — you can still continue.' : 'You can still continue — cover letter and resume tips will be generated.'}</p>
                 </div>`;
         } else {
             companyHtml = '<div class="empty-state"><i class="fas fa-building"></i><p>Company information not available.</p></div>';
@@ -331,7 +345,15 @@ export function renderMainContent(
             </div>`;
     })() : '';
 
+    const matchDegraded = Boolean(match['filtered'] || match['parse_error']);
+    const rawAnalysis = strField(match['raw_analysis']);
     let fitHtml = `
+        ${matchDegraded ? `
+        <div class="alert alert-warning d-flex align-items-center gap-2" role="status">
+            <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+            <span><strong>Fallback fit analysis:</strong> the AI assessment ${match['filtered'] ? 'was content-filtered' : 'could not be parsed'}, so the scores below are a fallback estimate, not a full analysis. Review the posting yourself before applying.</span>
+        </div>
+        ${rawAnalysis ? `<details class="content-section"><summary>Raw analysis response</summary><pre class="mt-2">${escapeHtml(rawAnalysis)}</pre></details>` : ''}` : ''}
         ${hasApplyDecision ? `
         <div class="apply-decision-banner apply-${applyBannerClass}">
             <div class="apply-main">

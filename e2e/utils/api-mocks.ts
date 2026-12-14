@@ -701,12 +701,17 @@ export async function setupAuthMocks(page: Page): Promise<void> {
     });
   });
 
-  // Email verification
-  await page.route('**/api/v1/auth/verify-email**', async (route) => {
+  // Email verification (code-based; GET /auth/verify-email was removed)
+  await page.route('**/api/v1/auth/verify-code', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ message: 'Email verified successfully' }),
+      body: JSON.stringify({
+        access_token: MOCK_JWT,
+        token_type: 'bearer',
+        redirect: '/profile/setup',
+        user: { id: mockUser.id, email: mockUser.email, full_name: mockUser.full_name },
+      }),
     });
   });
   
@@ -902,6 +907,7 @@ export async function setupProfileMocks(
           preferred_provider: 'gemini',
           key_preview: '••••1234',
           providers: { gemini: { has_key: true, key_preview: '••••1234' } },
+          models: { gemini: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'], openai: ['gpt-6-luna'], anthropic: ['claude-sonnet-5-5'], ollama: ['gemma4'] },
         }),
       });
     } else if (method === 'POST') {
@@ -976,6 +982,38 @@ export async function setupWorkflowMocks(page: Page): Promise<void> {
     });
   });
   
+  // LLM usage counters (Settings AI Setup card) — real backend shape
+  await page.route('**/api/v1/profile/llm-usage', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        by_model: {},
+        total_calls: 0,
+        total_input_tokens: 0,
+        total_output_tokens: 0,
+        total_tokens: 0,
+        total_cached_tokens: 0,
+      }),
+    });
+  });
+
+  // Personal access tokens (Settings card)
+  await page.route('**/api/v1/auth/tokens', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ tokens: [] }),
+    });
+  });
+  await page.route('**/api/v1/auth/tokens/**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'Token revoked' }),
+    });
+  });
+
   // Get workflow results
   await page.route('**/api/v1/workflow/results/**', async (route) => {
     await route.fulfill({

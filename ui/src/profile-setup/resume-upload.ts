@@ -214,7 +214,9 @@ export async function handleResumeUpload(file: File): Promise<void> {
         return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
+    // Server caps the whole multipart body at 10 MiB, so leave headroom
+    // for multipart overhead or near-limit files 413 before reaching the API.
+    if (file.size > 10 * 1024 * 1024 - 64 * 1024) {
         showError("File size must be less than 10MB.");
         return;
     }

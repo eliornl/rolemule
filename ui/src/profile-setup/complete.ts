@@ -143,11 +143,11 @@ export async function completeProfile() {
             if (getSkills().length === 0) {
                 const skillsContainer = document.getElementById("skills-container");
                 if (skillsContainer) {
-                    const skillElements = skillsContainer.querySelectorAll(".skill-badge");
+                    const skillElements = skillsContainer.querySelectorAll(".skill-tag");
                     if (skillElements.length > 0) {
                         skillElements.forEach(element => {
                             const skillText = element.textContent.trim().replace("×", "").trim();
-                            if (skillText && !getSkills().includes(skillText)) {
+                            if (skillText && !getSkills().some((s) => s.toLowerCase() === skillText.toLowerCase())) {
                                 getSkills().push(skillText);
                             }
                         });

@@ -85,6 +85,30 @@ chrome.runtime.onStartup.addListener(async () => {
   await loadCredentials();
 });
 
+
+/** Register the auth-sync content script for a LAN/custom origin at runtime
+ * (manifest matches only cover localhost/*.a.run.app). Idempotent: replaces
+ * any previous registration. Requires the host permission to be granted. */
+async function ensureAuthSyncScript(serverBase) {
+  try {
+    const u = new URL(serverBase);
+    const pattern = `${u.protocol}//${u.host}/*`;
+    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: ['rolemule-auth-sync'] });
+    if (existing.length) {
+      await chrome.scripting.unregisterContentScripts({ ids: ['rolemule-auth-sync'] });
+    }
+    await chrome.scripting.registerContentScripts([{
+      id: 'rolemule-auth-sync',
+      matches: [pattern],
+      js: ['content/content.js'],
+      runAt: 'document_idle',
+      persistAcrossSessions: true,
+    }]);
+  } catch (e) {
+    console.warn('[JAA] Could not register auth-sync content script:', e);
+  }
+}
+
 // =============================================================================
 // CREDENTIALS MANAGEMENT
 // =============================================================================
@@ -97,15 +121,16 @@ async function loadCredentials() {
       CONFIG.STORAGE_KEYS.API_URL
     ]);
     
+    if (result[CONFIG.STORAGE_KEYS.API_URL]) {
+      CONFIG.API_BASE_URL = result[CONFIG.STORAGE_KEYS.API_URL];
+      CONFIG.APP_URL = CONFIG.API_BASE_URL.replace(/\/api\/v1$/, '').replace(/\/api$/, '');
+      CONFIG.DASHBOARD_URL = CONFIG.APP_URL + '/dashboard';
+      await ensureAuthSyncScript(CONFIG.APP_URL);
+    }
+
     if (result[CONFIG.STORAGE_KEYS.TOKEN]) {
       state.token = result[CONFIG.STORAGE_KEYS.TOKEN];
       state.user = result[CONFIG.STORAGE_KEYS.USER];
-      
-      if (result[CONFIG.STORAGE_KEYS.API_URL]) {
-        CONFIG.API_BASE_URL = result[CONFIG.STORAGE_KEYS.API_URL];
-        CONFIG.APP_URL = CONFIG.API_BASE_URL.replace(/\/api\/v1$/, '').replace(/\/api$/, '');
-        CONFIG.DASHBOARD_URL = CONFIG.APP_URL + '/dashboard';
-      }
       
       // Verify token is still valid
       const isValid = await verifyToken();
@@ -565,10 +590,14 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
 // Allow the web app to communicate with the extension
 chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
-  // Verify sender is from our app - allow the currently configured app URL
-  const allowedOrigins = [CONFIG.APP_URL];
-  
-  if (!allowedOrigins.some(origin => sender.url?.startsWith(origin))) {
+  // Verify sender is from our app by exact origin equality (a prefix check
+  // would accept lookalike hosts such as http://localhost:8000.evil.example).
+  let senderOrigin = null;
+  try { senderOrigin = sender.url ? new URL(sender.url).origin : null; } catch { senderOrigin = null; }
+  let allowedOrigin = null;
+  try { allowedOrigin = new URL(CONFIG.APP_URL).origin; } catch { allowedOrigin = null; }
+
+  if (!allowedOrigin || senderOrigin !== allowedOrigin) {
     sendResponse({ success: false, error: 'Unauthorized origin' });
     return;
   }

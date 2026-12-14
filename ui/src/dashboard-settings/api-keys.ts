@@ -112,6 +112,7 @@ export async function loadLlmUsage(): Promise<void> {
       `<strong>${fmt(data.total_input_tokens)}</strong> input tokens · ` +
       `<strong>${fmt(data.total_output_tokens)}</strong> output tokens` +
       (Number(data.total_cached_tokens) > 0 ? ` · <strong>${cached}</strong> cached tokens` : '') +
+      (Number(data.total_tokens) > 0 ? ` · <strong>${fmt(data.total_tokens)}</strong> total tokens` : '') +
       `</div>` +
       (rows || '<div class="text-muted">No LLM calls recorded yet.</div>');
     card.classList.remove('is-hidden');

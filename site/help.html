@@ -531,6 +531,7 @@
                                 <li>For cloud providers, use <strong>Get API Key</strong> to open the provider’s console, create a key, paste it, and click <strong>Save</strong></li>
                                 <li>Optionally pick a preferred model for that provider</li>
                             </ol>
+                            <p class="mt-3"><strong>Cost-saving efficiency mode:</strong> the server operator can set <code>LLM_EFFICIENCY_MODE=cheap</code> (the default) so secondary steps (job analysis, profile matching, hiring-manager scoring, resume parsing) use your provider's faster lite model on your key, falling back to your selected model only if the lite response can't be parsed. Any other value disables this and every step uses your selected model. It's an operator setting — users can't toggle it per account.</p>
                             <p class="mt-3"><strong>Key pages:</strong>
                                 <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> ·
                                 <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI</a> ·
@@ -898,7 +899,7 @@
                             <i class="fas fa-chevron-down"></i>
                         </div>
                         <div class="faq-answer">
-                            <p>The <code>rolemule</code> CLI is installed with the project (<code>make setup</code> / <code>pip install -e ".[cli]"</code>). It covers the full product surface from the terminal — not just job analysis.</p>
+                            <p>The <code>rolemule</code> CLI is installed with the project (<code>pipx install rolemule</code>, or with the project via <code>make setup</code> / <code>pip install -e ".[cli]"</code>). It covers the full product surface from the terminal — not just job analysis.</p>
                             <p><strong>Quick start</strong> (one common path among many):</p>
                             <ol>
                                 <li><code>rolemule auth login</code> — sign in (or use a personal access token for automation)</li>

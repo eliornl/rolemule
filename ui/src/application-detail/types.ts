@@ -85,6 +85,8 @@ export interface InterviewPrep {
 export interface WorkflowResults {
   status?: string;
   current_agent?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
   error_messages?: string[];
   job_url?: string;
   application_company_name?: string;

@@ -142,7 +142,7 @@ export function validateSkillsQualifications() {
         // (in case the skills array wasn't properly updated)
         const skillsContainer = document.getElementById("skills-container");
         if (skillsContainer) {
-            const skillElements = skillsContainer.querySelectorAll(".skill-badge");
+            const skillElements = skillsContainer.querySelectorAll(".skill-tag");
             if (skillElements.length > 0) {
                 return true;
             }

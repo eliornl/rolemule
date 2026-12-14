@@ -3,6 +3,7 @@ import {
   getApiBase,
   getAuthToken,
 } from '../shared/auth';
+import { retryAfterSuffix } from '../shared/api';
 import { getUserHasPassword } from './state-access';
 import { showAlert } from './notify';
 import type { ApplicationStatsOverview } from './types';
@@ -51,7 +52,7 @@ export async function exportData(): Promise<void> {
         errData.message ||
         errData.detail ||
         (response.status === 429
-          ? 'Too many export requests. Please try again later.'
+          ? 'Too many export requests. Please try again later.' + retryAfterSuffix(response)
           : 'Failed to export data');
       throw new Error(message);
     }
@@ -171,7 +172,8 @@ async function performDataClear(): Promise<void> {
         detail?: string;
       };
       throw new Error(
-        errData.message || errData.detail || 'Too many clear requests. Please try again later.',
+        (errData.message || errData.detail || 'Too many clear requests. Please try again later.') +
+          retryAfterSuffix(response),
       );
     } else {
       const errData = (await response.json().catch(() => ({}))) as {

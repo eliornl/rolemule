@@ -1,5 +1,5 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { redirectIfUnauthorized, retryAfterSuffix } from '../shared/api';
 import { decodeEntities } from '../shared/dom-security';
 import {
   getApiKeyStatusLoaded,
@@ -89,8 +89,8 @@ export async function handleStart(): Promise<void> {
         );
       } else if (res.status === 429 || errorCode === 'RATE_4001') {
         notify(
-          decodedMsg ||
-            'You\u2019ve used all optimization runs for this hour. Try again shortly.',
+          (decodedMsg ||
+            'You\u2019ve used all optimization runs for this hour. Try again shortly.') + retryAfterSuffix(res),
           'error',
         );
       } else {
@@ -204,8 +204,8 @@ export async function handleDownloadOdt(): Promise<void> {
         );
       } else if (res.status === 429 || errorCode === 'RATE_4001') {
         notify(
-          decodedMsg ||
-            'You\u2019ve used all CV downloads for this hour. Try again shortly.',
+          (decodedMsg ||
+            'You\u2019ve used all CV downloads for this hour. Try again shortly.') + retryAfterSuffix(res),
           'error',
         );
       } else if (getOptimizedCv() && res.status >= 500) {

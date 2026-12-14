@@ -1,5 +1,5 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { redirectIfUnauthorized, retryAfterSuffix } from '../shared/api';
 
 const API = `${getApiBase()}/mock-interview`;
 
@@ -22,6 +22,12 @@ async function request(
   });
   redirectIfUnauthorized(resp);
   const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+  if (resp.status === 429) {
+    const suffix = retryAfterSuffix(resp);
+    if (suffix && typeof data['message'] === 'string') data['message'] += suffix;
+    else if (suffix && typeof data['detail'] === 'string') data['detail'] += suffix;
+    else if (suffix) data['message'] = `Rate limit exceeded.${suffix}`;
+  }
   return { ok: resp.ok, status: resp.status, data };
 }
 

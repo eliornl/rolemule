@@ -533,10 +533,36 @@ function originPatternFor(serverBase) {
  * the origin permission was denied but the URL is custom (default origins
  * are always permitted via manifest host_permissions).
  */
+/** Register the auth-sync content script for a LAN/custom origin at runtime
+ * (manifest matches only cover localhost/*.a.run.app). See service-worker. */
+async function ensureAuthSyncScript(serverBase) {
+  const pattern = originPatternFor(serverBase);
+  if (!pattern || !chrome.scripting?.registerContentScripts) return;
+  try {
+    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: ['rolemule-auth-sync'] });
+    if (existing.length) {
+      await chrome.scripting.unregisterContentScripts({ ids: ['rolemule-auth-sync'] });
+    }
+    await chrome.scripting.registerContentScripts([{
+      id: 'rolemule-auth-sync',
+      matches: [pattern],
+      js: ['content/content.js'],
+      runAt: 'document_idle',
+      persistAcrossSessions: true,
+    }]);
+  } catch (e) {
+    console.warn('Could not register auth-sync content script:', e);
+  }
+}
+
 async function applyServerUrl(rawValue) {
   const value = (rawValue || '').trim().replace(/\/+$/, '');
   if (!value) {
     await chrome.storage.local.remove(CONFIG.STORAGE_KEYS.API_URL);
+    try {
+      const existing = await chrome.scripting.getRegisteredContentScripts({ ids: ['rolemule-auth-sync'] });
+      if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: ['rolemule-auth-sync'] });
+    } catch { /* no dynamic script registered */ }
     CONFIG.API_BASE_URL = `${BASE_URL}/api/v1`;
     CONFIG.APP_URL = BASE_URL;
     CONFIG.DASHBOARD_URL = `${BASE_URL}/dashboard`;
@@ -565,6 +591,9 @@ async function applyServerUrl(rawValue) {
   CONFIG.API_BASE_URL = apiBase;
   CONFIG.APP_URL = base;
   CONFIG.DASHBOARD_URL = `${base}/dashboard`;
+  if (granted) {
+    await ensureAuthSyncScript(base);
+  }
   if (!granted) {
     elements.loginError.textContent =
       'Permission for this server host was not granted — the extension cannot reach it. Allow site access and try again.';
