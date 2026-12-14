@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import sqlite3
 import tarfile
 from pathlib import Path
 
 import pytest
+from cryptography.fernet import Fernet
 
 from config.settings import clear_settings_cache
 
@@ -24,12 +26,19 @@ def _load(name: str):
 backup = _load("backup")
 restore = _load("restore_backup")
 
+# Dummy but validator-shaped secrets: backup.create_backup() loads full
+# Settings, which requires a >=32-char JWT secret and a Fernet-format
+# ENCRYPTION_KEY. Both keys are present in the fixture file so loading
+# settings never generates/rewrites secrets mid-test.
+_JWT_SECRET = "Test-JWT-Secret-0123456789-abcdef!!"
+
 
 @pytest.fixture
 def _env(tmp_path, monkeypatch):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    (data_dir / "secrets.json").write_text('{"JWT_SECRET": "s3cret"}')
+    secrets = {"JWT_SECRET": _JWT_SECRET, "ENCRYPTION_KEY": Fernet.generate_key().decode()}
+    (data_dir / "secrets.json").write_text(json.dumps(secrets))
     sub = data_dir / "user_resumes"
     sub.mkdir()
     (sub / "cv.pdf").write_bytes(b"%PDF-original")
@@ -64,7 +73,7 @@ def test_restore_roundtrip_replaces_data_and_keeps_safety_copy(_env) -> None:
 
     summary = restore.restore_backup(tarball, data_dir, force=True)
 
-    assert (data_dir / "secrets.json").read_text() == '{"JWT_SECRET": "s3cret"}'
+    assert json.loads((data_dir / "secrets.json").read_text())["JWT_SECRET"] == _JWT_SECRET
     assert not (data_dir / "extra.txt").exists()
     assert (data_dir / "user_resumes" / "cv.pdf").read_bytes() == b"%PDF-original"
     conn = sqlite3.connect(data_dir / "rolemule.db")
@@ -74,7 +83,7 @@ def test_restore_roundtrip_replaces_data_and_keeps_safety_copy(_env) -> None:
         conn.close()
     safety = Path(summary["safety_backup"])
     assert safety.exists()
-    assert (safety / "secrets.json").read_text() == '{"JWT_SECRET": "changed"}'
+    assert json.loads((safety / "secrets.json").read_text())["JWT_SECRET"] == "changed"
     assert summary["restored_files"] >= 3
 
 
@@ -116,7 +125,7 @@ def test_restore_rejects_corrupt_database(_env, tmp_path) -> None:
     with pytest.raises(ValueError, match="integrity_check"):
         restore.restore_backup(bad, data_dir, force=True)
     # Live data untouched.
-    assert (data_dir / "secrets.json").read_text() == '{"JWT_SECRET": "s3cret"}'
+    assert json.loads((data_dir / "secrets.json").read_text())["JWT_SECRET"] == _JWT_SECRET
 
 
 def test_restore_main_requires_force(_env, monkeypatch, capsys) -> None:
