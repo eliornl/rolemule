@@ -182,15 +182,6 @@ test.describe('Authentication', () => {
       await expect(page).toHaveURL(/register/);
     });
     
-    test('should navigate to forgot password page', async ({ page }) => {
-      const loginPage = new LoginPage(page);
-      
-      await loginPage.navigate();
-      await loginPage.goToForgotPassword();
-      
-      await expect(page).toHaveURL(/reset|forgot/);
-    });
-    
     test('should remember login state after page refresh', async ({ page }) => {
       const loginPage = new LoginPage(page);
       
@@ -282,34 +273,6 @@ test.describe('Authentication', () => {
       
       // Should redirect to login
       await expect(page).toHaveURL(/auth\/login/, { timeout: 15000 });
-    });
-  });
-  
-  test.describe('Password Reset', () => {
-    
-    test('should show forgot password form', async ({ page }) => {
-      await page.goto('/auth/reset-password');
-      
-      // Should show email input and submit button
-      const emailInput = page.locator('#email, input[type="email"]').first();
-      const submitButton = page.locator('#forgotBtn, #forgotPasswordBtn');
-      
-      await expect(emailInput).toBeVisible();
-      await expect(submitButton).toBeVisible();
-    });
-    
-    test('should submit password reset request', async ({ page }) => {
-      await page.goto('/auth/reset-password');
-      
-      const emailInput = page.locator('#email, input[type="email"]').first();
-      const submitButton = page.locator('#forgotBtn, #forgotPasswordBtn');
-      
-      await emailInput.fill('test@example.com');
-      await submitButton.click();
-      
-      // Should show success message or stay on page
-      // (actual email won't be sent in test environment)
-      await expect(submitButton.first()).toBeVisible({ timeout: 10000 });
     });
   });
   

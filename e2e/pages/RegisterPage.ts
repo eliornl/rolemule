@@ -15,7 +15,6 @@ export class RegisterPage extends BasePage {
   readonly termsCheckbox: Locator;
   readonly registerButton: Locator;
   readonly loginLink: Locator;
-  readonly googleSignUpButton: Locator;
   
   // Password requirements
   readonly passwordStrength: Locator;
@@ -34,7 +33,6 @@ export class RegisterPage extends BasePage {
     this.termsCheckbox = page.locator('#terms-agreement, input[name="terms"]');
     this.registerButton = page.locator('#register-btn');
     this.loginLink = page.locator('a[href*="login"], a:has-text("Login"), a:has-text("Sign In")');
-    this.googleSignUpButton = page.locator('#google-signup-btn');
     this.passwordStrength = page.locator('.password-strength, [class*="strength"]');
     this.passwordRequirements = page.locator('#password-requirements');
     this.errorMessage = page.locator('#error-message, #error-alert, .alert-danger');

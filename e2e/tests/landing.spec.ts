@@ -1054,11 +1054,6 @@ test.describe('17. Public Pages', () => {
     expect(res.status()).toBe(200);
   });
 
-  test('/auth/reset-password page loads (HTTP 200)', async ({ request }) => {
-    const res = await request.get('/auth/reset-password');
-    expect(res.status()).toBe(200);
-  });
-
   test('/help page has visible content', async ({ page }) => {
     await page.goto('/help');
     await expect(page.locator('body')).toBeVisible();
@@ -1365,13 +1360,6 @@ test.describe('27. Auth Page Extras', () => {
     const inputs = page.locator('input[type="password"]');
     const count = await inputs.count();
     expect(count).toBeGreaterThanOrEqual(2);
-  });
-
-  test('/auth/forgot-password page has email input', async ({ page }) => {
-    await page.goto('/auth/forgot-password');
-    await page.waitForLoadState('domcontentloaded');
-    const email = page.locator('input[type="email"], input[name="email"]').first();
-    await expect(email).toBeAttached();
   });
 
   test('auth pages have brand logo or RoleMule text', async ({ page }) => {

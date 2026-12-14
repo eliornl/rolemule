@@ -12,8 +12,6 @@ export class LoginPage extends BasePage {
   readonly passwordInput: Locator;
   readonly loginButton: Locator;
   readonly registerLink: Locator;
-  readonly forgotPasswordLink: Locator;
-  readonly googleSignInButton: Locator;
   
   // Error elements
   readonly errorMessage: Locator;
@@ -25,8 +23,6 @@ export class LoginPage extends BasePage {
     this.passwordInput = page.locator('#password, input[name="password"]:not([name*="confirm"])');
     this.loginButton = page.locator('#login-btn, button[type="submit"].btn-auth');
     this.registerLink = page.locator('a[href*="register"], a:has-text("Register"), a:has-text("Sign Up")');
-    this.forgotPasswordLink = page.locator('a[href*="forgot"], a[href*="reset"], a:has-text("Forgot")');
-    this.googleSignInButton = page.locator('#google-login-btn, .btn-google');
     this.errorMessage = page.locator('#error-message, #error-alert, .alert-danger');
     this.fieldError = page.locator('.invalid-feedback, .form-error');
   }
@@ -74,14 +70,6 @@ export class LoginPage extends BasePage {
   async goToRegister() {
     await this.registerLink.click();
     await this.waitForURL(/register/);
-  }
-  
-  /**
-   * Go to forgot password page
-   */
-  async goToForgotPassword() {
-    await this.forgotPasswordLink.click();
-    await this.waitForURL(/reset|forgot/);
   }
   
   /**

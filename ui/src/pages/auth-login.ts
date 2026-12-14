@@ -1,19 +1,16 @@
 /**
- * Login page — email/password auth, Google OAuth, URL-param messages.
+ * Login page — email/password auth, URL-param messages.
  */
 import { getApiBase } from '../shared/auth';
 import type { LoginResponse } from '../shared/auth-api';
-import {
-  fetchOAuthStatus,
-  getExistingAuthToken,
-  parseOAuthErrorMessages,
-  redirectAfterLogin,
-  showOAuthButtons,
-  storeLoginAuthData,
-} from '../shared/auth-session';
 import { escapeHtml, stripHtmlForAlert } from '../shared/dom-security';
 import { validateLoginEmail } from '../shared/auth-validation';
 import { validateStrongPassword } from '../shared/auth-ui';
+import {
+  getExistingAuthToken,
+  redirectAfterLogin,
+  storeLoginAuthData,
+} from '../shared/auth-session';
 
 const VALIDATION_DELAY = 500;
 
@@ -166,11 +163,6 @@ async function performLogin(credentials: {
   const result = (await response.json()) as LoginResponse & { message?: string; detail?: string };
 
   if (!response.ok) {
-    if (response.status === 403) {
-      localStorage.setItem('pendingVerificationEmail', credentials.email.toLowerCase());
-      window.location.href = `/auth/verify-email?email=${encodeURIComponent(credentials.email.toLowerCase())}`;
-      throw new Error('VERIFICATION_REQUIRED');
-    }
     let errorMessage = 'Invalid email or password';
     if (response.status === 429) {
       const retryAfter = response.headers.get('Retry-After');
@@ -211,26 +203,6 @@ function checkUrlMessages(): void {
       window.history.replaceState({}, document.title, window.location.pathname);
       return;
     }
-  }
-}
-
-function checkOAuthErrors(): void {
-  const urlParams = new URLSearchParams(window.location.search);
-  const error = urlParams.get('error');
-  const message = urlParams.get('message');
-  if (!error) return;
-  showAlert(parseOAuthErrorMessages(error, message), 'error');
-  window.history.replaceState({}, document.title, window.location.pathname);
-}
-
-function handleGoogleLogin(): void {
-  const redirectUrl = new URLSearchParams(window.location.search).get('redirect') || '/dashboard';
-  window.location.href = `${getApiBase()}/auth/google?redirect_url=${encodeURIComponent(redirectUrl)}`;
-}
-
-async function checkGoogleOAuthStatus(): Promise<void> {
-  if (await fetchOAuthStatus()) {
-    showOAuthButtons('oauth-divider', 'google-login-btn');
   }
 }
 
@@ -312,7 +284,6 @@ function initLoginPage(): void {
     } catch (error) {
       if (DOM.passwordField) DOM.passwordField.value = '';
       const err = error as Error;
-      if (err.message === 'VERIFICATION_REQUIRED') return;
       let msg = err.message || 'Login failed. Please check your credentials.';
       if (msg.includes('401') || msg.includes('unauthorized')) {
         msg = 'Invalid email or password. Please try again.';
@@ -344,11 +315,8 @@ function initLoginPage(): void {
     return;
   }
 
-  void checkGoogleOAuthStatus();
-  checkOAuthErrors();
   checkUrlMessages();
 
-  document.getElementById('google-login-btn')?.addEventListener('click', handleGoogleLogin);
 
   window.addEventListener('beforeunload', () => {
     window.clearTimeout(emailValidationTimeout);
@@ -363,8 +331,6 @@ if (document.readyState === 'loading') {
 
 declare global {
   interface Window {
-    handleGoogleLogin?: () => void;
   }
 }
 
-window.handleGoogleLogin = handleGoogleLogin;

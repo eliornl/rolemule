@@ -38,7 +38,7 @@ export interface LoginResponse {
 export interface RegisterResponse {
   access_token?: string;
   token_type?: string;
-  user?: User & { email_verified?: boolean };
+  user?: User;
   profile_completed?: boolean;
   message?: string;
   detail?: string;
@@ -46,9 +46,6 @@ export interface RegisterResponse {
   errors?: unknown[];
 }
 
-export interface OAuthStatusResponse {
-  google_oauth_enabled?: boolean;
-}
 
 /** Parse FastAPI error body — message (APIError) or detail (validation). */
 export function errorMessageFromBody(

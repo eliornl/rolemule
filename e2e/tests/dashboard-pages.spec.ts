@@ -1664,7 +1664,7 @@ test.describe('4Z. Career Tools — Submit Renders Output', () => {
 // ---------------------------------------------------------------------------
 // 3L. SETTINGS — GOOGLE LINK + PERSONAL ACCESS TOKENS
 // ---------------------------------------------------------------------------
-test.describe('3L. Settings — Google link + PAT', () => {
+test.describe('3L. Settings — Personal Access Tokens', () => {
   const profileWithGoogle = (linked: boolean) => {
     const base = buildMockGetProfileResponse();
     return {
@@ -1690,39 +1690,6 @@ test.describe('3L. Settings — Google link + PAT', () => {
     await page.waitForLoadState('domcontentloaded');
     await page.locator('[data-section="account"]').click();
   }
-
-  test('unlinked account shows Link Google and posts to link endpoint', async ({ page }) => {
-    let linkPosted = false;
-    await openAccountSection(page, false);
-    await page.route('**/api/v1/auth/google/link', async (route) => {
-      linkPosted = true;
-      await route.fulfill({
-        status: 200, contentType: 'application/json',
-        body: JSON.stringify({ oauth_url: 'https://accounts.google.com/o/oauth2/auth?state=x' }),
-      });
-    });
-    await expect(page.locator('#linkGoogleBtn')).toBeVisible({ timeout: 10000 });
-    await page.locator('#linkGoogleBtn').click();
-    await expect.poll(() => linkPosted, { timeout: 10000 }).toBe(true);
-  });
-
-  test('linked account shows Unlink and DELETEs after confirm', async ({ page }) => {
-    let unlinked = false;
-    await openAccountSection(page, true);
-    await page.route('**/api/v1/auth/google/unlink', async (route) => {
-      unlinked = true;
-      await route.fulfill({
-        status: 200, contentType: 'application/json',
-        body: JSON.stringify({ message: 'Google account unlinked successfully' }),
-      });
-    });
-    const unlinkBtn = page.locator('#unlinkGoogleBtn');
-    await expect(unlinkBtn).toBeVisible({ timeout: 10000 });
-    await expect(unlinkBtn).toBeEnabled();
-    await unlinkBtn.click();
-    await page.locator('#sharedConfirmOk').click();
-    await expect.poll(() => unlinked, { timeout: 10000 }).toBe(true);
-  });
 
   test('PAT create reveals the one-time token', async ({ page }) => {
     await openAccountSection(page, false);

@@ -4,7 +4,7 @@ A Chrome extension that connects your browsing to RoleMule in two ways: **Analyz
 
 ## Current Version
 
-**v2.1.0** — hybrid **Match Form To Profile**: `lib/form-autofill.js` deep-scroll, label rematch, and specialized combobox apply; `POST /api/v1/extension/autofill/map` with `extension_autofill_rules.py` overlay on the LLM; stored resume attach; profile work authorization and visa sponsorship.
+**v3.0.0** — hybrid **Match Form To Profile**: `lib/form-autofill.js` deep-scroll, label rematch, and specialized combobox apply; `POST /api/v1/extension/autofill/map` with `extension_autofill_rules.py` overlay on the LLM; stored resume attach; profile work authorization and visa sponsorship.
 
 ## Features
 

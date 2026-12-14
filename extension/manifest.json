@@ -3,7 +3,7 @@
   "name": "RoleMule",
   "short_name": "RoleMule",
   "description": "One mule for every role. Analyze any job posting with AI, or match application forms to your profile.",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "permissions": [
     "activeTab",
     "storage",

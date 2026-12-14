@@ -82,40 +82,12 @@ function getAuthToken(): string | null {
   if (window.app && typeof window.app.getAuthToken === 'function') {
     return window.app.getAuthToken();
   }
-  const urlParams = new URLSearchParams(window.location.search);
-  const urlToken = urlParams.get('token') || urlParams.get('access_token');
-  if (urlToken) {
-    setAuthToken(urlToken);
-    return urlToken;
-  }
   return (
     localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) ||
     localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN_LEGACY)
   );
 }
 
-function setAuthToken(token: string | null): void {
-  if (!token) {
-    localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-    localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN_LEGACY);
-    return;
-  }
-  localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
-  localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN_LEGACY, token);
-  try {
-    window.postMessage(
-      {
-        type: 'JAA_AUTH_SUCCESS',
-        token,
-        user: JSON.parse(localStorage.getItem('user') || '{}') as Record<string, unknown>,
-        apiUrl: window.location.origin + API_BASE,
-      },
-      window.location.origin,
-    );
-  } catch {
-    /* extension not installed */
-  }
-}
 
     // =============================================================================
     // HELPERS — dates
@@ -1098,38 +1070,11 @@ function setAuthToken(token: string | null): void {
     // OAUTH EXCHANGE
     // =============================================================================
 
-    async function exchangeOAuthCodeIfPresent(): Promise<void> {
-        const urlParams = new URLSearchParams(window.location.search);
-        const code = urlParams.get('code');
-        if (!code) return;
-
-        urlParams.delete('code');
-        const newSearch = urlParams.toString();
-        history.replaceState(null, '', window.location.pathname + (newSearch ? '?' + newSearch : ''));
-
-        try {
-            const response = await fetch(`${API_BASE}/auth/oauth/exchange-code`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ code }),
-            });
-            redirectIfUnauthorized(response);
-            if (!response.ok) return;
-            const data = (await response.json()) as { access_token?: string };
-            const token = data.access_token;
-            if (token) setAuthToken(token);
-        } catch (err) {
-            const error = err instanceof Error ? err : new Error(String(err));
-            console.error('OAuth code exchange failed:', error.message);
-        }
-    }
-
     // =============================================================================
     // EVENT WIRING
     // =============================================================================
 
     document.addEventListener('DOMContentLoaded', async function () {
-        await exchangeOAuthCodeIfPresent();
         if (!checkAuthentication()) return;
 
         // ── Navbar/action delegation FIRST — logout must work even while

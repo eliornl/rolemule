@@ -701,60 +701,7 @@ export async function setupAuthMocks(page: Page): Promise<void> {
     });
   });
 
-  // Email verification (code-based; GET /auth/verify-email was removed)
-  await page.route('**/api/v1/auth/verify-code', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        access_token: MOCK_JWT,
-        token_type: 'bearer',
-        redirect: '/profile/setup',
-        user: { id: mockUser.id, email: mockUser.email, full_name: mockUser.full_name },
-      }),
-    });
-  });
-  
-  // Resend verification
-  await page.route('**/api/v1/auth/resend-verification', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ message: 'Verification email sent' }),
-    });
-  });
-  
-  // Google OAuth
-  await page.route('**/api/v1/auth/google**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        access_token: MOCK_JWT,
-        token_type: 'bearer',
-        user_id: mockUser.id,
-        email: mockUser.email,
-        is_new_user: false,
-      }),
-    });
-  });
 
-  // OAuth status + exchange-code (registered after the google** catchall so
-  // LIFO routing lets these specific shapes win over the generic token body)
-  await page.route('**/api/v1/auth/oauth/status**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ google_oauth_enabled: false }),
-    });
-  });
-  await page.route('**/api/v1/auth/oauth/exchange-code**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ access_token: MOCK_JWT, profile_completed: true }),
-    });
-  });
 }
 
 /**

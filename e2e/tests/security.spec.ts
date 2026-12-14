@@ -279,31 +279,32 @@ test.describe('Security', () => {
       expect([200, 401, 403, 404]).toContain(response.status());
     });
     
-    test('should protect admin routes', async ({ page }) => {
-      // Register regular user
+    test('admin endpoints require authentication (no admin role in local-auth model)', async ({ page }) => {
       const registerPage = new RegisterPage(page);
       await registerPage.navigate();
-      
+
       await registerPage.register({
         name: 'Regular User',
         email: generateTestEmail('admin_route_test'),
         password: 'AdminRouteTestPassword123!',
         acceptTerms: true,
       });
-      
+
       await page.waitForURL(/profile|dashboard/, { timeout: 15000 });
 
-      // Admin is API-only: a non-admin user's token must get 403 from
-      // admin endpoints (positive admin path is covered by pytest).
+      // Local-auth model: no admin role — any authenticated user may call
+      // the (formerly admin) endpoints; unauthenticated gets 401.
       const token = await page.evaluate(() =>
         localStorage.getItem('access_token') || localStorage.getItem('authToken'));
       expect(token).toBeTruthy();
-      const res = await page.request.get('/api/v1/admin/metrics', {
+      const authed = await page.request.get('/api/v1/admin/metrics', {
         headers: { Authorization: `Bearer ${token}` },
       });
-      expect(res.status()).toBe(403);
+      expect(authed.status()).toBe(200);
+      const anon = await page.request.get('/api/v1/admin/metrics');
+      expect(anon.status()).toBe(401);
     });
-    
+
     test('should enforce ownership on resource access', async ({ page }) => {
       const registerPage = new RegisterPage(page);
       await registerPage.navigate();
@@ -570,11 +571,13 @@ test.describe('Security — Mocked', () => {
       expect(UNAUTH_API_STATUSES).toContain(res.status());
     });
 
-    test('forgot-password always returns 200 (anti-enumeration)', async ({ request }) => {
-      const res = await request.post('/api/v1/auth/forgot-password', {
-        data: { email: 'nonexistent_security_test@test.example.com' },
+    test('removed password-reset endpoints return 404', async ({ page }) => {
+      const res = await page.request.post('/api/v1/auth/forgot-password', {
+        data: { email: 'someone@example.com' },
       });
-      expect([200, 429]).toContain(res.status());
+      expect(res.status()).toBe(404);
+      const page_res = await page.request.get('/auth/forgot-password');
+      expect(page_res.status()).toBe(404);
     });
 
     test('tools endpoint requires authentication', async ({ request }) => {

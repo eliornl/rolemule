@@ -2,8 +2,6 @@
   "js/help.js": "src/pages/help.ts",
   "js/auth-login.js": "src/pages/auth-login.ts",
   "js/auth-register.js": "src/pages/auth-register.ts",
-  "js/auth-verify-email.js": "src/pages/auth-verify-email.ts",
-  "js/auth-reset-password.js": "src/pages/auth-reset-password.ts",
   "js/app.js": "src/pages/app.ts",
   "js/landing.js": "src/pages/landing.ts",
   "js/onboarding.js": "src/pages/onboarding.ts",

@@ -25,8 +25,6 @@
     "src/pages/dom-security.ts",
     "src/pages/event-bus.ts",
     "src/pages/confirm-modal.ts",
-    "src/pages/auth-verify-email.ts",
-    "src/pages/auth-reset-password.ts",
     "src/pages/auth-login.ts",
     "src/pages/auth-register.ts",
     "src/pages/dashboard-home.ts",

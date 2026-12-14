@@ -29,42 +29,6 @@ export function getAuthToken(): string | null {
   );
 }
 
-export function setAuthToken(token: string | null | undefined): void {
-  if (!token) return;
-  localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, token);
-  localStorage.setItem('authToken', token);
-}
-
-export async function exchangeOAuthCodeIfPresent(): Promise<boolean> {
-  const urlParams = new URLSearchParams(window.location.search);
-  const code = urlParams.get('code');
-  if (!code) return false;
-
-  urlParams.delete('code');
-  const newSearch = urlParams.toString();
-  history.replaceState(
-    null,
-    '',
-    window.location.pathname + (newSearch ? `?${newSearch}` : ''),
-  );
-
-  try {
-    const response = await fetch(`${API_BASE}/auth/oauth/exchange-code`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
-    });
-    if (!response.ok) return false;
-    const data = (await response.json()) as { access_token?: string };
-    if (!data.access_token) return false;
-    setAuthToken(data.access_token);
-    return true;
-  } catch (err) {
-    const error = err instanceof Error ? err : new Error(String(err));
-    console.error('OAuth code exchange failed:', error.message);
-    return false;
-  }
-}
 
 export async function makeAuthenticatedApiCall(
   endpoint: string,

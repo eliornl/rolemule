@@ -1,14 +1,9 @@
 /**
- * Registration page — form validation, email verification redirect, Google OAuth.
+ * Registration page — form validation.
  */
 import { getApiBase } from '../shared/auth';
 import type { RegisterResponse } from '../shared/auth-api';
-import {
-  fetchOAuthStatus,
-  parseOAuthErrorMessages,
-  showOAuthButtons,
-  storeRegisterAuthData,
-} from '../shared/auth-session';
+import { storeRegisterAuthData } from '../shared/auth-session';
 import { stripHtmlForAlert } from '../shared/dom-security';
 import { validateRegisterEmail } from '../shared/auth-validation';
 
@@ -343,21 +338,11 @@ async function handleRegistrationSubmit(e: Event): Promise<void> {
     }
 
     if (response.ok) {
-      if (result.user?.email_verified) {
-        storeRegisterAuthData(result);
-        showSuccess('Account created! Redirecting...');
-        window.setTimeout(() => {
-          window.location.href = '/profile/setup';
-        }, REDIRECT_DELAY);
-      } else {
-        localStorage.setItem('pendingVerificationEmail', DOM.emailField.value.trim().toLowerCase());
-        showSuccess('Account created! Check your email for the verification code...');
-        window.setTimeout(() => {
-          window.location.href = `/auth/verify-email?email=${encodeURIComponent(
-            DOM.emailField!.value.trim().toLowerCase(),
-          )}`;
-        }, REDIRECT_DELAY);
-      }
+      storeRegisterAuthData(result);
+      showSuccess('Account created! Redirecting...');
+      window.setTimeout(() => {
+        window.location.href = '/profile/setup';
+      }, REDIRECT_DELAY);
     } else {
       showError(parseRegisterError(result));
     }
@@ -431,25 +416,6 @@ function setupEventListeners(): void {
   });
 }
 
-function checkOAuthErrors(): void {
-  const urlParams = new URLSearchParams(window.location.search);
-  const error = urlParams.get('error');
-  const message = urlParams.get('message');
-  if (!error) return;
-  showError(parseOAuthErrorMessages(error, message));
-  window.history.replaceState({}, document.title, window.location.pathname);
-}
-
-function handleGoogleSignup(): void {
-  window.location.href = `${getApiBase()}/auth/google?redirect_url=/profile/setup`;
-}
-
-async function checkGoogleOAuthStatus(): Promise<void> {
-  if (await fetchOAuthStatus()) {
-    showOAuthButtons('oauth-divider', 'google-signup-btn');
-  }
-}
-
 function initializeRegistrationPage(): void {
   try {
     const urlParams = new URLSearchParams(window.location.search);
@@ -477,9 +443,6 @@ function initializeRegistrationPage(): void {
 
 function initRegisterPage(): void {
   initializeRegistrationPage();
-  checkOAuthErrors();
-  void checkGoogleOAuthStatus();
-  document.getElementById('google-signup-btn')?.addEventListener('click', handleGoogleSignup);
 
   window.addEventListener('beforeunload', () => {
     window.clearTimeout(passwordTimer);
@@ -492,8 +455,6 @@ window.addEventListener('load', initRegisterPage);
 
 declare global {
   interface Window {
-    handleGoogleSignup?: () => void;
   }
 }
 
-window.handleGoogleSignup = handleGoogleSignup;

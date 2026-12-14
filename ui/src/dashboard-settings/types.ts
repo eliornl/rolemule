@@ -51,7 +51,6 @@ export interface UserProfilePayload {
   user_info?: {
     auth_method?: string;
     has_password?: boolean;
-    has_google_linked?: boolean;
   };
 }
 

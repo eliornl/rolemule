@@ -38,18 +38,6 @@ test.describe('Visual Regression', () => {
       await expect(page.locator('input[type="password"]').first()).toBeVisible();
     });
     
-    test('password reset page should have proper structure', async ({ page }) => {
-      await page.goto('/auth/reset-password');
-      await page.waitForLoadState('domcontentloaded');
-      
-      // Verify page content
-      const content = page.locator('main, .container, form').first();
-      await expect(content).toBeVisible();
-    });
-  });
-  
-  test.describe('Public Pages', () => {
-    
     test('homepage should have proper structure', async ({ page }) => {
       await page.goto('/');
       await page.waitForLoadState('domcontentloaded');

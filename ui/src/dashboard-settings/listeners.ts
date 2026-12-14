@@ -6,7 +6,7 @@ import {
   scheduleProviderSave,
   toggleApiKeyVisibility,
 } from './api-keys';
-import { linkGoogleAccount, loadGoogleAccountStatus, unlinkGoogleAccount } from './account';
+import { loadAccountStatus } from './account';
 import { el } from './dom';
 import { showSection } from './navigation';
 import {
@@ -108,12 +108,6 @@ export function attachEventListeners(): void {
       case 'deleteAccount':
         void deleteAccount();
         break;
-      case 'linkGoogle':
-        void linkGoogleAccount();
-        break;
-      case 'unlinkGoogle':
-        void unlinkGoogleAccount();
-        break;
       case 'createPat':
         void createPersonalAccessToken();
         break;
@@ -164,7 +158,7 @@ export function attachEventListeners(): void {
 export async function initSettingsPage(): Promise<void> {
   void loadApiKeyStatus();
   void loadLlmUsage();
-  void loadGoogleAccountStatus();
+  void loadAccountStatus();
   void loadPersonalAccessTokens();
   void loadWorkflowPreferences();
 }

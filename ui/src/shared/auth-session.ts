@@ -80,38 +80,3 @@ export function redirectAfterLogin(profileCompleted: boolean | undefined): void 
 export function getExistingAuthToken(): string | null {
   return localStorage.getItem(AUTH_TOKEN_KEY) || localStorage.getItem(AUTH_TOKEN_LEGACY);
 }
-
-export async function fetchOAuthStatus(): Promise<boolean> {
-  try {
-    const response = await fetch(`${getApiBase()}/auth/oauth/status`);
-    if (!response.ok) return false;
-    const data = (await response.json()) as { google_oauth_enabled?: boolean };
-    return Boolean(data.google_oauth_enabled);
-  } catch {
-    return false;
-  }
-}
-
-export function parseOAuthErrorMessages(error: string, message: string | null): string {
-  const messages: Record<string, string> = {
-    oauth_failed: message ? `OAuth error: ${message}` : 'Google authentication failed.',
-    oauth_not_configured: 'Google sign-in is not available at the moment.',
-    token_exchange_failed: 'Failed to complete authentication. Please try again.',
-    no_access_token: 'Authentication incomplete. Please try again.',
-    userinfo_failed: 'Could not retrieve your account information.',
-    missing_user_info: 'Required account information is missing.',
-    oauth_error: message ? `Error: ${message}` : 'An error occurred during authentication.',
-    oauth_email_unverified:
-      'That Google account email is not verified — verify it with Google, or sign in with a password.',
-    service_unavailable: 'Google sign-in is temporarily unavailable. Please try again.',
-    invalid_state: 'Sign-in expired. Please try again.',
-  };
-  return messages[error] ?? 'Authentication failed. Please try again.';
-}
-
-export function showOAuthButtons(dividerId: string, buttonId: string): void {
-  const divider = document.getElementById(dividerId);
-  const btn = document.getElementById(buttonId);
-  if (divider) divider.style.display = 'flex';
-  if (btn) btn.style.display = 'flex';
-}

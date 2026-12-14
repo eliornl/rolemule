@@ -1,7 +1,6 @@
 /**
  * Profile setup page entry — DOM init, navigation wiring, global exports.
  */
-import { exchangeOAuthCodeIfPresent } from '../profile-setup/api';
 import { checkAuthentication, logout } from '../profile-setup/auth';
 import { completeProfile } from '../profile-setup/complete';
 import {
@@ -32,7 +31,6 @@ import {
 } from '../profile-setup/work-experience';
 
 document.addEventListener('DOMContentLoaded', async () => {
-  await exchangeOAuthCodeIfPresent();
   checkAuthentication();
 
   const urlParams = new URLSearchParams(window.location.search);

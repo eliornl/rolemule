@@ -33,35 +33,13 @@ import { MOCK_JWT, buildMockGetProfileResponse } from '../utils/api-mocks';
  *    10. Terms/Privacy links open in new tab
  *    11. "Sign in" link navigates to login
  *    12. Mobile layout
- *
- * C. Forgot-Password / Reset-Password Page  (/auth/reset-password)
- *    1.  Page structure — forgot-password section shown by default
- *    2.  Submit forgot-password with valid email → success alert (mocked)
- *    3.  Submit with invalid email → blocked by HTML5 validation
- *    4.  With ?token= in URL → reset-password section shown
- *    5.  Mismatch new/confirm password → validation
- *    6.  Weak new password → validation
- *    7.  Successful reset (mocked) → success section
- *    8.  Expired/invalid token (mocked) → error alert
- *    9.  Password toggles on new & confirm fields
- *    10. "Sign in" & "Back to Sign In" links
- *
- * D. Email Verification Page  (/auth/verify-email)
- *    1.  Page structure — 6 code-input boxes
- *    2.  Verify button disabled until all 6 digits entered
- *    3.  Only digits accepted in code inputs
- *    4.  Focus auto-advances to next box
- *    5.  Successful verification (mocked) → success section
- *    6.  Invalid code (mocked) → error alert + shake animation class
- *    7.  Resend link present
- *    8.  "Back to Sign In" footer link
- *    9.  Brand logo links to homepage
- *
+
+*
  * E. API-level auth endpoint checks (no browser)
  *    1.  POST /api/v1/auth/login — 401 for wrong creds
  *    2.  POST /api/v1/auth/login — 422 for missing body
  *    3.  POST /api/v1/auth/register — 409 or 400 for duplicate email
- *    4.  POST /api/v1/auth/forgot-password — always 200
+ *    4.  POST /api/v1/auth/forgot-password — removed with local-auth model (404)
  *    5.  GET  /api/v1/profile — 401 without token
  *    6.  POST /api/v1/auth/logout — 401 without token
  */
@@ -127,11 +105,6 @@ test.describe('A. Login Page', () => {
 
     test('"Remember me" checkbox is present', async ({ page }) => {
       await expect(page.locator('#remember-me')).toBeAttached();
-    });
-
-    test('"Forgot password?" link is visible and links to /auth/forgot-password', async ({ page }) => {
-      const link = page.locator('a.forgot-password-link, a[href*="forgot-password"]');
-      await expect(link).toBeVisible();
     });
 
     test('"Sign In" submit button is present', async ({ page }) => {
@@ -280,7 +253,7 @@ test.describe('A. Login Page', () => {
 
       // Click and wait for navigation — catch ERR_ABORTED from window.location redirect
       await Promise.all([
-        page.waitForURL(/dashboard|profile\/setup|verify-email|login/, { timeout: 10000 }).catch(() => {}),
+        page.waitForURL(/dashboard|profile\/setup|login/, { timeout: 10000 }).catch(() => {}),
         page.locator('#login-btn').click(),
       ]);
 
@@ -345,14 +318,6 @@ test.describe('A. Login Page', () => {
       await expect(page).toHaveURL(/\/auth\/register/);
     });
 
-    test('"Forgot password?" link navigates to reset-password page', async ({ page }) => {
-      await page.goto('/auth/login');
-      await page.locator('a[href*="forgot-password"], a.forgot-password-link').click();
-      await expect(page).toHaveURL(/reset-password|forgot-password/);
-    });
-  });
-
-  test.describe('A12. Mobile Layout', () => {
     test('login card is visible on iPhone SE (375px)', async ({ browser }) => {
       const ctx = await browser.newContext({ viewport: { width: 375, height: 667 } });
       const p = await ctx.newPage();
@@ -586,7 +551,7 @@ test.describe('B. Register Page', () => {
       await page.locator('#register-btn').click();
 
       // Should leave the register page
-      await page.waitForURL(/dashboard|profile\/setup|verify-email|login/, { timeout: 15000 });
+      await page.waitForURL(/dashboard|profile\/setup|login/, { timeout: 15000 });
       expect(page.url()).not.toContain('/auth/register');
     });
   });
@@ -620,349 +585,8 @@ test.describe('B. Register Page', () => {
 // ---------------------------------------------------------------------------
 // C. FORGOT-PASSWORD / RESET-PASSWORD PAGE
 // ---------------------------------------------------------------------------
-test.describe('C. Reset-Password Page', () => {
 
-  test.describe('C1. Page Structure — No Token', () => {
-    test.beforeEach(async ({ page }) => {
-      await page.goto('/auth/reset-password');
-      await page.waitForLoadState('domcontentloaded');
-    });
 
-    test('page title contains "Reset Password"', async ({ page }) => {
-      await expect(page).toHaveTitle(/Reset Password/i);
-    });
-
-    test('forgotPasswordSection is visible by default', async ({ page }) => {
-      await expect(page.locator('#forgotPasswordSection')).toBeVisible();
-    });
-
-    test('resetPasswordSection is hidden by default', async ({ page }) => {
-      await expect(page.locator('#resetPasswordSection')).toHaveClass(/d-none/);
-    });
-
-    test('email input is present inside forgot section', async ({ page }) => {
-      await expect(page.locator('#forgotPasswordSection #email')).toBeVisible();
-    });
-
-    test('"Send Reset Link" button is present', async ({ page }) => {
-      await expect(page.locator('#forgotBtn')).toBeVisible();
-    });
-
-    test('heading reads "Forgot Password?"', async ({ page }) => {
-      await expect(page.locator('#forgotPasswordSection h2')).toContainText(/Forgot Password/i);
-    });
-
-    test('"Remember your password? Sign in" link is present', async ({ page }) => {
-      const link = page.locator('#forgotPasswordSection .auth-link a[href="/auth/login"]');
-      await expect(link).toBeVisible();
-    });
-
-    test('"Back to Home" link is present', async ({ page }) => {
-      await expect(page.locator('.back-to-home')).toBeVisible();
-    });
-  });
-
-  test.describe('C2. Submit Forgot-Password → Success (Mocked)', () => {
-    test('valid email shows success alert', async ({ page }) => {
-      await page.route('**/api/v1/auth/forgot-password', route => route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'If an account exists, you will receive a reset link' }),
-      }));
-
-      await page.goto('/auth/reset-password');
-      await page.locator('#email').fill('someone@example.com');
-      await page.locator('#forgotBtn').click();
-
-      // Wait for alert to appear — JS reveals #forgotAlert by removing d-none and adding alert class
-      await expect(page.locator('#forgotAlert')).not.toHaveClass(/d-none/, { timeout: 5000 });
-    });
-  });
-
-  test.describe('C4. With Token → Reset Section Shown', () => {
-    test.beforeEach(async ({ page }) => {
-      await page.goto('/auth/reset-password?token=valid-test-token-xyz');
-      await page.waitForLoadState('domcontentloaded');
-    });
-
-    test('resetPasswordSection becomes visible when token present', async ({ page }) => {
-      await expect(page.locator('#resetPasswordSection')).not.toHaveClass(/d-none/, { timeout: 3000 });
-    });
-
-    test('new-password input is visible', async ({ page }) => {
-      await expect(page.locator('#newPassword')).toBeVisible({ timeout: 3000 });
-    });
-
-    test('confirm-password input is visible', async ({ page }) => {
-      await expect(page.locator('#confirmPassword')).toBeVisible({ timeout: 3000 });
-    });
-
-    test('"Reset Password" button is present', async ({ page }) => {
-      await expect(page.locator('#resetBtn')).toBeVisible({ timeout: 3000 });
-    });
-
-    test('hidden token input contains the token value', async ({ page }) => {
-      const val = await page.locator('#resetToken').inputValue();
-      expect(val).toBe('valid-test-token-xyz');
-    });
-  });
-
-  test.describe('C7. Successful Reset → Success Section (Mocked)', () => {
-    test('valid reset shows success section', async ({ page }) => {
-      await page.route('**/api/v1/auth/reset-password', route => route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'Password reset successfully' }),
-      }));
-
-      await page.goto('/auth/reset-password?token=good-token');
-      await page.waitForSelector('#resetPasswordSection:not(.d-none)', { timeout: 5000 });
-      await page.locator('#newPassword').fill(STRONG_PW);
-      await page.locator('#confirmPassword').fill(STRONG_PW);
-      await page.locator('#resetBtn').click();
-
-      await expect(page.locator('#successSection')).not.toHaveClass(/d-none/, { timeout: 5000 });
-    });
-
-    test('success section has "Sign In" button linking to /auth/login', async ({ page }) => {
-      await page.route('**/api/v1/auth/reset-password', route => route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'Password reset successfully' }),
-      }));
-
-      await page.goto('/auth/reset-password?token=good-token');
-      await page.waitForSelector('#resetPasswordSection:not(.d-none)', { timeout: 5000 });
-      await page.locator('#newPassword').fill(STRONG_PW);
-      await page.locator('#confirmPassword').fill(STRONG_PW);
-      await page.locator('#resetBtn').click();
-      await page.waitForSelector('#successSection:not(.d-none)', { timeout: 5000 });
-
-      const signInBtn = page.locator('#successSection a[href="/auth/login"]');
-      await expect(signInBtn).toBeVisible();
-    });
-  });
-
-  test.describe('C8. Invalid/Expired Token → Error (Mocked)', () => {
-    test('expired token shows error alert', async ({ page }) => {
-      await page.route('**/api/v1/auth/reset-password', route => route.fulfill({
-        status: 400,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: { message: 'Token expired or invalid' } }),
-      }));
-
-      await page.goto('/auth/reset-password?token=expired-token');
-      await page.waitForSelector('#resetPasswordSection:not(.d-none)', { timeout: 5000 });
-      await page.locator('#newPassword').fill(STRONG_PW);
-      await page.locator('#confirmPassword').fill(STRONG_PW);
-      await page.locator('#resetBtn').click();
-
-      await expect(page.locator('#resetAlert.alert-danger, .alert-danger').first()).toBeVisible({ timeout: 5000 });
-    });
-  });
-
-  test.describe('C9. Password Toggles', () => {
-    test.beforeEach(async ({ page }) => {
-      await page.goto('/auth/reset-password?token=some-token');
-      await page.waitForSelector('#resetPasswordSection:not(.d-none)', { timeout: 5000 });
-    });
-
-    test('new-password toggle changes type to text', async ({ page }) => {
-      await page.locator('#newPassword').fill(STRONG_PW);
-      await page.locator('[data-field="newPassword"]').click();
-      expect(await page.locator('#newPassword').getAttribute('type')).toBe('text');
-    });
-
-    test('confirm-password toggle changes type to text', async ({ page }) => {
-      await page.locator('#confirmPassword').fill(STRONG_PW);
-      await page.locator('[data-field="confirmPassword"]').click();
-      expect(await page.locator('#confirmPassword').getAttribute('type')).toBe('text');
-    });
-  });
-
-  test.describe('C10. Navigation Links', () => {
-    test('"Sign in" link navigates to /auth/login', async ({ page }) => {
-      await page.goto('/auth/reset-password');
-      await page.locator('#forgotPasswordSection .auth-link a[href="/auth/login"]').click();
-      await expect(page).toHaveURL(/\/auth\/login/);
-    });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// D. EMAIL VERIFICATION PAGE
-// ---------------------------------------------------------------------------
-test.describe('D. Email Verification Page', () => {
-
-  // Helper: navigate with email as URL param so #codeSection is shown (not #noEmailSection)
-  // The JS checks: urlParams.get('email') || localStorage.getItem('pendingVerificationEmail')
-  async function gotoVerifyWithEmail(page: Page, email = 'verify@example.com') {
-    await page.goto(`/auth/verify-email?email=${encodeURIComponent(email)}`);
-    await page.waitForLoadState('domcontentloaded');
-    // Wait for codeSection to be visible
-    await page.waitForSelector('#codeSection:not(.d-none)', { timeout: 5000 });
-  }
-
-  test.describe('D1. Page Structure', () => {
-    test('page title contains "Verify"', async ({ page }) => {
-      await page.goto('/auth/verify-email');
-      await expect(page).toHaveTitle(/Verify/i);
-    });
-
-    test('brand logo link on verify-email page goes to /', async ({ page }) => {
-      await page.goto('/auth/verify-email');
-      // Use .first() to avoid strict-mode violation (both .auth-logo and .auth-logo a match)
-      const logoLink = page.locator('.auth-logo a').first();
-      await expect(logoLink).toBeVisible();
-      const href = await logoLink.getAttribute('href');
-      expect(href).toBe('/');
-    });
-
-    test('exactly 6 code-input boxes are present in DOM', async ({ page }) => {
-      await page.goto('/auth/verify-email');
-      const inputs = page.locator('.code-input');
-      await expect(inputs).toHaveCount(6);
-    });
-
-    test('each code-input box has maxlength="1"', async ({ page }) => {
-      await page.goto('/auth/verify-email');
-      const inputs = page.locator('.code-input');
-      const count = await inputs.count();
-      for (let i = 0; i < count; i++) {
-        expect(await inputs.nth(i).getAttribute('maxlength')).toBe('1');
-      }
-    });
-
-    test('each code-input has inputmode="numeric"', async ({ page }) => {
-      await page.goto('/auth/verify-email');
-      const inputs = page.locator('.code-input');
-      const count = await inputs.count();
-      for (let i = 0; i < count; i++) {
-        expect(await inputs.nth(i).getAttribute('inputmode')).toBe('numeric');
-      }
-    });
-
-    test('"Verify Email" button is present and initially DISABLED (with email in session)', async ({ page }) => {
-      await gotoVerifyWithEmail(page);
-      const btn = page.locator('#verifyBtn');
-      await expect(btn).toBeAttached();
-      await expect(btn).toBeDisabled();
-    });
-
-    test('"Resend Code" link is present (with email in session)', async ({ page }) => {
-      await gotoVerifyWithEmail(page);
-      await expect(page.locator('#resendLink')).toBeAttached();
-    });
-
-    test('heading reads "Enter Verification Code" when email present', async ({ page }) => {
-      await gotoVerifyWithEmail(page);
-      await expect(page.locator('#codeSection h2')).toContainText(/Enter Verification Code/i);
-    });
-  });
-
-  test.describe('D2. Verify Button Disabled Until All 6 Digits Entered', () => {
-    test('button stays disabled with only 5 digits', async ({ page }) => {
-      await gotoVerifyWithEmail(page);
-      const inputs = page.locator('.code-input');
-      for (let i = 0; i < 5; i++) {
-        await inputs.nth(i).fill(String(i + 1));
-      }
-      await expect(page.locator('#verifyBtn')).toBeDisabled();
-    });
-
-    test('button becomes enabled when all 6 digits are entered', async ({ page }) => {
-      await gotoVerifyWithEmail(page);
-      const inputs = page.locator('.code-input');
-      for (let i = 0; i < 6; i++) {
-        await inputs.nth(i).fill(String(i + 1));
-      }
-      await expect(page.locator('#verifyBtn')).toBeEnabled({ timeout: 3000 });
-    });
-  });
-
-  test.describe('D5. Successful Verification → Success Section (Mocked)', () => {
-    test('valid code shows success section', async ({ page }) => {
-      await page.route('**/api/v1/auth/verify-code', route => route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'Email verified successfully' }),
-      }));
-
-      await gotoVerifyWithEmail(page);
-      const inputs = page.locator('.code-input');
-      for (let i = 0; i < 6; i++) {
-        await inputs.nth(i).fill('1');
-      }
-      await page.locator('#verifyBtn').click();
-
-      await expect(page.locator('#successSection')).not.toHaveClass(/d-none/, { timeout: 5000 });
-    });
-
-    test('success section shows "Email Verified!" heading', async ({ page }) => {
-      await page.route('**/api/v1/auth/verify-code', route => route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'Email verified successfully' }),
-      }));
-
-      await gotoVerifyWithEmail(page);
-      const inputs = page.locator('.code-input');
-      for (let i = 0; i < 6; i++) {
-        await inputs.nth(i).fill('2');
-      }
-      await page.locator('#verifyBtn').click();
-      await page.waitForSelector('#successSection:not(.d-none)', { timeout: 5000 });
-
-      await expect(page.locator('#successSection h2')).toContainText(/Email Verified/i);
-    });
-
-    test('success section has "Complete Your Profile" CTA', async ({ page }) => {
-      await page.route('**/api/v1/auth/verify-code', route => route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'Email verified successfully' }),
-      }));
-
-      await gotoVerifyWithEmail(page);
-      const inputs = page.locator('.code-input');
-      for (let i = 0; i < 6; i++) {
-        await inputs.nth(i).fill('3');
-      }
-      await page.locator('#verifyBtn').click();
-      await page.waitForSelector('#successSection:not(.d-none)', { timeout: 5000 });
-
-      await expect(page.locator('#continueBtn')).toBeVisible();
-      await expect(page.locator('#continueBtn')).toContainText(/Complete Your Profile/i);
-    });
-  });
-
-  test.describe('D6. Invalid Code → Error Alert (Mocked)', () => {
-    test('wrong code shows error alert', async ({ page }) => {
-      await page.route('**/api/v1/auth/verify-code', route => route.fulfill({
-        status: 400,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: { message: 'Invalid verification code' } }),
-      }));
-
-      await gotoVerifyWithEmail(page);
-      const inputs = page.locator('.code-input');
-      for (let i = 0; i < 6; i++) {
-        await inputs.nth(i).fill('9');
-      }
-      // Retry-click: verify handler wiring/enable can lag the fills under load
-      await expect(async () => {
-        await page.locator('#verifyBtn').click();
-        await expect(page.locator('#alertContainer .alert').first()).toContainText('Invalid verification code', { timeout: 3000 });
-      }).toPass({ timeout: 20000 });
-    });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// E. API-LEVEL AUTH ENDPOINT CHECKS (no browser needed)
-// Live-server contract tests — skipped in Tier 1 (SKIP_SERVER=1) to avoid
-// hammering the API rate limiter and polluting server logs during mocked runs.
-// ---------------------------------------------------------------------------
 test.describe('E. Auth API Endpoints', () => {
 
   test('POST /api/v1/auth/login — 401 for wrong credentials', async ({ request }) => {
@@ -990,19 +614,11 @@ test.describe('E. Auth API Endpoints', () => {
     expect([400, 422]).toContain(res.status());
   });
 
-  test('POST /api/v1/auth/forgot-password — always 200 (anti-enumeration)', async ({ request }) => {
+  test('POST /api/v1/auth/forgot-password — removed (404)', async ({ request }) => {
     const res = await request.post('/api/v1/auth/forgot-password', {
       data: { email: 'definitely_not_real@test.example.com' },
     });
-    expect([200, 429]).toContain(res.status());
-  });
-
-  test('POST /api/v1/auth/forgot-password with real email also returns 200', async ({ request }) => {
-    const res = await request.post('/api/v1/auth/forgot-password', {
-      data: { email: 'admin@rolemule.io' },
-    });
-    // Always 200 regardless of whether email exists
-    expect([200, 429]).toContain(res.status());
+    expect(res.status()).toBe(404);
   });
 
   test('GET /api/v1/profile — 401 without auth token', async ({ request }) => {
@@ -1192,171 +808,14 @@ test.describe('B8. Invalid Email Format', () => {
 // ---------------------------------------------------------------------------
 // C3. FORGOT-PASSWORD INVALID EMAIL FORMAT
 // ---------------------------------------------------------------------------
-test.describe('C3. Forgot-Password Invalid Email', () => {
-  test('email input in forgot section has type="email"', async ({ page }) => {
-    await page.goto('/auth/reset-password');
-    const type = await page.locator('#forgotPasswordSection #email').getAttribute('type');
-    expect(type).toBe('email');
-  });
 
-  test('non-email string in forgot field fails HTML5 validation', async ({ page }) => {
-    await page.goto('/auth/reset-password');
-    const emailInput = page.locator('#forgotPasswordSection #email');
-    await emailInput.fill('plaintext');
-    const valid = await emailInput.evaluate((el: HTMLInputElement) => el.validity.valid);
-    expect(valid).toBe(false);
-  });
-});
 
-// ---------------------------------------------------------------------------
-// C5. PASSWORD MISMATCH ON RESET
-// ---------------------------------------------------------------------------
-test.describe('C5. Reset Password Mismatch', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/auth/reset-password?token=some-token');
-    await page.waitForSelector('#resetPasswordSection:not(.d-none)', { timeout: 5000 });
-  });
 
-  test('mismatched passwords do not show the match check icon', async ({ page }) => {
-    await page.locator('#newPassword').fill(STRONG_PW);
-    await page.locator('#confirmPassword').fill('DifferentPass2!');
-    await page.locator('#confirmPassword').blur();
-    // Real behavior (auth-reset-password.ts updateConfirmPasswordUI): the
-    // check icon only shows when both fields match and password is strong;
-    // there is no disabled-button or error-text state on mismatch.
-    await expect(page.locator('#confirmPasswordCheck')).toBeHidden({ timeout: 10000 });
-  });
 
-  test('matching passwords do not show mismatch error', async ({ page }) => {
-    await page.locator('#newPassword').fill(STRONG_PW);
-    await page.locator('#confirmPassword').fill(STRONG_PW);
-    await page.locator('#confirmPassword').blur();
-    await expect(page.locator('.mismatch-error')).toHaveCount(0, { timeout: 5000 });
-  });
-});
 
-// ---------------------------------------------------------------------------
-// C6. WEAK PASSWORD ON RESET
-// ---------------------------------------------------------------------------
-test.describe('C6. Weak Password on Reset', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      });
-  });
 
-  test('weak new password fails HTML5 minlength or pattern check', async ({ page }) => {
-    await page.goto('/auth/reset-password?token=some-token');
-    await page.waitForSelector('#resetPasswordSection:not(.d-none)', { timeout: 5000 });
-    await page.locator('#newPassword').fill('weak');
-    await page.evaluate(() => {
-      document.getElementById('newPassword')?.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    const reqVisible = await page.locator('#newPasswordReq').evaluate((el: HTMLElement) => !el.classList.contains('hidden'));
-    expect(reqVisible).toBe(true);
-    expect('weak'.length).toBeLessThan(8);
-  });
 
-  test('strong password passes HTML5 validation', async ({ page }) => {
-    await page.goto('/auth/reset-password?token=some-token');
-    await page.waitForSelector('#resetPasswordSection:not(.d-none)', { timeout: 5000 });
-    await page.locator('#newPassword').fill(STRONG_PW);
-    const valid = await page.locator('#newPassword').evaluate((el: HTMLInputElement) => el.validity.valid);
-    expect(valid).toBe(true);
-  });
-});
 
-// ---------------------------------------------------------------------------
-// D3 / D4. CODE INPUT DIGIT VALIDATION & FOCUS
-// ---------------------------------------------------------------------------
-test.describe('D3. Only Digits in Code Inputs', () => {
-  async function gotoVerify(page: Page) {
-    await page.goto('/auth/verify-email?email=verify@example.com');
-    await page.waitForSelector('#codeSection:not(.d-none)', { timeout: 5000 });
-  }
-
-  test('code inputs have inputmode="numeric"', async ({ page }) => {
-    await gotoVerify(page);
-    const inputs = page.locator('.code-input');
-    const count = await inputs.count();
-    for (let i = 0; i < count; i++) {
-      expect(await inputs.nth(i).getAttribute('inputmode')).toBe('numeric');
-    }
-  });
-
-  test('code inputs have pattern="[0-9]" or type="text" (digits only)', async ({ page }) => {
-    await gotoVerify(page);
-    const input = page.locator('.code-input').first();
-    const pattern = await input.getAttribute('pattern');
-    const type = await input.getAttribute('type');
-    // Either pattern restricts to digits or type is "text" (JS handles validation)
-    expect(pattern === '[0-9]' || pattern === '\\d' || type === 'text').toBe(true);
-  });
-});
-
-test.describe('D4. Focus Auto-Advances Between Code Inputs', () => {
-  test('filling first code box causes focus advance (or caret moves)', async ({ page }) => {
-    await page.goto('/auth/verify-email?email=verify@example.com');
-    await page.waitForSelector('#codeSection:not(.d-none)', { timeout: 5000 });
-    const inputs = page.locator('.code-input');
-    await inputs.nth(0).fill('1');
-    await expect.poll(async () => page.evaluate(() =>
-      document.activeElement === document.querySelectorAll('.code-input')[1],
-    ), { timeout: 5000 }).toBe(true);
-    await expect(inputs.nth(0)).toBeAttached();
-    await expect(inputs.nth(1)).toBeAttached();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// D7 / D8 / D9. RESEND, BACK-TO-SIGN-IN, BRAND LOGO
-// ---------------------------------------------------------------------------
-test.describe('D7. Resend Verification Code', () => {
-  test('resend link is present when email session exists', async ({ page }) => {
-    await page.goto('/auth/verify-email?email=test@example.com');
-    await page.waitForSelector('#codeSection:not(.d-none)', { timeout: 5000 });
-    await expect(page.locator('#resendLink')).toBeAttached();
-  });
-
-  test('clicking resend calls the resend endpoint (mocked)', async ({ page }) => {
-    let resendCalled = false;
-    await page.route('**/api/v1/auth/resend-verification', async route => {
-      resendCalled = true;
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Sent' }) });
-    });
-
-    await page.goto('/auth/verify-email?email=test@example.com');
-    await page.waitForSelector('#codeSection:not(.d-none)', { timeout: 5000 });
-    const resendLink = page.locator('#resendLink');
-    if (await resendLink.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await resendLink.click();
-      await expect.poll(() => resendCalled, { timeout: 10000 }).toBe(true);
-    }
-  });
-});
-
-test.describe('D8. Navigation Links on Verify Email', () => {
-  test('"Back to Sign In" footer link navigates to /auth/login', async ({ page }) => {
-    await page.goto('/auth/verify-email');
-    const backLink = page.locator('a[href="/auth/login"], .auth-link a').first();
-    await expect(backLink).toBeVisible();
-    await backLink.click();
-    await expect(page).toHaveURL(/\/auth\/login/);
-  });
-});
-
-test.describe('D9. Brand Logo on Verify Email', () => {
-  test('brand logo links to / on verify-email page', async ({ page }) => {
-    await page.goto('/auth/verify-email');
-    const logoLink = page.locator('.auth-logo a, .brand a').first();
-    await expect(logoLink).toBeAttached();
-    const href = await logoLink.getAttribute('href');
-    expect(href).toBe('/');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// A1 MORE — ADDITIONAL LOGIN PAGE STRUCTURE
-// ---------------------------------------------------------------------------
 test.describe('A1x. Login Page — Additional Structure', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/auth/login');
@@ -1416,70 +875,5 @@ test.describe('B1x. Register Page — Additional Structure', () => {
 
   test('alert container is present on register page', async ({ page }) => {
     await expect(page.locator('#error-alert, #alert-container, #alertContainer').first()).toBeAttached();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// C1 MORE — ADDITIONAL RESET-PASSWORD STRUCTURE
-// ---------------------------------------------------------------------------
-test.describe('C1x. Reset-Password Page — Additional Structure', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/auth/reset-password');
-    await page.waitForLoadState('domcontentloaded');
-  });
-
-  test('auth-card element is visible on reset page', async ({ page }) => {
-    await expect(page.locator('.auth-card')).toBeVisible();
-  });
-
-  test('successSection is in DOM (hidden initially)', async ({ page }) => {
-    await expect(page.locator('#successSection')).toBeAttached();
-  });
-
-  test('forgotAlert element is in DOM', async ({ page }) => {
-    await expect(page.locator('#forgotAlert')).toBeAttached();
-  });
-
-  test('brand logo links to / from reset page', async ({ page }) => {
-    const logoLink = page.locator('.auth-logo a, .brand a, a[href="/"]').first();
-    await expect(logoLink).toBeAttached();
-  });
-
-  test('page title contains "Reset" or "Password"', async ({ page }) => {
-    await expect(page).toHaveTitle(/Reset|Password/i);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// D1 MORE — ADDITIONAL VERIFY-EMAIL PAGE STRUCTURE
-// ---------------------------------------------------------------------------
-test.describe('D1x. Verify-Email Page — Additional Structure', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/auth/verify-email');
-    await page.waitForLoadState('domcontentloaded');
-  });
-
-  test('auth-card element is visible on verify page', async ({ page }) => {
-    await expect(page.locator('.auth-card')).toBeVisible();
-  });
-
-  test('noEmailSection is shown when no email in session/params', async ({ page }) => {
-    const noEmail = page.locator('#noEmailSection');
-    const codeSection = page.locator('#codeSection');
-    // One of them should be visible depending on session state
-    const noEmailVisible = await noEmail.isVisible({ timeout: 3000 }).catch(() => false);
-    const codeVisible = await codeSection.isVisible({ timeout: 1000 }).catch(() => false);
-    expect(noEmailVisible || codeVisible).toBe(true);
-  });
-
-  test('alertContainer is present in DOM', async ({ page }) => {
-    await expect(page.locator('#alertContainer, #alert-container').first()).toBeAttached();
-  });
-
-  test('page does not throw JS errors on load', async ({ page }) => {
-    const errors: string[] = [];
-    page.on('pageerror', e => errors.push(e.message));
-    await expect(page.locator('form').first()).toBeAttached({ timeout: 10000 });
-    expect(errors.length).toBe(0);
   });
 });

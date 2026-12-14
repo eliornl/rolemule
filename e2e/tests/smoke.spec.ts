@@ -513,11 +513,6 @@ test.describe('Mocked Smoke Tests', { tag: '@smoke' }, () => {
       await expect(page.locator('#full-name')).toBeVisible();
     });
 
-    test('reset-password page is accessible', async ({ page }) => {
-      await page.goto('/auth/reset-password');
-      await expect(page.locator('#forgotPasswordSection #email')).toBeVisible();
-    });
-
     test('homepage loads correctly', async ({ page }) => {
       await page.goto('/');
       await expect(page.locator('body')).toBeVisible();
