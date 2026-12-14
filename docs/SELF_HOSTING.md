@@ -94,8 +94,22 @@ docker run --rm -v rolemule-data:/data -v "$PWD":/backup alpine \
 > ⚠️ `secrets.json` is part of the backup on purpose. Without it, your stored
 > AI provider keys cannot be decrypted and must be re-entered in Settings.
 
-Restore = stop the container, extract the tarball into the `rolemule-data`
-volume (or replace `./data`), start again.
+Backups snapshot each SQLite file through the SQLite backup API (consistent
+even while the server runs), include `checkpoints.db`, keep the newest 10
+archives, and record a `backup-manifest.json` inside the tarball.
+
+Restore = stop the server/container first, then:
+
+```bash
+# Native checkout (Docker: run inside the container or mount the data dir):
+python scripts/restore_backup.py data/backups/rolemule-backup-<timestamp>.tar.gz --force
+```
+
+The restore verifies every database in the archive (`integrity_check`),
+snapshots the current data directory to `data/backups/pre-restore-<timestamp>/`
+before replacing anything, and refuses unsafe archives. Manual equivalent:
+stop the container, extract the tarball into the `rolemule-data` volume
+(or replace `./data`), start again.
 
 ## Data directory
 

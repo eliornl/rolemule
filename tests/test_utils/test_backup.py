@@ -114,3 +114,64 @@ def test_checkpoint_missing_db_returns(_env) -> None:
     from pathlib import Path as _P
 
     assert backup._checkpoint(_P("/nonexistent/definitely-missing.db")) is None
+
+
+def _make_real_db(data_dir):
+    import sqlite3
+
+    db_path = data_dir / "rolemule.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+        conn.execute("INSERT INTO t (v) VALUES ('hello')")
+        conn.commit()
+    finally:
+        conn.close()
+    return db_path
+
+
+def test_backup_snapshots_real_sqlite_without_wal_siblings(_env) -> None:
+    _, data_dir = _env
+    _make_real_db(data_dir)
+
+    target = backup.create_backup()
+
+    with tarfile.open(target) as archive:
+        names = archive.getnames()
+        assert "rolemule.db" in names
+        assert "rolemule.db-wal" not in names
+        assert "rolemule.db-shm" not in names
+        assert "backup-manifest.json" in names
+        manifest = __import__("json").loads(
+            archive.extractfile("backup-manifest.json").read()
+        )
+        assert manifest["format"] == 1
+        assert "secrets.json" in {f["arcname"] for f in manifest["files"]}
+
+
+def test_backup_retention_keeps_newest_ten(_env) -> None:
+    _, data_dir = _env
+    backups = data_dir / "backups"
+    backups.mkdir()
+    for i in range(12):
+        (backups / f"rolemule-backup-20200101-0000{i:02d}.tar.gz").write_bytes(b"x")
+
+    backup.create_backup()
+
+    remaining = sorted(backups.glob("rolemule-backup-*.tar.gz"))
+    assert len(remaining) == backup.BACKUP_KEEP
+
+
+def test_backup_includes_external_resume_dir(_env, monkeypatch) -> None:
+    tmp_path, _ = _env
+    external = tmp_path / "my_resumes"
+    external.mkdir()
+    (external / "cv.pdf").write_bytes(b"%PDF-fake")
+    monkeypatch.setenv("USER_RESUME_STORAGE_DIR", str(external))
+    clear_settings_cache()
+
+    target = backup.create_backup()
+
+    with tarfile.open(target) as archive:
+        assert "__external__/my_resumes/cv.pdf" in archive.getnames()

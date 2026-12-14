@@ -325,6 +325,15 @@ def backup_database(db_path: Path) -> Path | None:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     target = backup_dir / f"rolemule-{stamp}.db"
     shutil.copy2(db_path, target)
+    # Pair the snapshot with the LangGraph checkpoint DB (paused threads
+    # are captured against the pre-migration shape): a future migration
+    # that reshapes workflow_sessions would otherwise leave threads with
+    # no matching snapshot. Callers wal_checkpoint(FULL) before invoking.
+    checkpoint_db = db_path.parent / "checkpoints.db"
+    if checkpoint_db.exists() and checkpoint_db.stat().st_size > 0:
+        shutil.copy2(
+            checkpoint_db, backup_dir / f"rolemule-{stamp}-checkpoints.db"
+        )
     for old in sorted(backup_dir.glob("rolemule-*.db"))[:-BACKUP_KEEP]:
         old.unlink(missing_ok=True)
     logger.info("Database backed up to %s", target)
