@@ -1,7 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { RegisterPage, ProfileSetupPage, NewApplicationPage, DashboardPage, SettingsPage } from '../pages';
 import { generateTestEmail, testJobPostings, testApiKey } from '../fixtures/test-data';
-import { setupCookieConsent, setupAuth, setupAllMocks, mockWorkflowSession } from '../utils/api-mocks';
+import { setupAuth, setupAllMocks, mockWorkflowSession } from '../utils/api-mocks';
 
 let workflowAuthToken = '';
 
@@ -9,7 +9,6 @@ let workflowAuthToken = '';
  * Inject pre-registered workflow user token (set in beforeAll).
  */
 async function loginAndSetup(page: Page) {
-  await setupCookieConsent(page);
   await page.addInitScript((token: string) => {
     localStorage.setItem('access_token', token);
     localStorage.setItem('authToken', token);
@@ -287,8 +286,6 @@ test.describe('API Key Configuration', () => {
     await newAppPage.navigate();
     
     // Handle cookie consent if visible
-    await newAppPage.handleCookieConsent();
-    
     // Complete Step 1 first
     await newAppPage.completeStep1('Software Engineer', 'Test Company');
     
@@ -340,8 +337,6 @@ test.describe('API Key Configuration', () => {
     await settingsPage.navigate();
     
     // Handle cookie consent
-    await settingsPage.handleCookieConsent();
-    
     // Click on API Keys tab
     const apiKeysTab = page.locator('a[data-section="apiKeys"], .settings-nav a:has-text("AI Setup")');
     await apiKeysTab.click();

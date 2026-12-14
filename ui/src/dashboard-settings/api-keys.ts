@@ -86,7 +86,6 @@ function _show(card: HTMLElement | null): void {
 
 export function updateApiKeyStatusUI(data: ApiKeyStatusResponse): void {
   _lastStatus = data;
-  const serverNotice = el('serverKeyNotice');
   const byokNotice = el('byokNotice');
   const userKeyNotice = el('userKeyNotice');
   const ollamaNotice = el('ollamaNotice');
@@ -95,26 +94,15 @@ export function updateApiKeyStatusUI(data: ApiKeyStatusResponse): void {
   const modelCard = el('modelSelectorCard');
   const providerSelect = inputEl('preferredProviderSelect') as HTMLSelectElement | null;
 
-  _hide(serverNotice);
   _hide(byokNotice);
   _hide(userKeyNotice);
   _hide(ollamaNotice);
 
-  const useVertexAI = Boolean(data.use_vertex_ai);
   const preferred = data.preferred_provider || '';
   const hasCredentials = Boolean(data.has_credentials ?? data.has_user_key ?? data.has_api_key);
 
   if (providerSelect && preferred) {
     providerSelect.value = preferred;
-  }
-
-  if (useVertexAI) {
-    _show(serverNotice);
-    if (modelCard) {
-      modelCard.classList.add('is-hidden');
-      modelCard.style.display = 'none';
-    }
-    return;
   }
 
   if (!preferred) {

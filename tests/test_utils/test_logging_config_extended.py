@@ -63,7 +63,7 @@ def test_structured_logger_security_events() -> None:
     slog.log_oauth_login("user@example.com", provider="google", is_new_user=False)
 
 
-def test_log_startup_info_vertex_and_studio() -> None:
+def test_log_startup_info() -> None:
     log_startup_info(
         app_name="RoleMule",
         version="1.0.0",
@@ -72,9 +72,6 @@ def test_log_startup_info_vertex_and_studio() -> None:
         host="0.0.0.0",
         port=8000,
         gemini_model="gemini-3.5-flash",
-        use_vertex_ai=True,
-        vertex_project="my-proj",
-        vertex_location="us-central1",
         database_url="sqlite+aiosqlite:///./data/rolemule.db",
         log_level="INFO",
     )
@@ -86,9 +83,6 @@ def test_log_startup_info_vertex_and_studio() -> None:
         host="127.0.0.1",
         port=8000,
         gemini_model="gemini-3.5-flash",
-        use_vertex_ai=False,
-        vertex_project=None,
-        vertex_location="us-central1",
         database_url="sqlite+aiosqlite:///./data/rolemule.db",
         log_level="DEBUG",
     )

@@ -33,8 +33,8 @@ def test_preferred_model_from_state() -> None:
     assert preferred_model_from_state(None, "user-key") is None
 
 
-def test_preferred_model_for_context_vertex() -> None:
-    assert preferred_model_for_context("m", has_credentials=True, use_vertex_ai=True) is None
+def test_preferred_model_for_context_requires_credentials() -> None:
+    assert preferred_model_for_context("m", has_credentials=True) == "m"
     assert preferred_model_for_context("m", has_credentials=False) is None
 
 

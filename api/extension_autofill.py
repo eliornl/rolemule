@@ -173,13 +173,6 @@ async def _llm_ready(db: AsyncSession, user_id: uuid.UUID) -> bool:
         return False
 
 
-def _server_has_llm() -> bool:
-    """Vertex-only admin escape hatch (legacy name kept for call sites)."""
-    from utils.llm.availability import server_has_llm_credentials
-
-    return server_has_llm_credentials(get_settings())
-
-
 async def _load_profile_bundle(
     db: AsyncSession, user_id: uuid.UUID, user_row: User
 ) -> Tuple[Dict[str, Any], Optional[str]]:

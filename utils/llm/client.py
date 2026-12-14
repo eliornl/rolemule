@@ -72,14 +72,8 @@ class LLMClient:
     def _sync_compat_attrs(self, provider: LLMProvider) -> None:
         """Update Gemini-compat attributes from the given provider."""
         if isinstance(provider, GeminiProvider):
-            self.use_vertex_ai = provider.use_vertex_ai
-            self.vertex_project = provider.vertex_project
-            self.vertex_location = provider.vertex_location
             self.api_key = provider.api_key
         else:
-            self.use_vertex_ai = False
-            self.vertex_project = None
-            self.vertex_location = None
             self.api_key = getattr(provider, "api_key", None)
 
     def _get_provider(self, provider: Optional[str] = None) -> LLMProvider:
@@ -249,22 +243,13 @@ class LLMClient:
         """Retry wrapper around the selected provider."""
         selected = self._get_provider(provider)
 
-        # Gemini: keep Vertex vs AI Studio routing; tests patch facade helpers.
+        # Gemini: route through the facade helper; tests patch it.
         if isinstance(selected, GeminiProvider):
-            # Temporarily sync compat attrs so patched helpers see Vertex flags
+            # Temporarily sync compat attrs so patched helpers see the provider
             prev = self._provider
             self._provider = selected
             self._sync_compat_attrs(selected)
             try:
-                if self.use_vertex_ai:
-                    return await self._generate_with_vertex_ai(
-                        prompt=prompt,
-                        model=model,
-                        system=system,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                        use_google_search_grounding=use_google_search_grounding,
-                    )
                 return await self._generate_with_google_ai(
                     prompt=prompt,
                     model=model,
@@ -308,10 +293,6 @@ class LLMClient:
             model=model,
             system=system,
         )
-
-    async def _generate_with_vertex_ai(self, **kwargs: Any) -> Dict[str, Any]:
-        assert isinstance(self._provider, GeminiProvider)
-        return await self._provider._generate_with_vertex_ai(**kwargs)
 
     async def _generate_with_google_ai(self, **kwargs: Any) -> Dict[str, Any]:
         assert isinstance(self._provider, GeminiProvider)
@@ -373,7 +354,7 @@ async def check_llm_health() -> bool:
         if not response:
             logger.warning("LLM health check failed: Service not responsive")
             return False
-        server_has_key = bool(client.api_key) or client.use_vertex_ai
+        server_has_key = bool(client.api_key)
         if client.provider_name == "ollama":
             server_has_key = True
         if server_has_key:

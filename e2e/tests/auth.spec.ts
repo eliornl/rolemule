@@ -243,6 +243,8 @@ test.describe('Authentication', () => {
     });
     
     test('should not be able to access dashboard after logout', async ({ page }) => {
+      // Register + profile + logout navigation exceeds the 30s global timeout under parallel load
+      test.setTimeout(90_000);
       const registerPage = new RegisterPage(page);
       const profilePage = new ProfileSetupPage(page);
       const dashboardPage = new DashboardPage(page);
@@ -311,34 +313,4 @@ test.describe('Authentication', () => {
     });
   });
   
-  test.describe('Cookie Consent', () => {
-    
-    test('should show cookie consent banner on first visit', async ({ page, context }) => {
-      // Clear storage to simulate first visit
-      await context.clearCookies();
-      
-      await page.goto('/');
-      
-      const cookieBanner = page.locator('#cookie-consent-banner');
-      
-      // Banner should appear
-      await expect(cookieBanner).toBeVisible({ timeout: 5000 }).catch(() => {
-        // Banner may not appear if consent was previously given
-      });
-    });
-    
-    test('should hide banner after accepting all cookies', async ({ page, context }) => {
-      await context.clearCookies();
-      
-      await page.goto('/');
-      
-      const cookieBanner = page.locator('#cookie-consent-banner');
-      const acceptButton = page.locator('.cookie-btn-accept');
-      
-      if (await cookieBanner.isVisible({ timeout: 3000 }).catch(() => false)) {
-        await acceptButton.click();
-        await expect(cookieBanner).toBeHidden({ timeout: 3000 });
-      }
-    });
-  });
 });

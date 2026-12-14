@@ -20,12 +20,19 @@ from rolemule_client.errors import ExitCode
 
 
 def load_json_file(path: str) -> Any:
-    """Load JSON from a file path or stdin when path is '-'."""
-    if path == "-":
-        raw = sys.stdin.read()
-    else:
-        raw = Path(path).read_text(encoding="utf-8")
-    return json.loads(raw)
+    """Load JSON from a file path or stdin when path is '-'.
+
+    Raises BadParameter (clean CLI error) on missing files / invalid JSON
+    instead of a raw traceback.
+    """
+    try:
+        raw = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise typer.BadParameter(f"Cannot read {path}: {exc.strerror or exc}") from exc
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"Invalid JSON in {path}: {exc}") from exc
 
 
 def payload_from_file(

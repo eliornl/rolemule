@@ -717,8 +717,7 @@ test.describe('M. Mobile Layout', () => {
     await p.addInitScript((t: string) => {
       localStorage.setItem('access_token', t);
       localStorage.setItem('authToken', t);
-      localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-    }, token);
+      }, token);
     await p.route('**/api/v1/profile**', async (route: any) => {
       if (route.request().method() !== 'GET') {
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'ok' }) });
@@ -756,8 +755,7 @@ test.describe('M. Mobile Layout', () => {
     await p.addInitScript((t: string) => {
       localStorage.setItem('access_token', t);
       localStorage.setItem('authToken', t);
-      localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-    }, token);
+      }, token);
     await p.route('**/api/v1/profile**', async (route: any) => {
       if (route.request().method() !== 'GET') {
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'ok' }) });

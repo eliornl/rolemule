@@ -14,19 +14,20 @@ Rate-limit-with-headers (`_check_rate_limit_and_get_headers`, default 10/hr; **s
 ## Agent contract (`agents/_career_tool_base.py` — `CareerToolAgent._run`)
 Subclasses pass `client_getter=get_gemini_client` (resolved in own module — the test-patch point); BYOK travels as locals, **never instance state**. Every call passes `provider` + `model` + per-agent `max_tokens` (caps vary: 2048/3072/8192 by tool — read the agent). All LLM exceptions re-raised after `%s`-sanitized logging — no agent-layer timeout branch. Deterministic salary parsing (`parse_salary_range`) is injected into the comparison prompt — don't reimplement it in the prompt.
 
-## Prompt invariants (verified in all six agents — keep verbatim in prompts)
-- No bracket placeholders (`[Your Name]`, `[Company]`) anywhere in output; first-name greeting only; close `Best regards,` with **no sender name**; sender never appears in the subject line.
+## Prompt invariants (per-tool scope — do not blanket-apply)
+- No bracket placeholders in output — all six agents carry this.
+- **Letter-style tools only** (follow-up, thank-you, reference): first-name greeting; sender never in subject. Sign-off: follow-up signs `Best regards,\n{sender:"{user_name}"}` **when a name is provided** (no-name close is only the fallback) — the other letter tools close with `Best regards,` and no sender name. **Salary-coach and job-comparison prompts carry none of these greeting/sign-off/subject rules** — don't add them there by analogy.
 - `user_name_str` fallback: `"the applicant"` (`agents/reference_request_writer.py`).
 - Job comparison: `job_identifier` is the **job title**, never "Job 1/2/3"; descriptions truncated at 5000 chars (agent + `maxlength="5000"` in `tools.html`).
 - Years-experience rule: `agent-patterns.mdc`.
 
 ## Schema exceptions worth knowing (the rest: read `api/tools.py` models)
 - Rejection analyzer: `follow_up_template` is **synthesized** from subject+body at the API layer (not agent output) — and analysis carries `encouragement` alongside the summary.
-- Salary coach: response **does** include `email_template{subject, body}` + `pushback_responses` + `alternative_asks`; UI copies pushback scripts (`ui/src/dashboard-tools/salary.ts`). (Older "no email / no copy-all" text was wrong.)
+- Salary coach: response **does** include `email_template{subject, body}` + `pushback_responses` + `alternative_asks`; pushback renders as plain cards; `copyAllScripts` copies only `#mainScript` sections, **not** pushback (`ui/src/dashboard-tools/salary.ts`). (Older "no email / no copy-all" text was wrong.)
 - Job comparison output is `jobs_analysis[]` (per-job `scores{}` six dimensions + `concerns`) + `executive_summary`, `recommendation_confidence/reasoning`, `comparison_matrix`, `jobs_compared` — not `jobs[]`. Canonical landing copy may say "…and more" — prompt still names all 6 dimensions.
 
 ## Frontend (`ui/dashboard/tools.html` + `ui/src/dashboard-tools/`)
-- Copy: `clipboardWrite` / `copyEmailParts` (`dashboard-tools/clipboard.ts` — prefers `window.app.copyToClipboard`; `copyEmailParts` prefixes `Subject: `). `dashboard-tools.ts` only re-exports window fns. ⚠️ Salary currently calls `navigator.clipboard` directly despite the prefers-helper rule — known inconsistency.
+- Copy: `clipboardWrite` / `copyEmailParts` (`dashboard-tools/clipboard.ts` — prefers `window.app.copyToClipboard`; `copyEmailParts` prefixes `Subject: `). `dashboard-tools.ts` also bootstraps (login/profile sync + `attachEventListeners`). ⚠️ Salary bypasses the shared helper with its own clipboard path (prefers `window.app.copyToClipboard` first, then `navigator.clipboard`) — known inconsistency.
 - ⚠️ Known violation, do not canonize: `comparison.ts` sets inline `style="display:flex…"` on a generated element (CSP/global no-inline-style breach) — fix in code when touching; rule text must not prescribe it.
 - Char counters: near-limit ≥4000, at-limit ≥5000 (`listeners.ts` thresholds — old 4900 figure was wrong); lookup is wrap-scoped.
 - Copy buttons: `data-action` delegation (`frontend-js-strict.mdc`). HTML ids (`thankYouOutput` etc.) in `tools.html`. CSS class inventory: `tools.html`/code canonical — not restated here.

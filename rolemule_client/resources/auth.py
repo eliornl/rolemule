@@ -79,6 +79,20 @@ class AuthResource:
     def oauth_status(self) -> Dict[str, Any]:
         return self._client.get_json(f"{API_V1_PREFIX}/auth/oauth/status", auth=False)
 
+    def forgot_password(self, email: str) -> Dict[str, Any]:
+        return self._client.post_json(
+            f"{API_V1_PREFIX}/auth/forgot-password",
+            json={"email": email},
+            auth=False,
+        )
+
+    def reset_password(self, token: str, new_password: str, confirm_password: str) -> Dict[str, Any]:
+        return self._client.post_json(
+            f"{API_V1_PREFIX}/auth/reset-password",
+            json={"token": token, "new_password": new_password, "confirm_password": confirm_password},
+            auth=False,
+        )
+
     def change_password(
         self,
         current_password: str,

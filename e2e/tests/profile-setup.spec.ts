@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { setupWebSocketMock, setupCookieConsent, isMockedE2E, getE2EAuthToken } from '../utils/api-mocks';
+import { setupWebSocketMock, isMockedE2E, getE2EAuthToken } from '../utils/api-mocks';
 
 /**
  * COMPREHENSIVE PROFILE SETUP PAGE TESTS  (/profile/setup)
@@ -39,7 +39,6 @@ const MOCK_PROFILE = {
 };
 
 async function setupAuth(page: any) {
-  await setupCookieConsent(page);
   if (isMockedE2E) {
     await setupWebSocketMock(page);
   }
@@ -723,8 +722,7 @@ test.describe('K. Step 1 — Validation & Mobile', () => {
     await p.addInitScript((t: string) => {
       localStorage.setItem('access_token', t);
       localStorage.setItem('authToken', t);
-      localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-    }, token);
+      }, token);
     await p.route('**/api/v1/profile/**', (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user_info: MOCK_PROFILE, profile_data: {} }) }));
     await p.route('**/api/v1/profile', (route: any) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_PROFILE) }));
     await p.goto('/profile/setup');

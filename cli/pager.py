@@ -22,10 +22,9 @@ def maybe_page(text: str, *, no_pager: bool = False, quiet: bool = False) -> Non
     Args:
         text: Content to display
         no_pager: Skip pager even for long output
-        quiet: Unused hook for future; pager still runs unless no_pager
+        quiet: Plain write (never spawn a pager in quiet mode)
     """
-    del quiet  # reserved
-    if no_pager or not text:
+    if no_pager or quiet or not text:
         sys.stdout.write(text)
         if not text.endswith("\n"):
             sys.stdout.write("\n")

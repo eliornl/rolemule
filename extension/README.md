@@ -96,7 +96,9 @@ extension/
 ├── manifest.json           # Manifest V3 — version, permissions, metadata
 ├── lib/
 │   ├── extract-page-content.js  # Injected extractor (JSON-LD, connectors, DOM)
-│   └── form-autofill.js         # Serialize, deep-scroll, rematch-by-label, apply assignments
+│   ├── form-autofill.js         # Serialize, deep-scroll, rematch-by-label, apply assignments
+│   ├── linkedin-voyager-hook.js # LinkedIn MAIN-world extraction hook
+│   └── linkedin-guest-prefetch.js
 ├── popup/
 │   ├── popup.html          # Popup UI — Font Awesome icons, app font/colors
 │   ├── popup.css           # Mirrors main app's CSS variables & design system
@@ -110,14 +112,15 @@ extension/
     ├── icon16.png           # Generated from app logo (Pillow)
     ├── icon48.png
     ├── icon128.png
+    ├── brand-icon.png       # Popup header mark
     └── generate_icons.py
 ```
 
 ## Design
 
 The popup is pixel-matched to the main app:
-- Font: **Outfit** (Google Fonts)
-- Icons: **Font Awesome 6** (CDN) — no emoji anywhere
+- Font: **Outfit** (self-hosted in `popup/vendor/fonts/`)
+- Icons: **Font Awesome 6** (self-hosted in `popup/vendor/fontawesome/`) — no emoji anywhere
 - Colors and CSS variables match `app.css` (e.g. `--accent-gradient`, `--bg-primary`)
 - Header logo: mule icon + `Role<span class="brand-accent">Mule</span>` wordmark
 - Footer: version number only
