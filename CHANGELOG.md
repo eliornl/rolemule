@@ -7,9 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [3.0.0] - 2026-12-13
 
 ### Removed
+
+#### Local multi-account model — Google OAuth, SMTP/email, admin role, server mode
+
+Accounts are now local email+password only, and multiple people can each
+create an account on the same machine/install (usable immediately, no
+verification step). Removed: Google OAuth (endpoints, exchange-code flow,
+link/unlink), the SMTP/email system (`EmailService`, verify-code/link,
+resend-verification, verification-status, forgot/reset-password
+endpoints), the `is_admin` role (`require_admin` gate; admin endpoints
+now require authentication only), and the `local|server` mode split
+(`ROLEMULE_MODE`/`is_production`; HSTS/`upgrade-insecure-requests` are no
+longer sent). Schema v4 drops `google_id`/`is_admin`/`email_verified*`
+columns; legacy Google-only rows migrate to a local account with an
+unusable sentinel password until the owner resets them with
+`scripts/reset_password.py` (the only password-recovery path now).
+Legacy `/api/*` mounts (past their Sunset date) are also removed —
+clients must use `/api/v1/*`. CLI commands `auth verify-code`,
+`auth resend-verification`, `auth verification-status`, `auth email-status`,
+`auth oauth-status`, `auth forgot-password`, and `auth reset-password`
+are deleted accordingly.
 
 #### PostHog analytics & cookie consent
 

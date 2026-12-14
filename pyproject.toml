@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rolemule"
-version = "2.1.0"
+version = "3.0.0"
 description = "RoleMule — self-hosted AI job application companion: five agents analyze a posting, score fit, research the company, and write your cover letter in ~30s. BYOK, MIT."
 readme = "README.md"
 keywords = [
