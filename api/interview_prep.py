@@ -460,6 +460,24 @@ async def _generate_interview_prep_background(
         # Sanitize recursively before storing to prevent XSS when rendered
         interview_prep = sanitize_llm_output(interview_prep)
 
+        # Degraded fallbacks (filtered/parse) are not real prep: don't
+        # persist or cache them as completed generation. Mark error so
+        # the client can retry (interview_prep stays empty, like the
+        # exception path below).
+        if isinstance(interview_prep, dict) and (
+            interview_prep.get("filtered")
+            or interview_prep.get("parse_error")
+            or interview_prep.get("error")
+        ):
+            logger.warning(
+                'Interview prep generation returned a degraded result for session %s — not persisting',
+                sanitize_log_value(session_id),
+            )
+            await broadcast_interview_prep_error(
+                ws_user_id, session_id, "Interview prep generation failed"
+            )
+            return
+
         # Phase 2: persist in a fresh session
         async with get_session() as db:
             await db.execute(

@@ -255,28 +255,29 @@ class TestResumeAdvisorFormatters:
         assert agent._format_company(None) == "No company research available"
 
     @pytest.mark.asyncio
-    async def test_generate_recommendations_timeout_returns_fallback(self, mock_gemini_client):
+    async def test_generate_recommendations_timeout_raises(self, mock_gemini_client):
+        """Timeouts hard-fail (workflow error path), unlike filtered/parse
+        responses which return labeled degraded fallbacks."""
         agent = ResumeAdvisorAgent(gemini_client=mock_gemini_client)
         agent._current_user_api_key = None
         with patch(
             "agents.resume_advisor.asyncio.wait_for",
             side_effect=asyncio.TimeoutError(),
         ):
-            result = await agent._generate_recommendations(
-                _rich_profile(), _rich_job(), _rich_matching(), _rich_company()
-            )
-        assert result.get("error") is True
-        assert "timed out" in result.get("error_message", "").lower()
+            with pytest.raises(asyncio.TimeoutError):
+                await agent._generate_recommendations(
+                    _rich_profile(), _rich_job(), _rich_matching(), _rich_company()
+                )
 
     @pytest.mark.asyncio
-    async def test_generate_recommendations_exception_returns_fallback(self, mock_gemini_client):
+    async def test_generate_recommendations_exception_raises(self, mock_gemini_client):
         agent = ResumeAdvisorAgent(gemini_client=mock_gemini_client)
         agent._current_user_api_key = None
         mock_gemini_client.generate.side_effect = RuntimeError("LLM unavailable")
-        result = await agent._generate_recommendations(
-            _rich_profile(), _rich_job(), _rich_matching(), _rich_company()
-        )
-        assert result.get("error") or "LLM unavailable" in str(result)
+        with pytest.raises(RuntimeError, match="LLM unavailable"):
+            await agent._generate_recommendations(
+                _rich_profile(), _rich_job(), _rich_matching(), _rich_company()
+            )
 
 
 class TestInterviewPrepFormatters:

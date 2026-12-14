@@ -15,7 +15,6 @@ from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.logging_config import get_structured_logger, sanitize_log_value
 from utils.security import sanitize_llm_output
-from utils.llm.constants import DEFAULT_MAX_TOKENS
 from utils.llm.errors import should_retry_without_grounding
 
 from agents.company_research import (
@@ -30,8 +29,8 @@ from agents.company_research import (
 logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
 
-LLM_TEMPERATURE: float = 0.4
-LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS
+LLM_TEMPERATURE: float = 0.7
+LLM_MAX_TOKENS: int = 4096
 
 MAX_CONTACTS: int = 4
 VALID_ROLE_TYPES = frozenset({"hiring_manager", "recruiter", "team_peer", "generic"})
@@ -376,6 +375,7 @@ class HiringOutreachAgent:
                     contacts=[],
                     fallback_reason="Content was filtered by safety settings.",
                     grounding_used=grounding_used,
+                    degraded=True,
                 )
 
             parsed = parse_json_from_llm_response(response.get("response", ""))
@@ -393,6 +393,7 @@ class HiringOutreachAgent:
                     contacts=[],
                     fallback_reason="Could not parse AI response.",
                     grounding_used=grounding_used,
+                    degraded=True,
                 )
 
             summary = _sanitize_string_field(parsed.get("summary") or "")
@@ -418,6 +419,7 @@ class HiringOutreachAgent:
                 "summary": summary or "Outreach suggestions generated from available context.",
                 "contacts": contacts,
                 "fallback": fallback,
+                "degraded": False,
             }
 
             duration_ms = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
@@ -460,6 +462,7 @@ class HiringOutreachAgent:
                 model=self._current_user_model,
                 provider=self._current_llm_provider,
                 use_google_search_grounding=use_grounding,
+                json_mode=True,
             )
             return response, use_grounding
         except Exception as grounding_exc:
@@ -479,6 +482,7 @@ class HiringOutreachAgent:
                 model=self._current_user_model,
                 provider=self._current_llm_provider,
                 use_google_search_grounding=False,
+                json_mode=True,
             )
             return response, False
 
@@ -549,6 +553,7 @@ class HiringOutreachAgent:
         contacts: List[Dict[str, Any]],
         fallback_reason: str,
         grounding_used: bool,
+        degraded: bool = False,
     ) -> Dict[str, Any]:
         """Build a complete result dict with fallback when contacts are empty."""
         fallback = _build_generic_fallback(
@@ -565,6 +570,7 @@ class HiringOutreachAgent:
             "summary": summary,
             "contacts": contacts,
             "fallback": fallback,
+            "degraded": degraded,
         }
         return sanitize_llm_output(result)
 

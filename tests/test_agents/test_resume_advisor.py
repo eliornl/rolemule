@@ -252,16 +252,14 @@ class TestResumeAdvisorAdditional:
     """Additional coverage for edge cases not in the base tests."""
 
     @pytest.mark.asyncio
-    async def test_llm_exception_returns_fallback(self, workflow_state_complete):
-        """LLM exception is caught inside _generate_recommendations() and returns a fallback."""
+    async def test_llm_exception_propagates(self, workflow_state_complete):
+        """LLM exceptions propagate out of process() (workflow error path)."""
         failing_client = AsyncMock()
         failing_client.generate.side_effect = RuntimeError("Service down")
 
         agent = ResumeAdvisorAgent(gemini_client=failing_client)
-        result = await agent.process(workflow_state_complete)
-
-        # _generate_recommendations catches all exceptions and returns fallback
-        assert "resume_recommendations" in result
+        with pytest.raises(RuntimeError, match="Service down"):
+            await agent.process(workflow_state_complete)
 
     @pytest.mark.asyncio
     async def test_llm_called_exactly_once(self, mock_gemini_client, workflow_state_complete):
@@ -282,17 +280,16 @@ class TestResumeAdvisorAdditional:
         assert mock_gemini_client.generate.called
 
     @pytest.mark.asyncio
-    async def test_generate_recommendations_timeout_returns_fallback(
+    async def test_generate_recommendations_timeout_raises(
         self, mock_gemini_client, workflow_state_complete
     ):
         agent = ResumeAdvisorAgent(gemini_client=mock_gemini_client)
         agent._current_user_api_key = None
         with patch("agents.resume_advisor.asyncio.wait_for", side_effect=asyncio.TimeoutError()):
-            result = await agent._generate_recommendations(
-                workflow_state_complete["user_profile"],
-                workflow_state_complete["job_analysis"],
-                workflow_state_complete["profile_matching"],
-                workflow_state_complete["company_research"],
-            )
-        assert result.get("error") is True
-        assert "timed out" in result.get("error_message", "").lower()
+            with pytest.raises(asyncio.TimeoutError):
+                await agent._generate_recommendations(
+                    workflow_state_complete["user_profile"],
+                    workflow_state_complete["job_analysis"],
+                    workflow_state_complete["profile_matching"],
+                    workflow_state_complete["company_research"],
+                )

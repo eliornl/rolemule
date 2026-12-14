@@ -23,8 +23,8 @@ structured_logger = get_structured_logger(__name__)
 # CONSTANTS AND CONFIGURATION
 # =============================================================================
 
-LLM_TEMPERATURE: float = 0.2  # Low for consistent, reproducible scoring
-LLM_MAX_TOKENS = 4096  # Per-agent output cap (prompt-bounded output, >=3x headroom)
+LLM_TEMPERATURE: float = 0.1
+LLM_MAX_TOKENS = 2048  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 
 SYSTEM_CONTEXT: str = """You are a senior hiring manager with 20+ years of experience across technology, finance, and consulting. You evaluate candidates rigorously and fairly.
 
@@ -103,10 +103,11 @@ class HiringManagerEvaluation:
     action_items: List[str]
     reasoning: str
     requirement_scores: List[Dict[str, Any]] = field(default_factory=list)
+    parse_error: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize to a plain dict for JSON storage."""
-        return {
+        data: Dict[str, Any] = {
             "score": self.score,
             "strengths": self.strengths,
             "gaps": self.gaps,
@@ -114,6 +115,9 @@ class HiringManagerEvaluation:
             "reasoning": self.reasoning,
             "requirement_scores": self.requirement_scores,
         }
+        if self.parse_error:
+            data["parse_error"] = True
+        return data
 
 
 # =============================================================================
@@ -187,18 +191,23 @@ class HiringManagerAgent:
             user_api_key=user_api_key,
             model=model,
             provider=getattr(self, "_current_llm_provider", None),
+            tier="lite",
+            json_mode=True,
+            validate=lambda text: bool(parse_json_from_llm_response(text)),
         )
 
         duration_ms = (time.monotonic() - start_time) * 1000
 
         if response.get("filtered"):
             logger.warning('HiringManagerAgent: content filtered at iteration %d', iteration)
-            return self._fallback_evaluation(iteration)
+            # parse_error=True reuses the loop's stop-on-unparseable path:
+            # a fabricated neutral score must never drive revisions.
+            return self._fallback_evaluation(iteration, parse_error=True)
 
         parsed = parse_json_from_llm_response(response.get("response", ""))
         if not parsed:
             logger.warning('HiringManagerAgent: JSON parse failed at iteration %d, using fallback', iteration)
-            return self._fallback_evaluation(iteration)
+            return self._fallback_evaluation(iteration, parse_error=True)
 
         evaluation = self._build_evaluation(parsed)
         structured_logger.log_agent_complete("hiring_manager", None, duration_ms)
@@ -238,6 +247,7 @@ class HiringManagerAgent:
     def _build_evaluation(self, parsed: Dict[str, Any]) -> HiringManagerEvaluation:
         """Validate and build a HiringManagerEvaluation from parsed JSON."""
         raw_score = parsed.get("score", 5.0)
+        score_defaulted = False
         try:
             # bool is an int subclass (True -> 1.0); NaN survives clamping
             # and breaks every comparison in the orchestrator. Both -> neutral.
@@ -250,6 +260,7 @@ class HiringManagerAgent:
             score = round(score, 1)
         except (TypeError, ValueError):
             score = 5.0
+            score_defaulted = True
 
         strengths = self._extract_list(parsed, "strengths", 3, 5)
         gaps = self._extract_list(parsed, "gaps", 3, 5)
@@ -269,6 +280,9 @@ class HiringManagerAgent:
             action_items=action_items,
             reasoning=reasoning,
             requirement_scores=requirement_scores,
+            # A defaulted score is a parse failure for loop purposes: the
+            # orchestrator stops instead of revising against a fake 5.0.
+            parse_error=score_defaulted,
         )
 
     def _extract_list(
@@ -283,7 +297,9 @@ class HiringManagerAgent:
             return [f"No {key} identified"]
         return items[:max_items]
 
-    def _fallback_evaluation(self, iteration: int) -> HiringManagerEvaluation:
+    def _fallback_evaluation(
+        self, iteration: int, *, parse_error: bool = False
+    ) -> HiringManagerEvaluation:
         """Return a safe default evaluation when LLM output cannot be parsed."""
         return HiringManagerEvaluation(
             score=5.0,
@@ -291,4 +307,5 @@ class HiringManagerAgent:
             gaps=["Unable to evaluate — content filtering or parse error"],
             action_items=["Retry optimization or review CV content"],
             reasoning=f"Evaluation failed at iteration {iteration}; using neutral score.",
+            parse_error=parse_error,
         )

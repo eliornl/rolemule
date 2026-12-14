@@ -37,14 +37,13 @@ from utils.decision_client import (
     get_choice,
     get_noul,
 )
-from utils.llm.constants import DEFAULT_MAX_TOKENS
 from utils.llm.errors import should_retry_without_grounding
 
 logger: logging.Logger = logging.getLogger(__name__)
 
 # LLM settings
 LLM_TEMPERATURE: float = 0.3
-LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS
+LLM_MAX_TOKENS: int = 8192
 
 _CONFIDENCE_RANK: Dict[str, int] = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
 
@@ -710,11 +709,14 @@ class CompanyResearchAgent:
             response = await self.gemini_client.generate(
                 prompt=prompt,
                 system=SYSTEM_CONTEXT,
-                temperature=LLM_TEMPERATURE,
-                max_tokens=2048,
+                temperature=0.1,
+                max_tokens=512,
                 user_api_key=self._current_user_api_key,
                 model=self._current_user_model,
                 provider=self._current_llm_provider,
+                tier="lite",
+                json_mode=True,
+                validate=lambda text: bool(parse_json_from_llm_response(text)),
             )
             if response.get("filtered"):
                 return None
@@ -931,15 +933,16 @@ class CompanyResearchAgent:
             return result, True
 
         except Exception as e:
+            # Hard-fail like every other agent: exceptions/timeouts route to
+            # the workflow error path. Only filtered/parse responses above
+            # return the labeled degraded fallback (cacheable=False).
             logger.error(
                 "Error researching company %s: %s",
                 sanitize_log_value(company_name),
                 sanitize_log_value(str(e)),
                 exc_info=True,
             )
-            return self._create_fallback_result(
-                company_name, start_time, unnamed=unnamed
-            ), False
+            raise
 
     async def _generate_research(
         self,
@@ -961,12 +964,14 @@ class CompanyResearchAgent:
             return await self.gemini_client.generate(
                 prompt=prompt,
                 system=SYSTEM_CONTEXT,
-                temperature=LLM_TEMPERATURE,
+                temperature=0.4,
                 max_tokens=LLM_MAX_TOKENS,
                 user_api_key=self._current_user_api_key,
                 model=self._current_user_model,
                 use_google_search_grounding=use_google_search_grounding,
                 provider=self._current_llm_provider,
+                tier="lite",
+                json_mode=True,
             )
         except Exception as grounding_exc:
             if not use_google_search_grounding or not should_retry_without_grounding(
@@ -981,12 +986,14 @@ class CompanyResearchAgent:
             return await self.gemini_client.generate(
                 prompt=prompt,
                 system=SYSTEM_CONTEXT,
-                temperature=LLM_TEMPERATURE,
+                temperature=0.4,
                 max_tokens=LLM_MAX_TOKENS,
                 user_api_key=self._current_user_api_key,
                 model=self._current_user_model,
                 use_google_search_grounding=False,
                 provider=self._current_llm_provider,
+                tier="lite",
+                json_mode=True,
             )
 
     def _map_to_result(self, data: Dict[str, Any]) -> CompanyResearchResult:

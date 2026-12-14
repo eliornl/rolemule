@@ -5,7 +5,7 @@ Defines the global state structure shared across all agents.
 
 import operator
 from datetime import datetime, timezone
-from typing import Annotated, Dict, List, Optional, Any, TypedDict
+from typing import Annotated, Dict, List, NotRequired, Optional, Any, TypedDict
 from enum import Enum
 from dataclasses import dataclass, field, asdict
 
@@ -419,6 +419,9 @@ class CoverLetterResult:
     # Generation metadata
     generated_at: Optional[str] = None
     processing_time: float = 0.0
+    # True when content is the built-in template fallback (LLM filtered),
+    # so degraded output is machine-visible, not only in the letter footer.
+    degraded: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert CoverLetterResult to dictionary."""
@@ -526,6 +529,11 @@ class WorkflowState(TypedDict):
     # Set once the post-analyzer duplicate check has run for this session
     analyzer_dedupe_checked: bool
 
+    # Set once the gate has paused (or the user approved at gate_wait), so a
+    # legacy pre-research pause that re-enters gate_pause after research does
+    # not prompt a second time. NotRequired: absent in legacy checkpoints/DB seeds.
+    gate_decision_made: NotRequired[bool]
+
     # Error Handling
     error_messages: Annotated[List[str], operator.add]
     warning_messages: Annotated[List[str], operator.add]
@@ -609,6 +617,7 @@ def create_initial_state(
         failed_agents=[],
         current_agent=None,
         analyzer_dedupe_checked=False,
+        gate_decision_made=False,
         # Error handling
         error_messages=[],
         warning_messages=[],

@@ -19,8 +19,8 @@ logger = logging.getLogger(__name__)
 # CONSTANTS
 # =============================================================================
 
-LLM_TEMPERATURE: float = 0.5  # Balanced: professional yet engaging
-LLM_MAX_TOKENS = 4096  # Per-agent output cap (prompt-bounded output, >=3x headroom)
+LLM_TEMPERATURE: float = 0.8
+LLM_MAX_TOKENS = 2048  # Per-agent output cap (prompt-bounded output, >=3x headroom)
 LLM_TIMEOUT: int = 60  # seconds
 
 # =============================================================================
@@ -249,11 +249,12 @@ class CoverLetterWriterAgent:
             # Calculate processing time
             processing_time = (datetime.now(timezone.utc) - start_time).total_seconds()
 
-            # Create result
+            # Create result (flag the template fallback as degraded)
             result = CoverLetterResult(
                 content=cover_letter_content,
                 generated_at=datetime.now(timezone.utc).isoformat(),
                 processing_time=processing_time,
+                degraded=self._FALLBACK_LETTER_MARKER in cover_letter_content,
             )
 
             logger.info("Cover letter writing completed successfully")
@@ -699,6 +700,12 @@ class CoverLetterWriterAgent:
             sections.append(f"\nTheir Strengths: {advantages_text}")
 
         return "\n".join(sections) if sections else "Limited company information available"
+
+    # Marker sentence inside the template fallback letter (see
+    # _create_fallback_letter) — process() uses it to flag degraded output.
+    _FALLBACK_LETTER_MARKER = (
+        "simplified template generated because the full AI analysis was unavailable"
+    )
 
     def _create_fallback_letter(
         self, profile: Dict[str, Any], job: Dict[str, Any]

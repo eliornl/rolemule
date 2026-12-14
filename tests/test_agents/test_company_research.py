@@ -350,10 +350,11 @@ class TestCompanyResearchAdditional:
     """Additional coverage for edge cases not in the base tests."""
 
     @pytest.mark.asyncio
-    async def test_llm_exception_returns_fallback(
+    async def test_llm_exception_propagates(
         self, mock_redis_client, workflow_state_with_job_analysis
     ):
-        """LLM exception is caught internally and returns a fallback result (not re-raised)."""
+        """LLM exceptions hard-fail (workflow error path); only filtered/
+        parse responses return the labeled degraded fallback."""
         failing_client = AsyncMock()
         failing_client.generate.side_effect = RuntimeError("LLM down")
 
@@ -369,10 +370,8 @@ class TestCompanyResearchAdditional:
         ), patch(
             "agents.company_research.release_compute_lock", return_value=None
         ):
-            result = await agent.process(workflow_state_with_job_analysis)
-
-        # company_research catches and returns fallback — should not raise
-        assert "company_research" in result
+            with pytest.raises(RuntimeError, match="LLM down"):
+                await agent.process(workflow_state_with_job_analysis)
 
     @pytest.mark.asyncio
     async def test_llm_called_exactly_once_on_cache_miss(

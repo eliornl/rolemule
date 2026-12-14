@@ -12,7 +12,6 @@ from utils.llm_parsing import parse_json_from_llm_response
 from utils.llm_preferences import resolve_llm_context
 from utils.logging_config import sanitize_log_value
 from utils.text_processing import as_dict, item_text, join_strs, safe_float, text_or
-from utils.llm.constants import DEFAULT_MAX_TOKENS
 
 logger = logging.getLogger(__name__)
 
@@ -20,8 +19,8 @@ logger = logging.getLogger(__name__)
 # CONSTANTS
 # =============================================================================
 
-LLM_TEMPERATURE: float = 0.25  # Low for consistent, practical advice
-LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS  # Aligned with unified agent output cap
+LLM_TEMPERATURE: float = 0.7
+LLM_MAX_TOKENS: int = 8192
 LLM_TIMEOUT: float = 90.0  # Longer timeout for detailed analysis
 
 # =============================================================================
@@ -257,7 +256,14 @@ class ResumeAdvisorAgent:
             recommendations["processing_time"] = (
                 datetime.now(timezone.utc) - start_time
             ).total_seconds()
-            recommendations["analysis_method"] = "EXPERT_LLM"
+            # Degraded fallbacks (filtered/parse) keep an honest method
+            # label; only real LLM output is stamped EXPERT_LLM.
+            if recommendations.get("parse_error"):
+                recommendations["analysis_method"] = "PARSE_ERROR_FALLBACK"
+            elif recommendations.get("error"):
+                recommendations["analysis_method"] = "FILTERED_FALLBACK"
+            else:
+                recommendations["analysis_method"] = "EXPERT_LLM"
 
             # Create result object
             result = ResumeRecommendationsResult()
@@ -332,6 +338,7 @@ class ResumeAdvisorAgent:
                     user_api_key=self._current_user_api_key,
                     model=user_model,
                     provider=self._current_llm_provider,
+                    json_mode=True,
                 ),
                 timeout=LLM_TIMEOUT,
             )
@@ -353,11 +360,13 @@ class ResumeAdvisorAgent:
             return result
 
         except asyncio.TimeoutError:
+            # Timeouts hard-fail (workflow error path), unlike filtered/
+            # parse responses which return labeled degraded fallbacks.
             logger.error("LLM request timed out")
-            return self._create_fallback_result("Request timed out")
+            raise
         except Exception as e:
             logger.error("LLM request failed: %s", sanitize_log_value(str(e)), exc_info=True)
-            return self._create_fallback_result(str(e))
+            raise
 
     def _format_profile(self, profile: Dict[str, Any]) -> str:
         """Format user profile for LLM consumption."""

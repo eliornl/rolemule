@@ -491,8 +491,11 @@ async def _generate_hiring_outreach_background(
             )
             await db.commit()
 
-        # Cache result
-        await cache_hiring_outreach(session_id, hiring_outreach)
+        # Cache result — except degraded fallbacks (filtered/parse), which
+        # must not poison the cache for the TTL; they still persist above
+        # so the UI can show the labeled reason and the user can retry.
+        if not (isinstance(hiring_outreach, dict) and hiring_outreach.get("degraded")):
+            await cache_hiring_outreach(session_id, hiring_outreach)
 
         logger.info(
             'Hiring outreach generated successfully for session %s',
