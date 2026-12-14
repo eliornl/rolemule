@@ -1,0 +1,262 @@
+import { test, expect, Page } from '@playwright/test';
+import { setupAllMocks, setupAuth, setupOnDemandMocks } from '../utils/api-mocks';
+
+/**
+ * On-demand application-detail tabs + workflow gate/regenerate flows.
+ *
+ * Previously these tabs had click-only visibility tests (application-detail
+ * .spec) while their generate/poll/render flows 404'd against the mock guard.
+ * Mocks here mirror api/{cv_optimizer,mock_interview,hiring_outreach}.py
+ * response models; central on-demand mocks live in utils/api-mocks.ts
+ * (setupOnDemandMocks), spec-local overrides below win by LIFO order.
+ */
+
+const SESSION_ID = 'test-session-abc123';
+const PAGE_URL = `/dashboard/application/${SESSION_ID}`;
+
+const MOCK_RESULTS = {
+  application_id: 'app-001',
+  session_id: SESSION_ID,
+  job_analysis: {
+    job_title: 'Senior Software Engineer',
+    company_name: 'TechCorp Inc.',
+    location: 'Tel Aviv',
+    employment_type: 'Full-time',
+    work_type: 'Hybrid',
+  },
+  profile_matching: {
+    overall_score: 85,
+    overall_match_score: 85,
+    fit_summary: 'Strong match for this role.',
+    recommendation: 'APPLY',
+  },
+  company_research: {
+    company_overview: 'TechCorp builds great products.',
+  },
+  cover_letter: {
+    letter: 'Dear Hiring Manager,\n\nOriginal cover letter body.\n\nBest regards, Test User',
+  },
+  resume_recommendations: {
+    comprehensive_advice: {
+      strategic_assessment: { current_competitiveness: 'Good match. Tailor keywords.' },
+      quick_wins: [{ action: 'Add impact numbers', impact: 'High' }],
+    },
+  },
+  application_status: 'applied',
+};
+
+const json = (route: any, body: unknown, status = 200) =>
+  route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+async function mockApplication(page: Page, opts: { status?: string; results?: unknown } = {}) {
+  const status = opts.status ?? 'completed';
+  const results = opts.results ?? MOCK_RESULTS;
+  await page.route(`**/api/v1/workflow/status/${SESSION_ID}`, (route: any) =>
+    json(route, { status, session_id: SESSION_ID }));
+  await page.route(`**/api/v1/workflow/results/${SESSION_ID}`, (route: any) =>
+    json(route, results));
+}
+
+async function openApplication(page: Page) {
+  await setupAuth(page);
+  await setupAllMocks(page);
+  // Explicit (mode-independent): setupAllMocks only registers on-demand
+  // mocks in mocked mode; in live mode they must be added here.
+  await setupOnDemandMocks(page);
+  // Start/generate buttons stay disabled until AI is configured — report a
+  // configured BYOK key in both modes (live seeded user has none).
+  await page.route('**/api/v1/profile/api-key/status**', (route: any) =>
+    json(route, {
+      has_user_key: true,
+      has_api_key: true,
+      has_credentials: true,
+      preferred_provider: 'gemini',
+      key_preview: '••••1234',
+      providers: { gemini: { has_key: true, key_preview: '••••1234' } },
+    }));
+}
+
+async function clickTab(page: Page, tab: string, paneId: string) {
+  // Retry-click: a click landing before tab delegation is wired is a no-op
+  await expect(async () => {
+    await page.locator(`[data-tab="${tab}"]`).click();
+    await expect(page.locator(`#${paneId}`)).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10000 });
+}
+
+test.describe('CV Optimizer tab', () => {
+  test('completed optimization renders results with score and CV text', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page);
+    await page.goto(PAGE_URL);
+    await clickTab(page, 'optimize', 'pane-optimize');
+    await expect(page.locator('#cvo-results')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#pane-optimize')).toContainText('Optimized CV body', { timeout: 10000 });
+  });
+
+  test('start from setup polls to completion and renders results', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page);
+    let started = false;
+    await page.route('**/api/v1/cv-optimizer/**', async (route: any) => {
+      const url = route.request().url();
+      const method = route.request().method();
+      if (url.includes('/status')) {
+        return json(route, started
+          ? { session_id: SESSION_ID, has_result: true, is_running: false, best_score: 8.7 }
+          : { session_id: SESSION_ID, has_result: false, is_running: false });
+      }
+      if (method === 'POST') {
+        started = true;
+        return json(route, { session_id: SESSION_ID, status: 'started', message: 'started' }, 202);
+      }
+      return json(route, {
+        session_id: SESSION_ID,
+        has_result: true,
+        result: {
+          optimized_cv: 'Jane Doe — optimized after start.',
+          cover_letter: 'Dear Hiring Manager, tailored.',
+          best_score: 8.7,
+          best_iteration: 1,
+          stop_reason: 'threshold_met',
+          gap_analysis: [],
+          iteration_history: [{ iteration: 0, score: 8.7, strengths: ['Impact'], gaps: [] }],
+        },
+      });
+    });
+    await page.goto(PAGE_URL);
+    await clickTab(page, 'optimize', 'pane-optimize');
+    await expect(page.locator('#cvo-setup')).toBeVisible({ timeout: 10000 });
+    await page.locator('#cvo-start-btn').click();
+    await expect(page.locator('#cvo-progress')).toBeVisible({ timeout: 10000 });
+    // Polling starts only on the server's cv_optimization_started WS broadcast
+    // (forwarded as a rolemule:ws CustomEvent) — dispatch it as the server would.
+    await page.evaluate((sessionId) => {
+      window.dispatchEvent(new CustomEvent('rolemule:ws', {
+        detail: { type: 'cv_optimization_started', session_id: sessionId },
+      }));
+    }, SESSION_ID);
+    await expect(page.locator('#cvo-results')).toBeVisible({ timeout: 20000 });
+    expect(started).toBe(true);
+  });
+});
+
+test.describe('Mock Session tab', () => {
+  test('active session renders the interviewer question', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page);
+    await page.goto(PAGE_URL);
+    await clickTab(page, 'practice', 'pane-practice');
+    await expect(page.locator('#mi-active')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#mi-interviewer-text')).toContainText('hard bug', { timeout: 10000 });
+  });
+
+  test('start from setup shows the first question', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page);
+    await page.route('**/api/v1/mock-interview/**', async (route: any) => {
+      const url = route.request().url();
+      const method = route.request().method();
+      if (url.includes('/status')) {
+        return json(route, { session_id: SESSION_ID, status: 'asking', is_thinking: false, seconds_remaining: 900, run_id: 'run-1' });
+      }
+      if (method === 'POST' && url.endsWith('/start')) {
+        return json(route, { session_id: SESSION_ID, run_id: 'run-1', status: 'asking', speak: 'Tell me about a hard bug you fixed.', seconds_remaining: 900, plan: [{ id: 'p1', text: 'Debugging story' }], star_coach: true });
+      }
+      return json(route, { session_id: SESSION_ID, active: null, history: [], seconds_remaining: null, is_thinking: false });
+    });
+    await page.goto(PAGE_URL);
+    await clickTab(page, 'practice', 'pane-practice');
+    await expect(page.locator('#mi-setup')).toBeVisible({ timeout: 10000 });
+    await page.locator('#mi-start-btn').click();
+    await expect(page.locator('#mi-active')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#mi-interviewer-text')).toContainText('hard bug', { timeout: 10000 });
+  });
+});
+
+test.describe('Hiring Outreach tab', () => {
+  test('existing outreach renders contacts and draft', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page);
+    await page.goto(PAGE_URL);
+    await clickTab(page, 'outreach', 'pane-outreach');
+    await expect(page.locator('#pane-outreach')).toContainText('Jane Cohen', { timeout: 10000 });
+    await expect(page.locator('#pane-outreach')).toContainText('Senior Engineer', { timeout: 10000 });
+  });
+
+  test('generate from setup polls then renders results', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page);
+    let generated = false;
+    await page.route('**/api/v1/hiring-outreach/**', async (route: any) => {
+      const url = route.request().url();
+      const method = route.request().method();
+      if (url.includes('/status')) {
+        return json(route, { session_id: SESSION_ID, has_hiring_outreach: generated, is_generating: false, generated_at: null });
+      }
+      if (method === 'POST') {
+        generated = true;
+        return json(route, { session_id: SESSION_ID, status: 'completed', message: 'done' });
+      }
+      return json(route, {
+        session_id: SESSION_ID,
+        has_hiring_outreach: true,
+        hiring_outreach: {
+          summary: 'One contact.',
+          contacts: [{ name: 'Jane Cohen', likely_title: 'Hiring Manager', why_them: 'Leads hiring.', subject_line: 'Your role', email_body: 'Hi Jane...' }],
+        },
+        generated_at: new Date().toISOString(),
+      });
+    });
+    await page.goto(PAGE_URL);
+    await clickTab(page, 'outreach', 'pane-outreach');
+    await expect(page.locator('#ho-setup')).toBeVisible({ timeout: 10000 });
+    await page.locator('[data-action="generateHiringOutreach"]').click();
+    await expect(page.locator('#pane-outreach')).toContainText('Jane Cohen', { timeout: 15000 });
+    expect(generated).toBe(true);
+  });
+});
+
+test.describe('Workflow gate (awaiting_confirmation)', () => {
+  test('below-gate company pane offers continue and posts to /continue', async ({ page }) => {
+    await openApplication(page);
+    const results = { ...MOCK_RESULTS, company_research: undefined };
+    await mockApplication(page, { status: 'awaiting_confirmation', results });
+    let continued = false;
+    await page.route(`**/api/v1/workflow/continue/${SESSION_ID}`, async (route: any) => {
+      continued = true;
+      return json(route, { status: 'processing' });
+    });
+    await page.goto(PAGE_URL);
+    await clickTab(page, 'company', 'pane-company');
+    await expect(page.locator('#continueWorkflowBtn')).toBeVisible({ timeout: 10000 });
+    await page.locator('#continueWorkflowBtn').click();
+    await expect.poll(() => continued, { timeout: 10000 }).toBe(true);
+  });
+});
+
+test.describe('Regenerate flows', () => {
+  test('cover regen patches the letter in place', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page);
+    await page.route(`**/api/v1/workflow/regenerate-cover-letter/${SESSION_ID}`, (route: any) =>
+      json(route, { cover_letter: { cover_letter_text: 'Regenerated cover letter body.' } }));
+    await page.goto(PAGE_URL);
+    await clickTab(page, 'cover', 'pane-cover');
+    await expect(page.locator('#coverLetterText')).toContainText('Original cover letter', { timeout: 10000 });
+    await page.locator('[data-action="regen-cover"]').click();
+    await expect(page.locator('#coverLetterText')).toContainText('Regenerated cover letter body.', { timeout: 10000 });
+  });
+
+  test('resume regen 429 clears resume tips to the empty state', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page);
+    await page.route(`**/api/v1/workflow/regenerate-resume/${SESSION_ID}`, (route: any) =>
+      json(route, { detail: 'Rate limit exceeded.' }, 429));
+    await page.goto(PAGE_URL);
+    await clickTab(page, 'resume', 'pane-resume');
+    await expect(page.locator('#pane-resume')).toContainText('Good match. Tailor keywords.', { timeout: 10000 });
+    await page.locator('[data-action="regen-resume"]').click();
+    await expect(page.locator('#pane-resume')).not.toContainText('Good match. Tailor keywords.', { timeout: 10000 });
+  });
+});

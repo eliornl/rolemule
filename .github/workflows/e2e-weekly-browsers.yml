@@ -1,0 +1,68 @@
+name: E2E Weekly (other browsers smoke)
+
+# Weekly cross-browser smoke: the @smoke set on Firefox/WebKit/mobile projects
+# (full per-browser runs remain a local option — see e2e/README.md).
+
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.13"
+  NODE_VERSION: "22"
+  DATABASE_URL: sqlite+aiosqlite:///./data/test.db
+  ROLEMULE_DATA_DIR: ./data
+  TESTING: "true"
+  DEBUG: ""
+  DISABLE_EMAIL_VERIFICATION: "true"
+  BASE_URL: http://localhost:8000
+  CORS_ORIGINS: http://localhost:8000
+  ALLOWED_HOSTS: localhost,127.0.0.1
+
+jobs:
+  e2e-weekly-browsers:
+    name: E2E weekly browsers (@smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup-python-ci
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          dev: "false"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            ui/package-lock.json
+            e2e/package-lock.json
+      - name: Build frontend assets
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+        working-directory: ui
+      - name: Install Playwright browsers
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps firefox webkit chromium
+      - name: Run @smoke on firefox/webkit/mobile projects
+        working-directory: e2e
+        env:
+          CI: "1"
+          SMOKE: "1"
+        run: >-
+          npx playwright test tests/smoke.spec.ts --grep @smoke
+          --project=firefox --project=webkit
+          --project=mobile-chrome --project=mobile-safari --workers=4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: e2e-weekly-results
+          path: e2e/test-results/
+          retention-days: 7

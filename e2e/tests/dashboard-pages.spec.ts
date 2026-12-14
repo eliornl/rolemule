@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { setupAuth as seedBaseAuth, setupWebSocketMock, buildMockGetProfileResponse, isMockedE2E } from '../utils/api-mocks';
+import { setupAuth as seedBaseAuth, setupWebSocketMock, setupToolsMocks, buildMockGetProfileResponse, isMockedE2E } from '../utils/api-mocks';
 
 /**
  * COMPREHENSIVE DASHBOARD PAGES TESTS
@@ -1491,5 +1491,143 @@ test.describe('5A. Dashboard Application List Extended', () => {
     await p.goto('/dashboard');
     await expect(p.locator('body')).toBeVisible();
     await ctx.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 1Z. DASHBOARD ACTIONS — status tracking + delete (mocked, stateful)
+// ---------------------------------------------------------------------------
+test.describe('1Z. Dashboard Actions', () => {
+  function statefulApps(page: any, state: { statusBody: unknown; deleted: boolean }) {
+    const app: Record<string, unknown> = { ...MOCK_APP };
+    let alive = true;
+    return page.route('**/api/v1/applications/**', async (route: any) => {
+      const url = route.request().url();
+      const method = route.request().method();
+      const fulfill = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      if (url.includes('/stats/overview')) {
+        return fulfill({ total: alive ? 1 : 0, applied: 0, interviews: 0, response_rate: 0 });
+      }
+      if (method === 'PATCH' && url.includes('/status')) {
+        state.statusBody = route.request().postDataJSON();
+        app['status'] = (route.request().postDataJSON() as { new_status: string }).new_status;
+        return fulfill({ success: true });
+      }
+      if (method === 'DELETE') {
+        state.deleted = true;
+        alive = false;
+        return fulfill({ success: true });
+      }
+      return fulfill({ applications: alive ? [app] : [], total: alive ? 1 : 0, page: 1, per_page: 10, pages: alive ? 1 : 0 });
+    });
+  }
+
+  async function dismissOnboarding(page: any) {
+    // Suppress before page scripts run — removing the overlay afterwards
+    // races the onboarding manager re-rendering it.
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem('onboarding_completed', JSON.stringify({ version: '2.0', completedAt: new Date().toISOString() }));
+      } catch { /* storage unavailable */ }
+    });
+  }
+
+  test('tracking button PATCHes new_status and marks the button active', async ({ page }) => {
+    const state = { statusBody: null as unknown, deleted: false };
+    await setupAuth(page);
+    await statefulApps(page, state);
+    await dismissOnboarding(page);
+    await page.goto('/dashboard');
+    const btn = page.locator('[data-action="set-tracking"][data-value="interview"]').first();
+    await expect(btn).toBeVisible({ timeout: 10000 });
+    await btn.click();
+    await expect.poll(() => state.statusBody, { timeout: 10000 }).toEqual({ new_status: 'interview' });
+    await expect(btn).toHaveAttribute('aria-pressed', 'true', { timeout: 10000 });
+  });
+
+  test('delete asks for confirmation, then DELETEs and removes the card', async ({ page }) => {
+    const state = { statusBody: null as unknown, deleted: false };
+    await setupAuth(page);
+    await statefulApps(page, state);
+    await dismissOnboarding(page);
+    await page.goto('/dashboard');
+    const card = page.locator('[data-card-id="app1"]');
+    await expect(card).toBeVisible({ timeout: 10000 });
+    await card.locator('[data-action="delete"]').click();
+    await expect(page.locator('#sharedConfirmModal')).toBeVisible({ timeout: 10000 });
+    // Bootstrap modal fade can swallow the first click — retry until DELETE fires
+    await expect(async () => {
+      await page.locator('#sharedConfirmOk').click({ timeout: 2000 });
+      expect(state.deleted).toBe(true);
+    }).toPass({ timeout: 10000 });
+    await expect(card).toHaveCount(0, { timeout: 10000 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 4Z. CAREER TOOLS — submit renders output (mocked POSTs, real renderers)
+// ---------------------------------------------------------------------------
+test.describe('4Z. Career Tools — Submit Renders Output', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupAuth(page);
+    await setupToolsMocks(page);
+    await page.goto('/dashboard/tools');
+    await page.waitForLoadState('domcontentloaded');
+  });
+
+  async function openTool(page: any, tool: string, section: string) {
+    await expect(async () => {
+      await page.locator(`[data-tool="${tool}"]`).click();
+      await expect(page.locator(`#${section}`)).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
+  }
+
+  test('rejection analysis submit renders analysis', async ({ page }) => {
+    await openTool(page, 'rejection', 'rejectionSection');
+    await page.locator('#rejectionEmail').fill('Thank you for interviewing. We decided to move forward with another candidate.');
+    await page.locator('#rejectionSubmit').click();
+    await expect(page.locator('#rejectionOutput')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#rejectionOutput')).toContainText('strong competition');
+  });
+
+  test('reference request submit renders the draft email', async ({ page }) => {
+    await openTool(page, 'reference', 'referenceSection');
+    await page.locator('#referenceName').fill('John Smith');
+    await page.locator('#referenceRelationship').selectOption({ index: 1 });
+    await page.locator('#referenceSubmit').click();
+    await expect(page.locator('#referenceOutput')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#referenceOutput')).toContainText('Would You Be a Reference');
+  });
+
+  test('job comparison submit renders the recommendation', async ({ page }) => {
+    await openTool(page, 'comparison', 'comparisonSection');
+    await page.locator('#job1Company').fill('Startup Inc');
+    await page.locator('#job1Title').fill('Senior Engineer');
+    await page.locator('#job2Company').fill('BigCorp');
+    await page.locator('#job2Title').fill('Staff Engineer');
+    await page.locator('#comparisonSection button[type="submit"]').first().click();
+    await expect(page.locator('#comparisonOutput')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#comparisonOutput')).toContainText('Both jobs offer strong opportunities');
+  });
+
+  test('follow-up submit renders the follow-up email', async ({ page }) => {
+    await openTool(page, 'followup', 'followupSection');
+    await page.locator('#followupCompany').fill('TechCorp Inc');
+    await page.locator('#followupJobTitle').fill('Senior Engineer');
+    await expect.poll(async () => page.locator('#followupStage option').count(), { timeout: 10000 }).toBeGreaterThan(1);
+    await page.locator('#followupStage').selectOption('after_application');
+    await page.locator('#followupSection button[type="submit"]').first().click();
+    await expect(page.locator('#followupOutput')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#followupOutput')).toContainText('Following Up on Senior Engineer Application');
+  });
+
+  test('salary coach submit renders negotiation coaching', async ({ page }) => {
+    await openTool(page, 'salary', 'salarySection');
+    await page.locator('#offeredSalary').fill('145000');
+    await page.locator('#salaryCompany').fill('TechCorp Inc');
+    await page.locator('#salaryJobTitle').fill('Senior Software Engineer');
+    await page.locator('#salarySection button[type="submit"]').first().click();
+    await expect(page.locator('#salaryOutput')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#salaryOutput')).toContainText('below market');
   });
 });

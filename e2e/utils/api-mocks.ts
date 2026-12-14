@@ -360,6 +360,8 @@ export const mockToolResponses = {
     tone: 'professional',
     timing_advice: 'Send Tuesday-Thursday morning',
     next_steps: 'Wait 5-7 days before following up again',
+    alternative_subject: 'Checking In: Senior Engineer Application',
+    stage: 'first_followup',
     generated_at: new Date().toISOString(),
   },
   
@@ -369,11 +371,13 @@ export const mockToolResponses = {
       market_position: 'Below market',
       recommended_target: '$165,000-$175,000',
       negotiation_room: 'Likely $10-20k room',
+      leverage_assessment: 'Moderate leverage from competing interest',
     },
     strategy_overview: {
       approach: 'Confident but collaborative negotiation',
       key_messages: ['Emphasize unique value', 'Reference market data'],
       timing_recommendation: 'Respond within 48 hours',
+      confidence_level: 'high',
     },
     main_script: {
       opening: 'Thank you for the offer. I\'m excited about...',
@@ -381,6 +385,26 @@ export const mockToolResponses = {
       counter_offer: 'I was hoping we could discuss...',
       closing: 'I\'m confident we can find a number that works...',
     },
+    pushback_responses: [
+      { scenario: 'Budget is fixed', response_script: 'Could we flex on start date or bonus?', key_points: ['Stay collaborative'] },
+    ],
+    alternative_asks: [
+      { item: 'Remote days', value: '2 days/week', script: 'Would hybrid flexibility be possible?', likelihood: 'medium' },
+    ],
+    email_template: {
+      subject: 'Re: Offer — Senior Engineer',
+      body: 'Thank you for the offer. I would like to discuss the salary range...',
+    },
+    dos_and_donts: {
+      dos: ['Reference market data'],
+      donts: ['Issue ultimatums'],
+    },
+    red_flags: ['Long approval cycles'],
+    walk_away_point: 'Below $150,000 total compensation',
+    final_tips: ['Get the final offer in writing'],
+    job_title: 'Senior Software Engineer',
+    company_name: 'TechCorp Inc',
+    offered_salary: '$145,000',
     generated_at: new Date().toISOString(),
   },
 };
@@ -451,7 +475,7 @@ export async function setupOnDemandMocks(page: Page): Promise<void> {
     route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   // --- CV Optimizer ---
-  await page.route('**/api/v1/cv-optimizer/*', async (route) => {
+  await page.route('**/api/v1/cv-optimizer/**', async (route) => {
     const method = route.request().method();
     const url = route.request().url();
     if (url.includes('/status')) {
@@ -491,7 +515,7 @@ export async function setupOnDemandMocks(page: Page): Promise<void> {
     plan: [{ id: 'p1', text: 'Debugging story' }],
     star_coach: true,
   };
-  await page.route('**/api/v1/mock-interview/*', async (route) => {
+  await page.route('**/api/v1/mock-interview/**', async (route) => {
     const method = route.request().method();
     const url = route.request().url();
     if (method === 'POST' && url.endsWith('/start')) {
@@ -527,7 +551,7 @@ export async function setupOnDemandMocks(page: Page): Promise<void> {
     }],
     generated_at: new Date().toISOString(),
   };
-  await page.route('**/api/v1/hiring-outreach/*', async (route) => {
+  await page.route('**/api/v1/hiring-outreach/**', async (route) => {
     const method = route.request().method();
     if (route.request().url().includes('/status')) {
       return json(route, { session_id: mockWorkflowSession.session_id, has_hiring_outreach: true, is_generating: false, generated_at: mockOutreach.generated_at });

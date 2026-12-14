@@ -1108,6 +1108,22 @@ function setAuthToken(token: string | null): void {
         await exchangeOAuthCodeIfPresent();
         if (!checkAuthentication()) return;
 
+        // ── Navbar/action delegation FIRST — logout must work even while
+        // profile/applications are loading (or if they fail), so wire this
+        // before any awaited data loads below.
+        document.addEventListener('click', (e) => {
+            const el = e.target;
+            if (!(el instanceof HTMLElement)) return;
+            const actionEl = el.closest('[data-action]') as HTMLElement | null;
+            if (!actionEl) return;
+            switch (actionEl.dataset['action']) {
+                case 'clear-filters':  clearFilters();   break;
+                case 'load-more':      loadApplications(false); break;
+                case 'bulk-delete':    bulkDelete();     break;
+                case 'logout':         e.preventDefault(); logout(); break;
+            }
+        });
+
         const profileOk = await loadUserData();
         if (!profileOk) return;
 
@@ -1157,19 +1173,6 @@ function setAuthToken(token: string | null): void {
                     e.target.value = '';
                     applyFilters();
                 }
-            }
-        });
-
-        document.addEventListener('click', (e) => {
-            const el = e.target;
-            if (!(el instanceof HTMLElement)) return;
-            const actionEl = el.closest('[data-action]') as HTMLElement | null;
-            if (!actionEl) return;
-            switch (actionEl.dataset['action']) {
-                case 'clear-filters':  clearFilters();   break;
-                case 'load-more':      loadApplications(false); break;
-                case 'bulk-delete':    bulkDelete();     break;
-                case 'logout':         e.preventDefault(); logout(); break;
             }
         });
 

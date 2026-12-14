@@ -86,49 +86,6 @@ export class SettingsPage extends BasePage {
   }
   
   /**
-   * Set API key
-   */
-  async setApiKey(apiKey: string) {
-    // BYOK form only appears after a cloud provider is selected.
-    await this.page.selectOption('#preferredProviderSelect', 'gemini');
-    await this.fillField(this.apiKeyInput, apiKey);
-    await this.saveApiKeyButton.click();
-    await this.waitForLoading();
-  }
-  
-  /**
-   * Delete API key
-   */
-  async deleteApiKey() {
-    await this.deleteApiKeyButton.click();
-    await this.waitForLoading();
-  }
-  
-  /**
-   * Check if API key is configured
-   */
-  async hasApiKey(): Promise<boolean> {
-    const status = await this.apiKeyStatus.textContent();
-    return status?.toLowerCase().includes('configured') || false;
-  }
-  
-  /**
-   * Change password
-   */
-  async changePassword(currentPassword: string, newPassword: string) {
-    // Open change password form if needed
-    if (await this.isVisible(this.changePasswordButton)) {
-      await this.changePasswordButton.click();
-    }
-    
-    await this.fillField(this.currentPasswordInput, currentPassword);
-    await this.fillField(this.newPasswordInput, newPassword);
-    await this.fillField(this.confirmPasswordInput, newPassword);
-    await this.updatePasswordButton.click();
-    await this.waitForLoading();
-  }
-  
-  /**
    * Export user data
    */
   async exportData() {
@@ -136,24 +93,6 @@ export class SettingsPage extends BasePage {
     await this.exportDataButton.click();
     const download = await downloadPromise;
     return download;
-  }
-  
-  /**
-   * Clear all data (requires confirmation)
-   */
-  async clearData() {
-    await this.clearDataButton.click();
-    
-    // Handle confirmation modal
-    await expect(this.confirmModal).toBeVisible();
-    
-    // Type DELETE if required
-    if (await this.isVisible(this.confirmInput)) {
-      await this.fillField(this.confirmInput, 'DELETE');
-    }
-    
-    await this.confirmButton.click();
-    await this.waitForLoading();
   }
   
   /**
@@ -175,14 +114,6 @@ export class SettingsPage extends BasePage {
   }
   
   /**
-   * Restart onboarding tour
-   */
-  async restartTour() {
-    await this.restartTourButton.click();
-    await this.waitForURL(/dashboard/);
-  }
-  
-  /**
    * Go to help page
    */
   async goToHelp() {
@@ -190,18 +121,4 @@ export class SettingsPage extends BasePage {
     await this.waitForURL(/help/);
   }
   
-  /**
-   * Toggle notification setting
-   */
-  async toggleNotification(index: number) {
-    await this.notificationToggles.nth(index).click();
-  }
-  
-  /**
-   * Save notification preferences
-   */
-  async saveNotifications() {
-    await this.saveNotificationsButton.click();
-    await this.waitForLoading();
-  }
 }

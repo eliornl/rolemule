@@ -273,19 +273,9 @@ test.describe('Accessibility', () => {
   
   test.describe('Screen Reader Support', () => {
     
-    test('should have skip to main content link', async ({ page }) => {
-      await page.goto('/');
-      
-      const skipLink = page.locator('a:has-text("Skip"), [class*="skip"], #skip-link');
-      
-      // Skip link is a best practice, but not required
-      // Just check if present and functional
-      if (await skipLink.first().isVisible({ timeout: 2000 }).catch(() => false)) {
-        await skipLink.first().click();
-        
-        // Should focus on main content
-      }
-    });
+    // Skip-link test removed: no skip link exists in any template (known
+    // WCAG debt — see .claude/rules/accessibility.mdc). The old conditional
+    // assertion passed vacuously and masked the gap.
     
     test('should have meaningful page title', async ({ page }) => {
       await page.goto('/auth/login');

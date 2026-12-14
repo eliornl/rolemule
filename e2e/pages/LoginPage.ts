@@ -85,13 +85,6 @@ export class LoginPage extends BasePage {
   }
   
   /**
-   * Check if login page is displayed
-   */
-  async isDisplayed(): Promise<boolean> {
-    return await this.isVisible(this.emailInput) && await this.isVisible(this.passwordInput);
-  }
-  
-  /**
    * Fill form fields without submitting
    */
   async fillForm(data: { email?: string; password?: string }) {

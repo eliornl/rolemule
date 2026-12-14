@@ -183,13 +183,10 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run Playwright smoke gate
         working-directory: e2e
-        env:
-          CI: "1"
-          SMOKE: "1"
-          # Workflow-level DEBUG=true would switch Playwright trace
-          # recording on (playwright.config.ts) — expensive and unneeded.
-          DEBUG: ""
-        run: npx playwright test tests/smoke.spec.ts --grep @smoke --project=chromium --workers=4
+        # Single canonical entrypoint: test:smoke:ci pins SMOKE=1 CI=1
+        # DEBUG='' (workflow-level DEBUG=true would otherwise switch trace
+        # recording on — playwright.config.ts) and --workers=4.
+        run: npm run test:smoke:ci
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

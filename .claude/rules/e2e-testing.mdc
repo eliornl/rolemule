@@ -6,14 +6,14 @@ alwaysApply: false
 
 # E2E Testing (Playwright)
 
-Suite: `@playwright/test ^1.66.0` (`e2e/package.json`). **No frozen counts** — truth: `npx playwright test --list` (all projects: 7,341 tests / 30 files at last audit; `--project=chromium` only: 1,461 incl. setup; bare `--grep @smoke` all-projects = 171, chromium smoke tests = 35 excl. setup). Spec inventory: `ls e2e/tests/` (29 specs). Old "~46 smoke" and tier-table inventories were wrong/rotting — deleted.
-Projects (`playwright.config.ts`): `setup` (storageState), `chromium`, `firefox`, `webkit`, `mobile-chrome/safari`, `extension` (no server/setup deps). Page objects `e2e/pages/`, fixtures `e2e/fixtures/`, mocks `e2e/utils/api-mocks.ts`.
+Suite: `@playwright/test ^1.66.0` (`e2e/package.json`). **No frozen counts** — truth: `npx playwright test --list` (all projects: 6,673 tests at last audit; `--project=chromium` only: 1,335 incl. setup; chromium smoke tests = 34). Spec inventory: `ls e2e/tests/` (29 specs). Old "~46 smoke" and tier-table inventories were wrong/rotting — deleted.
+Projects (`playwright.config.ts`): `setup` (storageState, file consumed manually by `readLiveAuthToken` — no project declares `storageState`), `chromium`, `firefox`, `webkit`, `mobile-chrome/safari`, `extension` (`testIgnore`'d in generic projects; real Chromium load + popup tests only). Page objects `e2e/pages/` (only instantiated ones remain — Tools/InterviewPrep/ResetPassword/VerifyEmail deleted), fixtures `e2e/fixtures/`, mocks `e2e/utils/api-mocks.ts` (incl. `setupOnDemandMocks` for CV Optimizer/Mock Session/Hiring Outreach, shapes mirror `api/*.py` models). Gating: PR smoke via `npm run test:smoke:ci` (`ci.yml`) + nightly full chromium (`e2e-nightly.yml`) + weekly other-browser smoke (`e2e-weekly-browsers.yml`).
 
 ## How to run
 - **Server:** `webServer` auto-starts uvicorn with `TESTING=true` unless `SKIP_SERVER=1` (`REUSE_DEV_SERVER` opt-in to reuse a running dev server). Manual `uvicorn &` is not the normal path.
 - **CI smoke gate:** `--grep @smoke … --workers=4` (`.github/workflows/ci.yml` `e2e-smoke`). `SMOKE=1 tests/smoke.spec.ts` without `--grep` also collects the `@live` describe — use the grep form.
 - **Mocked:** `test:ci:mocked` = `CI=1 SKIP_SERVER=1`. Shards: `test:ci:shard1-4`. Workers are env-derived (smoke 4 / mocked-CI 10 / live-CI 4), not a flat number.
-- Live mode needs a real seeded server/account (see below); full suite is local/optional, CI runs smoke only.
+- Live mode needs a real seeded server/account (see below); full suite also runs nightly in CI (above). `webServer` defaults to `data/test.db` and the repo venv's uvicorn when present (`../venv/bin/uvicorn`) — a bare PATH uvicorn may be a Python without app deps. `extension.spec.ts` runs only in the `extension` project.
 
 ## Auth & mock setup (`e2e/utils/api-mocks.ts` — canonical)
 - **Auth before `goto`, routes before `goto`** — always. Mocked mode: `MOCK_JWT` must be a valid **3-part JWT** (`header.payload.sig`; clients check `split('.').length === 3`); cookie-consent init script must include `version: '1.0'` or the banner overlays and eats clicks.

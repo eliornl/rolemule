@@ -115,20 +115,6 @@ export class RegisterPage extends BasePage {
   }
   
   /**
-   * Register and wait for redirect
-   */
-  async registerAndWait(data: {
-    name?: string;
-    email: string;
-    password: string;
-    confirmPassword?: string;
-    acceptTerms?: boolean;
-  }, expectedPath: string = '/profile/setup') {
-    await this.register(data);
-    await this.waitForURL(new RegExp(expectedPath));
-  }
-  
-  /**
    * Attempt registration expecting failure (form validation or server error)
    */
   async registerExpectingError(data: {
@@ -165,10 +151,4 @@ export class RegisterPage extends BasePage {
     await this.waitForURL(/login/);
   }
   
-  /**
-   * Check password strength indicator
-   */
-  async checkPasswordStrength(expectedLevel: 'weak' | 'medium' | 'strong') {
-    await expect(this.passwordStrength).toContainText(new RegExp(expectedLevel, 'i'));
-  }
 }

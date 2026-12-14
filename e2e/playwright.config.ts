@@ -97,6 +97,7 @@ export default defineConfig({
     // Desktop Chrome (primary)
     {
       name: 'chromium',
+      testIgnore: /extension\.spec\.ts/,
       use: { 
         ...devices['Desktop Chrome'],
       },
@@ -106,6 +107,7 @@ export default defineConfig({
     // Desktop Firefox
     {
       name: 'firefox',
+      testIgnore: /extension\.spec\.ts/,
       use: { 
         ...devices['Desktop Firefox'],
       },
@@ -115,6 +117,7 @@ export default defineConfig({
     // Desktop Safari
     {
       name: 'webkit',
+      testIgnore: /extension\.spec\.ts/,
       use: { 
         ...devices['Desktop Safari'],
       },
@@ -124,6 +127,7 @@ export default defineConfig({
     // Mobile Chrome
     {
       name: 'mobile-chrome',
+      testIgnore: /extension\.spec\.ts/,
       use: { 
         ...devices['Pixel 5'],
       },
@@ -133,6 +137,7 @@ export default defineConfig({
     // Mobile Safari
     {
       name: 'mobile-safari',
+      testIgnore: /extension\.spec\.ts/,
       use: { 
         ...devices['iPhone 12'],
       },
@@ -153,14 +158,17 @@ export default defineConfig({
   // Web server configuration - start app before tests
   // Set to undefined to skip auto-start (use running server)
   webServer: process.env.SKIP_SERVER ? undefined : {
-    command: 'cd .. && uvicorn main:app --host 0.0.0.0 --port 8000',
+    // Prefer the repo venv's uvicorn — a bare `uvicorn` on PATH may be a different
+    // Python without app deps (observed: conda python missing `jwt`).
+    command: 'cd .. && UVICORN=$(test -x venv/bin/uvicorn && echo venv/bin/uvicorn || echo uvicorn); exec $UVICORN main:app --host 0.0.0.0 --port 8000',
     url: 'http://localhost:8000/health',
     // Default: start a dedicated server with TESTING=true. Reuse only when explicitly
     // requested (dev server must also be started with TESTING=true / make start-local).
-    reuseExistingServer: !!process.env.REUSE_DEV_SERVER,
+    reuseExistingServer: process.env.REUSE_DEV_SERVER === '1' || process.env.REUSE_DEV_SERVER === 'true',
     timeout: 120000,
     env: {
-      DATABASE_URL: process.env.DATABASE_URL ?? 'sqlite+aiosqlite:///./data/rolemule.db',
+      // Test DB by default (matches CI) — never the dev database.
+      DATABASE_URL: process.env.DATABASE_URL ?? 'sqlite+aiosqlite:///./data/test.db',
       TESTING: 'true',
       DEBUG: 'true',
       DISABLE_EMAIL_VERIFICATION: 'true',

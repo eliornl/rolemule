@@ -222,7 +222,8 @@ export const testToolsData = {
 /**
  * Test API key (fake, for UI testing only)
  */
-export const testApiKey = 'AIzaSyFakeTestKeyForE2ETesting12345';
+// Placeholder only — never commit a dummy key in a real provider's key format
+export const testApiKey = 'e2e-placeholder-key';
 
 /**
  * Test file paths

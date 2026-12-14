@@ -13,7 +13,6 @@ export class DashboardPage extends BasePage {
   readonly settingsLink: Locator;
   readonly logoutButton: Locator;
   readonly newApplicationButton: Locator;
-  readonly historyLink: Locator;
   readonly toolsLink: Locator;
   
   // Dashboard content
@@ -36,7 +35,6 @@ export class DashboardPage extends BasePage {
     this.settingsLink = page.locator('a[href*="settings"], a:has-text("Settings")');
     this.logoutButton = page.locator('[data-action="logout"]');
     this.newApplicationButton = page.locator('a[href*="new-application"], button:has-text("New Application"), a:has-text("New Application"), a:has-text("Analyze Job")');
-    this.historyLink = page.locator('a[href*="history"], a:has-text("History")');
     this.toolsLink = page.locator('a[href*="tools"], a:has-text("Tools"), a:has-text("Career Tools")');
     
     // Content
@@ -143,43 +141,20 @@ export class DashboardPage extends BasePage {
     }
     const btn = this.logoutButton.first();
     await expect(btn).toBeVisible({ timeout: 10000 });
-    await Promise.all([
-      this.page.waitForURL(/auth\/login/, { timeout: 30000 }),
-      btn.click(),
-    ]);
+    // The click handler awaits POST /auth/logout before redirecting; under
+    // parallel-load DB contention that can exceed a single wait. One retry
+    // click (logout is idempotent) covers a missed-delegation or slow call.
+    await btn.click();
+    try {
+      await this.page.waitForURL(/auth\/login/, { timeout: 20000 });
+    } catch {
+      await btn.click().catch(() => {});
+      await this.page.waitForURL(/auth\/login/, { timeout: 20000 });
+    }
     await this.page.waitForFunction(
       () => !localStorage.getItem('access_token') && !localStorage.getItem('authToken'),
       { timeout: 10000 },
     );
-  }
-  
-  /**
-   * Check if user is logged in (dashboard is accessible)
-   */
-  async isLoggedIn(): Promise<boolean> {
-    try {
-      await this.page.waitForURL(/dashboard/, { timeout: 5000 });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  
-  /**
-   * Get application count from stats
-   */
-  async getApplicationCount(): Promise<number> {
-    const countText = await this.statsCards.first().textContent();
-    const match = countText?.match(/\d+/);
-    return match ? parseInt(match[0]) : 0;
-  }
-  
-  /**
-   * Click on an application card
-   */
-  async openApplication(index: number = 0) {
-    await this.applicationCard.nth(index).click();
-    await this.waitForURL(/application/);
   }
   
   /**

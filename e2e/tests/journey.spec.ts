@@ -90,8 +90,7 @@ test.describe('Journey 1 — New Application via Paste', () => {
     await page.waitForLoadState('domcontentloaded');
     await page.locator('#jobDescription').fill(LONG_JOB_DESCRIPTION);
     await page.locator('[data-action="process-application"]').click();
-    await page.waitForTimeout(1000);
-    expect(workflowStarted).toBe(true);
+    await expect.poll(() => workflowStarted, { timeout: 15000 }).toBe(true);
   });
 
   test('application detail page renders after workflow completes', async ({ page }) => {
@@ -205,53 +204,49 @@ test.describe('Journey 2 — Thank You Note', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 3. SETTINGS — API KEY SAVE JOURNEY
+// 3. SETTINGS — AI SETUP (provider selection + autosave payload)
 // ---------------------------------------------------------------------------
-test.describe('Journey 3 — Settings API Key', () => {
+test.describe('Journey 3 — Settings AI Setup', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuth(page);
     await setupAllMocks(page);
-  });
-
-  test('settings page loads AI Setup tab', async ({ page }) => {
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('domcontentloaded');
-    const aiTab = page.locator('[data-tab="ai-setup"], a:has-text("AI Setup"), #ai-setup-tab').first();
-    if (await aiTab.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await aiTab.click();
-      await page.waitForTimeout(300);
-    }
-    await expect(page.locator('body')).toBeVisible();
+    await page.locator('[data-section="apiKeys"]').click();
+    await expect(page.locator('#preferredProviderSelect')).toBeVisible({ timeout: 10000 });
   });
 
-  test('API key input field is present and fillable', async ({ page }) => {
-    await page.goto('/dashboard/settings');
-    await page.waitForLoadState('domcontentloaded');
-    const apiKeyInput = page.locator('#geminiApiKey, input[name="api_key"], input[placeholder*="API"]').first();
-    if (await apiKeyInput.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await apiKeyInput.fill('AIza-fake-test-key-12345');
-      expect(await apiKeyInput.inputValue()).toBe('AIza-fake-test-key-12345');
-    }
+  test('provider select offers all 9 BYOK providers', async ({ page }) => {
+    // Options may be (re)populated by the settings JS after load — poll for them
+    await expect.poll(async () => {
+      const values = await page.locator('#preferredProviderSelect option').evaluateAll((els) =>
+        els.map((el) => (el as HTMLOptionElement).value).filter(Boolean));
+      return values;
+    }, { timeout: 10000 }).toEqual(['gemini', 'openai', 'anthropic', 'deepseek', 'glm', 'meta', 'kimi', 'huggingface', 'ollama']);
   });
 
-  test('saving API key triggers PATCH/POST to API', async ({ page }) => {
-    await page.route('**/api/v1/profile/api-key**', (route: any) => {
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Saved' }) });
+  test('selecting a provider PATCHes only preferred_provider (debounced autosave)', async ({ page }) => {
+    let patchBody: unknown = null;
+    await page.route('**/api/v1/profile/preferences', async (route: any) => {
+      if (route.request().method() === 'PATCH') {
+        patchBody = route.request().postDataJSON();
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ preferred_provider: 'deepseek' }),
+      });
     });
-    await page.route('**/api/v1/profile/settings**', (route: any) => {
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Saved' }) });
-    });
+    await page.locator('#preferredProviderSelect').selectOption('deepseek');
+    await expect.poll(() => patchBody, { timeout: 10000 }).toEqual({ preferred_provider: 'deepseek' });
+  });
 
-    await page.goto('/dashboard/settings');
-    await page.waitForLoadState('domcontentloaded');
-
-    const saveBtn = page.locator('button:has-text("Save"), button[type="submit"]').first();
-    if (await saveBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await saveBtn.click();
-      await page.waitForTimeout(1000);
-      // saved may or may not be true depending on which API route was hit
-      await expect(page.locator('body')).toBeVisible();
-    }
+  test('gemini key input is visible and fillable for the gemini provider', async ({ page }) => {
+    await page.locator('#preferredProviderSelect').selectOption('gemini');
+    const input = page.locator('#geminiApiKey');
+    await expect(input).toBeVisible({ timeout: 10000 });
+    await input.fill('e2e-placeholder-key');
+    expect(await input.inputValue()).toBe('e2e-placeholder-key');
   });
 });
 

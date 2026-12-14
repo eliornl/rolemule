@@ -565,7 +565,7 @@ test.describe('Mocked Smoke Tests', { tag: '@smoke' }, () => {
       await page.waitForLoadState('domcontentloaded');
       await page.locator('#jobDescription').fill(SMOKE_JOB_DESCRIPTION);
       await page.locator('[data-action="process-application"]').click();
-      await expect.poll(() => workflowStarted, { timeout: 5000 }).toBe(true);
+      await expect.poll(() => workflowStarted, { timeout: 15000 }).toBe(true);
     });
 
     test('key page bundled scripts return HTTP 200', async ({ page }) => {

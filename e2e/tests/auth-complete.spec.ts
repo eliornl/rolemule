@@ -45,9 +45,21 @@ test.describe('Complete Authentication (Mocked)', () => {
           body: JSON.stringify({ access_token: 'mock-google-access-token' }),
         });
       });
+      // Dashboard loadUserData() must not 401 the mock token (401 → logout()
+      // clears storage and races this assertion) — mock profile as completed.
+      await page.route('**/api/v1/profile/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            user_info: { full_name: 'Mock Test User', email: 'mock@example.com' },
+            profile_data: {},
+            completion_status: { profile_completed: true },
+          }),
+        }));
       await page.goto('/dashboard?code=mock-oauth-code');
       await expect.poll(() => exchangeBody, { timeout: 10000 }).toEqual({ code: 'mock-oauth-code' });
-      await expect.poll(async () => page.evaluate(() => localStorage.getItem('access_token'))).toBe('mock-google-access-token');
+      await expect.poll(async () => page.evaluate(() => localStorage.getItem('access_token')), { timeout: 15000 }).toBe('mock-google-access-token');
       expect(page.url()).not.toContain('code=mock-oauth-code');
     });
 
