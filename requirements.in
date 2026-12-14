@@ -1,5 +1,13 @@
-# Direct production dependencies only.
-# Regenerate lockfile: pip install -r requirements.in && pip freeze > requirements.txt
+# Direct production dependencies only (source of the server lockfile).
+# Regenerate requirements.txt from a FRESH venv containing ONLY these pins:
+#   python3.13 -m venv /tmp/rm-freeze && /tmp/rm-freeze/bin/pip install -r requirements.in \
+#     && /tmp/rm-freeze/bin/pip freeze > requirements.txt
+# Never freeze the dev venv: requirements-dev.txt packages and the editable
+# rolemule install would pollute the production lockfile.
+# CLI-only deps (typer, tomli-w, websocket-client) are declared in
+# pyproject.toml by design and intentionally absent here and in the Docker
+# image (server-only); `pip install rolemule` / `make setup` get them via
+# pyproject. See .claude/rules/cli.mdc.
 fastapi==0.168.0
 starlette==1.10.0
 jinja2==3.1.6

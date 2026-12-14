@@ -9,7 +9,8 @@ Checks (all read-only):
      in the tree (basename match, dot-directories included).
   5. Symbols: backticked single identifiers (>= 6 chars) exist in code corpus.
   6. Routes: backticked ``/api/...``-style paths appear verbatim in code corpus
-     (placeholder-bearing routes like ``/x/{id}`` are skipped).
+     (placeholder-bearing routes like ``/x/{id}`` are skipped, as are absolute
+     filesystem paths in prose like ``/tmp/.../`` which are not routes).
 
 Intentional "does not exist" warnings in rules are exempted per-line: a line
 containing a negation marker (``does not exist``, ``never``, ``no such``,
@@ -128,6 +129,12 @@ def check(root: Path) -> list[str]:
                 # 6. routes (skip placeholder routes)
                 if tok.startswith("/") and len(tok) > 3:
                     if any(ch in tok for ch in "{}*<>") or "…" in tok:
+                        continue
+                    # Absolute filesystem paths in prose (e.g. `/tmp/kev-eval/`,
+                    # `/Users/me/...`) are not routes — never flag them.
+                    if tok.endswith("/") or re.match(
+                        r"^/(?:tmp|home|Users|var|etc|opt|usr|private|root)/", tok
+                    ):
                         continue
                     route = tok.strip(".,:;()")
                     if route not in corpus:

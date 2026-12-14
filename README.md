@@ -253,14 +253,14 @@ make build-frontend    # rebuilds dist/ and updates manifest.json
 | `make docker-down` / `just docker-down` | Stop Docker services, keep data |
 | `make docker-reset` / `just docker-reset` | Stop Docker services, wipe data volumes |
 | `make docker-logs` / `just docker-logs` | Tail the Docker app log |
-| `make setup` / `just setup` | Dev setup: venv + Python/Node deps + **CLI** + frontend build |
+| `make setup` / `just setup` | Dev setup: venv (Python ≥3.11) + Python/Node deps incl. dev tools + **CLI** + frontend build (`PYTHON3=python3.13 make setup` if default `python3` is older) |
 | `make dev` / `just dev` | Start FastAPI dev server with auto-reload (SQLite in `./data`) |
 | `make migrate` / `just migrate` | Create/upgrade the SQLite schema (`scripts/init_db.py`) |
 | `make build-frontend` / `just build-frontend` | Compile and content-hash JS/CSS assets |
-| `make test` / `just test` | Run the test suite |
+| `make test` / `just test` | Run the canonical in-process test suite (CI coverage gate; live-server root tests excluded — they need a server on `:8000`) |
 | `make cli-test` / `just cli-test` | Run CLI tests (`tests/test_cli/`) |
 | `make lint` / `just lint` | Run ruff linter |
-| `make clean` | Remove venv and compiled artefacts |
+| `make clean` / `just clean` | Remove venv and compiled artefacts |
 
 ---
 
