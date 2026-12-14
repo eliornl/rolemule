@@ -885,7 +885,10 @@ class TestCleanupOrphanedSessions:
         ):
             await _cleanup_orphaned_sessions()
 
-        assert set(swept) == {completed_old, failed_old}
+        # Subset, not equality: the shared test DB may hold aged rows from
+        # earlier runs that the sweep legitimately collects too.
+        assert {completed_old, failed_old} <= set(swept)
+        assert failed_young not in swept
 
 
 class TestMainExtended:
