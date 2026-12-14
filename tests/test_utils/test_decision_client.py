@@ -362,3 +362,29 @@ class TestDecisionClientBranches:
                 {"employer_type": {"type": "choice", "criteria": {"direct": "yes"}}},
             )
         assert result is None
+
+
+def test_get_score_valid() -> None:
+    from utils.decision_client import get_score
+
+    answers = {"cv_fit_score": {"score": 7.4, "confidence": 0.9}}
+    assert get_score(answers, "cv_fit_score") == (7.4, 0.9)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {},
+        {"q": "not-a-dict"},
+        {"q": {"score": "7", "confidence": 0.9}},
+        {"q": {"score": True, "confidence": 0.9}},
+        {"q": {"score": 7.0}},
+        {"q": {"score": 7.0, "confidence": 1.5}},
+        {"q": {"score": -1.0, "confidence": 0.9}},
+        {"q": {"score": float("inf"), "confidence": 0.9}},
+    ],
+)
+def test_get_score_invalid(answers) -> None:
+    from utils.decision_client import get_score
+
+    assert get_score(answers, "q") is None

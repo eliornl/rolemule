@@ -53,7 +53,6 @@ _CONFIDENCE_RANK: Dict[str, int] = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
 _EMPLOYER_TYPE_CHOICES: frozenset = frozenset(
     {"direct", "staffing_agency", "confidential", "unknown"}
 )
-_DECISION_STATE_MAX_CHARS: int = 6000
 
 # =============================================================================
 # PROMPTS
@@ -593,11 +592,13 @@ class CompanyResearchAgent:
         for the caller to threshold/strip; it never reaches a result.
         """
         try:
+            # No silent truncation: decide() returns None when the state
+            # exceeds its size guard, and the LLM step below runs instead.
             state = (
                 f"Employer name considered: {company_name}\n\n"
-                f"JOB CONTEXT\n{job_context[:5000]}\n\n"
+                f"JOB CONTEXT\n{job_context}\n\n"
                 f"POSTING URL SIGNALS\n{url_signals}"
-            )[:_DECISION_STATE_MAX_CHARS]
+            )
             answers = await decide(
                 state,
                 {

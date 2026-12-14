@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.llm_parsing import parse_json_from_llm_response
-from utils.logging_config import get_structured_logger
+from utils.logging_config import get_structured_logger, sanitize_log_value
 
 logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
@@ -104,6 +104,9 @@ class HiringManagerEvaluation:
     reasoning: str
     requirement_scores: List[Dict[str, Any]] = field(default_factory=list)
     parse_error: bool = False
+    # True when the score was replaced by the self-hosted decision model
+    # in active mode (see _decision_cv_score).
+    decision_score_used: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize to a plain dict for JSON storage."""
@@ -117,6 +120,8 @@ class HiringManagerEvaluation:
         }
         if self.parse_error:
             data["parse_error"] = True
+        if self.decision_score_used:
+            data["decision_score_used"] = True
         return data
 
 
@@ -209,8 +214,107 @@ class HiringManagerAgent:
             return self._fallback_evaluation(iteration, parse_error=True)
 
         evaluation = self._build_evaluation(parsed)
+
+        # Decision-model pilot (off by default): shadow logs agreement with
+        # the LLM score; active replaces the score only at/above the
+        # configured confidence floor. Strengths/gaps stay the LLM's.
+        decision = await self._decision_cv_score(
+            cv_text, job_description, requirements_summary
+        )
+        if decision is not None:
+            decision_score, decision_confidence = decision
+            from utils.decision_client import (
+                decision_min_confidence,
+                decision_model_mode,
+            )
+
+            if decision_model_mode() == "active" and (
+                decision_confidence >= decision_min_confidence()
+            ):
+                logger.info(
+                    'Decision model CV score accepted: decision=%s llm=%s conf=%s iteration=%d',
+                    sanitize_log_value(decision_score),
+                    sanitize_log_value(evaluation.score),
+                    sanitize_log_value(decision_confidence),
+                    iteration,
+                )
+                evaluation.score = round(
+                    max(0.0, min(10.0, decision_score)), 1
+                )
+                evaluation.decision_score_used = True
+            else:
+                logger.info(
+                    "Decision shadow cv_score decision=%s llm=%s diff=%s conf=%s iteration=%d",
+                    sanitize_log_value(decision_score),
+                    sanitize_log_value(evaluation.score),
+                    sanitize_log_value(round(abs(decision_score - evaluation.score), 2)),
+                    sanitize_log_value(decision_confidence),
+                    iteration,
+                )
+
         structured_logger.log_agent_complete("hiring_manager", None, duration_ms)
         return evaluation
+
+    async def _decision_cv_score(
+        self, cv_text: str, job_description: str, requirements_summary: str
+    ) -> Optional[tuple[float, float]]:
+        """Ask the self-hosted decision model for a 1–10 CV-fit score.
+
+        Returns ``(score_1_to_10, confidence)`` or ``None`` (mode off, or
+        any failure — the LLM evaluation stands). Criteria are the 10
+        integer levels; SystemOne returns a weighted level index in
+        [0, 9], mapped here to [1, 10]. State is excerpt-bounded to fit
+        the client's no-truncation guard (over-limit returns None).
+        """
+        from utils.decision_client import decide, decision_model_mode, get_score
+
+        if decision_model_mode() == "off":
+            return None
+        state = (
+            f"JOB DESCRIPTION\n{job_description[:3500]}\n\n"
+            f"REQUIREMENTS\n{requirements_summary[:2000]}\n\n"
+            f"CANDIDATE CV\n{cv_text[:5500]}"
+        )
+        criteria = [
+            f"{level} - " + label
+            for level, label in [
+                (1, "misses most requirements"),
+                (2, "major gaps"),
+                (3, "below the bar"),
+                (4, "partial match with significant gaps"),
+                (5, "borderline partial match"),
+                (6, "partial match, some requirements met"),
+                (7, "good match"),
+                (8, "strong match"),
+                (9, "very strong match"),
+                (10, "exceptional, near-perfect match"),
+            ]
+        ]
+        try:
+            answers = await decide(
+                state,
+                {
+                    "cv_fit_score": {
+                        "type": "score",
+                        "instructions": (
+                            "Rate how well this CV matches the job "
+                            "requirements overall."
+                        ),
+                        "criteria": criteria,
+                    }
+                },
+            )
+        except Exception:
+            return None
+        if not answers:
+            return None
+        picked = get_score(answers, "cv_fit_score")
+        if picked is None:
+            return None
+        index, confidence = picked
+        if not (0.0 <= index <= 9.0):
+            return None
+        return index + 1.0, confidence
 
     def _format_requirements(self, job_analysis: Dict[str, Any]) -> str:
         """Extract a human-readable requirements summary from job_analysis."""

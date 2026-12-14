@@ -33,6 +33,9 @@ Error class decides fate, uniformly across agents:
 - **No fabricated scores:** HiringManager filtered/defaulted scores set `parse_error=True` so the CV loop stops (partial result) instead of revising against a neutral 5.0.
 - **On-demand backgrounds:** InterviewPrep bg does not persist/cache degraded results (broadcasts error; client retries). HiringOutreach bg persists labeled degraded results but does not cache them.
 
+## Decision model (advisory, off by default)
+Self-hosted SystemOne-style client `utils/decision_client.py` (`decide()` never raises; `get_choice`/`get_noul`/`get_score`; score criteria are 2–10 level names, answer is weighted level index + confidence). Modes from settings: `off` (default, zero calls) → `shadow` (log agreement only) → `active` (accept only at/above `decision_min_confidence`, cross-checked where paired). Callers: Company Research employer disambiguation (choice+noul cross-check; over-limit state returns None → LLM step — never silently truncate state), Profile Matching ambiguous-location refinement (exact facts never model-decided), HiringManager CV score pilot (score question over 10 levels → 1–10; active replaces only the score, LLM strengths/gaps kept, `decision_score_used` flagged). Any failure falls back to the existing LLM/deterministic path.
+
 ## Company Research invariants (detail in `agents/company_research.py` + `workflows/state_schema.py`)
 - Usable-company-name gate (`_has_usable_company_name`): unnamed postings use the formatted job context, never a hallucinated employer; disambiguation (domain/industry/location) feeds the cache key (`caching-redis.mdc`).
 - Stored shape is the flat dataclass in `state_schema.py` (`key_products`, `application_insights`, `typical_interview_process`, flat `market_position`, industry/headquarters/leadership/competitors, `confidence_assessment`) — LLM prompt keys ≠ stored shape; `application_tips`/`funding_stage` do not exist.

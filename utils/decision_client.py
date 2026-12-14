@@ -271,3 +271,31 @@ def get_noul(answers: Dict[str, Any], question_id: str) -> Optional[float]:
     if not isinstance(answer, dict):
         return None
     return _probability(answer.get("noul"))
+
+
+def get_score(
+    answers: Dict[str, Any], question_id: str
+) -> Optional[Tuple[float, float]]:
+    """Return ``(level_index_score, confidence)`` for a score answer.
+
+    SystemOne score answers carry a probability-weighted level index
+    (0-based over the question's ``criteria`` levels) and a confidence
+    in [0, 1]. Callers map the index onto their own scale and must
+    validate it against the number of levels they sent.
+
+    Returns:
+        Tuple of (score, confidence), or ``None`` when invalid.
+    """
+    answer = answers.get(question_id)
+    if not isinstance(answer, dict):
+        return None
+    raw = answer.get("score")
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    score = float(raw)
+    if not (0.0 <= score == score and score != float("inf")):
+        return None
+    confidence = _probability(answer.get("confidence"))
+    if confidence is None:
+        return None
+    return score, confidence
