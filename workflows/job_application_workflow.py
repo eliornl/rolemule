@@ -3,15 +3,15 @@ Main LangGraph workflow orchestrator for RoleMule.
 
 One compiled graph (see ``_build_graph_builder``):
 
-    START -> job_analyzer -> profile_matching -> gate_pause
-                                                      |
-                                        gate triggered +-> gate_wait (interrupt)
-                                                      |            |
-                                                      +------------+-- resume --> company_research
-                                                                           \- stays paused (DB: awaiting_confirmation)
-    company_research --auto_generate--> [resume_advisor || cover_letter_writer] -> documents_join
-                     \- deferred -----> documents_offer -> documents_wait (interrupt)
-                                                                                 \- resume --> fan-out above
+    START -> job_analyzer -> [profile_matching || company_research] -> gate_pause (join)
+                                                                           |
+                                                                 gate triggered +-> gate_wait (interrupt)
+                                                                           |            |
+                                                                           +------------+-- resume --> docs fan-out / offer below
+                                                                                        \- stays paused (DB: awaiting_confirmation)
+    gate continue --auto_generate--> [resume_advisor || cover_letter_writer] -> documents_join
+                  \- deferred -----> documents_offer -> documents_wait (interrupt)
+                                                                              \- resume --> fan-out above
 
 Any agent failure routes to ``error_handler``, which clears all agent
 outputs (no partial results) and marks the workflow failed.
@@ -183,6 +183,35 @@ async def delete_session_checkpoint(session_id: str) -> bool:
     return bool(await delete_session_checkpoints([session_id]))
 
 
+async def get_session_checkpoint(session_id: str) -> Optional[Dict[str, Any]]:
+    """Return the latest checkpoint snapshot for a session, or None.
+
+    Read-only (data export): opens the saver, fetches the current tuple
+    for ``thread_id == session_id``, and returns plain fields. Channel
+    values may contain non-JSON types — callers serialize with
+    ``default=str``.
+    """
+    checkpoint_file = get_data_dir() / "checkpoints.db"
+    if not checkpoint_file.exists():
+        return None
+    try:
+        async with _open_checkpoint_saver() as saver:
+            tup = await saver.aget_tuple(
+                {"configurable": {"thread_id": str(session_id)}}
+            )
+        if tup is None or not tup.checkpoint:
+            return None
+        checkpoint = tup.checkpoint
+        return {
+            "checkpoint_id": checkpoint.get("id"),
+            "timestamp": checkpoint.get("ts"),
+            "channel_values": checkpoint.get("channel_values") or {},
+        }
+    except Exception as exc:
+        logger.debug('Checkpoint read skipped: %s', sanitize_log_value(exc), exc_info=True)
+        return None
+
+
 # =============================================================================
 # WORKFLOW CLASS
 # =============================================================================
@@ -295,9 +324,13 @@ class JobApplicationWorkflow:
     def _build_graph_builder(self) -> StateGraph:
         """Build the one application graph (uncompiled).
 
-        Flow: analyzer -> matcher -> gate_pause -> [gate_wait interrupt] ->
-        research -> docs fan-out (parallel) -> documents_join. Deferred
-        document generation goes through documents_offer -> documents_wait.
+        Flow: analyzer -> [matcher || research] -> gate_pause (join) ->
+        [gate_wait interrupt] -> docs fan-out (parallel) -> documents_join.
+        Deferred document generation goes through documents_offer ->
+        documents_wait. Both parallel joins (gate_pause, documents_join)
+        are unconditional-edge fan-ins whose routers fail the run unless
+        every branch completed — routing a failed branch straight to the
+        error handler would race the join (probe-verified).
         """
         builder: StateGraph = StateGraph(WorkflowState, context_schema=WorkflowContext)
 
@@ -315,49 +348,44 @@ class JobApplicationWorkflow:
 
         builder.add_edge(START, NodeName.JOB_ANALYZER.value)
 
-        # Job Analyzer -> Profile Matching (or error)
+        # Job Analyzer -> fan out to Profile Matching + Company Research,
+        # or terminal failure. The router returns a *list* of keys so both
+        # branches start in the same super-step.
         builder.add_conditional_edges(
             NodeName.JOB_ANALYZER.value,
             self._route_after_job_analysis,
             {
-                "success": NodeName.PROFILE_MATCHING.value,
+                "pair_profile_matching": NodeName.PROFILE_MATCHING.value,
+                "pair_company_research": NodeName.COMPANY_RESEARCH.value,
                 "error": NodeName.ERROR_HANDLER.value,
             },
         )
 
-        # Profile Matching -> Gate or terminal failure (no partial results)
-        builder.add_conditional_edges(
-            NodeName.PROFILE_MATCHING.value,
-            self._route_after_profile_matching,
-            {
-                "success": "gate_pause",
-                "error": NodeName.ERROR_HANDLER.value,
-            },
-        )
+        # Profile Matching + Company Research join at gate_pause (mirrors
+        # the documents_join pattern below): unconditional edges in, and
+        # _route_gate_decision fails the run unless both branches completed
+        # (routing a failed branch directly to error_handler would race
+        # the still-running sibling branch into the gate — probe-verified).
+        builder.add_edge(NodeName.PROFILE_MATCHING.value, "gate_pause")
+        builder.add_edge(NodeName.COMPANY_RESEARCH.value, "gate_pause")
 
-        # Gate Pause -> wait for the user (interrupt) or straight to research
+        # Gate Pause -> wait for the user (interrupt), run research for
+        # legacy pre-research pauses, fan out to documents, defer documents,
+        # or fail terminally. The router returns a *list* of keys to fan
+        # out to both doc branches when auto-generating.
         builder.add_conditional_edges(
             "gate_pause",
             self._route_gate_decision,
             {
-                "continue": NodeName.COMPANY_RESEARCH.value,
-                "await_confirmation": "gate_wait",
-            },
-        )
-        # gate_wait / documents_wait route via Command(goto=...) — no edges.
-
-        # Company Research -> documents fan-out, deferred-docs offer, or failure.
-        # The router returns a *list* of keys to fan out to both doc branches.
-        builder.add_conditional_edges(
-            NodeName.COMPANY_RESEARCH.value,
-            self._route_after_company_research,
-            {
                 "error": NodeName.ERROR_HANDLER.value,
+                "research": NodeName.COMPANY_RESEARCH.value,
+                "await_confirmation": "gate_wait",
                 "documents_resume": Agent.RESUME_ADVISOR.value,
                 "documents_cover": Agent.COVER_LETTER_WRITER.value,
                 "offer_documents": "documents_offer",
             },
         )
+        # gate_wait / documents_wait route via Command(goto=...) — no edges.
 
         builder.add_edge("documents_offer", "documents_wait")
 
@@ -959,7 +987,11 @@ class JobApplicationWorkflow:
     async def _profile_matching_node(
         self, state: WorkflowState, runtime: Runtime[WorkflowContext]
     ) -> Dict[str, Any]:
-        """Execute profile matching to align user qualifications with job requirements."""
+        """Execute profile matching to align user qualifications with job requirements.
+
+        Parallel branch (runs alongside company_research): save_state=False;
+        gate_pause persists the merged state once both branches have joined.
+        """
         return await self._execute_agent_node(
             state,
             runtime,
@@ -967,6 +999,7 @@ class JobApplicationWorkflow:
             self.profile_matching,
             AGENT_CONFIG[Agent.PROFILE_MATCHING.value],
             result_key="profile_matching",
+            save_state=False,
         )
 
     @staticmethod
@@ -1010,7 +1043,20 @@ class JobApplicationWorkflow:
         Side effects live here (not in ``gate_wait``) so the interrupt node
         contains nothing but the ``interrupt()`` call — resume replays only
         that node, never the broadcasts/saves.
+
+        This node is also the join for the parallel profile_matching /
+        company_research branches (both save_state=False): it persists the
+        merged state once, on both the gated and passed paths. A failed
+        branch short-circuits here — ``_route_gate_decision`` routes the
+        run to the error handler without spurious gate saves/broadcasts.
         """
+        agent_status = state.get("agent_status") or {}
+        if (
+            agent_status.get(Agent.PROFILE_MATCHING.value) == AgentStatus.FAILED
+            or agent_status.get(Agent.COMPANY_RESEARCH.value) == AgentStatus.FAILED
+        ):
+            return {}
+
         profile_result = state.get("profile_matching", {})
         if not profile_result:
             # If profile matching failed, continue anyway (no gate)
@@ -1021,11 +1067,13 @@ class JobApplicationWorkflow:
 
         logger.info('Gate decision check: recommendation=%s, overall_fit=%s, threshold=%s', sanitize_log_value(recommendation), sanitize_log_value(overall_fit), sanitize_log_value(gate_threshold))
 
-        # Gate decision logic
+        # Gate decision logic. A prior gate decision (user already approved
+        # at gate_wait and research ran on the way back through here for
+        # legacy pauses) never re-triggers the pause.
         should_gate = (
             overall_fit < gate_threshold
             or recommendation in GATE_RECOMMENDATIONS
-        )
+        ) and not state.get("gate_decision_made")
 
         # Get user_id for WebSocket broadcasts
         user_id = str(state.get("user_id", ""))
@@ -1033,7 +1081,10 @@ class JobApplicationWorkflow:
 
         if should_gate:
             logger.info('GATE TRIGGERED: Low match score (%s) or weak recommendation (%s). Awaiting user confirmation.', sanitize_log_value(overall_fit), sanitize_log_value(recommendation))
-            update: Dict[str, Any] = {"workflow_status": WorkflowStatus.AWAITING_CONFIRMATION}
+            update: Dict[str, Any] = {
+                "workflow_status": WorkflowStatus.AWAITING_CONFIRMATION,
+                "gate_decision_made": True,
+            }
             await self._save_workflow_state(self._apply_update(state, update))
 
             # Broadcast gate decision via WebSocket
@@ -1046,6 +1097,9 @@ class JobApplicationWorkflow:
             return update
 
         logger.info('GATE PASSED: Good match score (%s) and positive recommendation (%s). Continuing workflow.', sanitize_log_value(overall_fit), sanitize_log_value(recommendation))
+
+        # Persist both parallel branches' results (they run save_state=False).
+        await self._save_workflow_state(self._apply_update(state, {}))
 
         # Broadcast phase change via WebSocket
         await broadcast_phase_change(
@@ -1068,10 +1122,33 @@ class JobApplicationWorkflow:
             {"match_score": overall_fit, "recommendation": recommendation}
         )
         if approved:
-            return Command(
-                goto=NodeName.COMPANY_RESEARCH.value,
-                update={"workflow_status": WorkflowStatus.IN_PROGRESS},
-            )
+            approved_update: Dict[str, Any] = {
+                "workflow_status": WorkflowStatus.IN_PROGRESS,
+                "gate_decision_made": True,
+            }
+            agent_status = state.get("agent_status") or {}
+            research_status = agent_status.get(Agent.COMPANY_RESEARCH.value)
+            if research_status == AgentStatus.FAILED:
+                return Command(
+                    goto=NodeName.ERROR_HANDLER.value, update=approved_update
+                )
+            if research_status != AgentStatus.COMPLETED:
+                # Legacy pause from before research ran ahead of the gate:
+                # research now edges into gate_pause, which then continues
+                # to the documents fan-out/offer.
+                return Command(
+                    goto=NodeName.COMPANY_RESEARCH.value, update=approved_update
+                )
+            prefs = state.get("workflow_preferences") or {}
+            if prefs.get("auto_generate_documents", False):
+                return Command(
+                    goto=[
+                        Agent.RESUME_ADVISOR.value,
+                        Agent.COVER_LETTER_WRITER.value,
+                    ],
+                    update=approved_update,
+                )
+            return Command(goto="documents_offer", update=approved_update)
         update: Dict[str, Any] = {"workflow_status": WorkflowStatus.AWAITING_CONFIRMATION}
         await self._save_workflow_state(self._apply_update(state, update))
         return Command(goto=END, update=update)
@@ -1079,7 +1156,11 @@ class JobApplicationWorkflow:
     async def _company_research_node(
         self, state: WorkflowState, runtime: Runtime[WorkflowContext]
     ) -> Dict[str, Any]:
-        """Execute company research to gather organizational context and insights."""
+        """Execute company research to gather organizational context and insights.
+
+        Parallel branch (runs alongside profile_matching): save_state=False;
+        gate_pause persists the merged state once both branches have joined.
+        """
         return await self._execute_agent_node(
             state,
             runtime,
@@ -1087,6 +1168,7 @@ class JobApplicationWorkflow:
             self.company_research,
             AGENT_CONFIG[Agent.COMPANY_RESEARCH.value],
             result_key="company_research",
+            save_state=False,
         )
 
     async def _documents_offer_node(self, state: WorkflowState) -> Dict[str, Any]:
@@ -1260,28 +1342,56 @@ class JobApplicationWorkflow:
     # ROUTING FUNCTIONS
     # =========================================================================
 
-    def _route_after_job_analysis(self, state: WorkflowState) -> str:
-        """Route workflow after job analysis completion."""
+    def _route_after_job_analysis(self, state: WorkflowState) -> list:
+        """Route after job analysis: fan out to profile matching + company
+        research (list), or fail terminally."""
         if state["agent_status"]["job_analyzer"] == AgentStatus.COMPLETED:
-            return "success"
-        else:
-            return "error"
+            return ["pair_profile_matching", "pair_company_research"]
+        return "error"
 
     def _route_after_profile_matching(self, state: WorkflowState) -> str:
-        """Route after profile matching — any failure ends the workflow with no partial data."""
+        """Route after profile matching — any failure ends the workflow with no partial data.
+
+        No longer wired in the graph (matching joins unconditionally at
+        gate_pause, whose router applies the same failure rule — see
+        ``_build_graph_builder``). Kept for existing callers/tests.
+        """
         if state["agent_status"].get(Agent.PROFILE_MATCHING.value) == AgentStatus.COMPLETED:
             return "success"
         return "error"
 
-    def _route_gate_decision(self, state: WorkflowState) -> str:
-        """Route workflow based on gate decision."""
+    def _route_gate_decision(self, state: WorkflowState):
+        """Route after the gate join (profile_matching + company_research).
+
+        Any failed branch fails the run; a triggered gate pauses; otherwise
+        fan out to documents (auto) or defer them — the auto/deferred logic
+        formerly in ``_route_after_company_research``, now applied here
+        since research already ran before the gate. A not-yet-run research
+        branch (legacy seeded pauses) runs first and re-enters this router
+        via gate_pause.
+        """
+        agent_status = state.get("agent_status") or {}
+        if (
+            agent_status.get(Agent.PROFILE_MATCHING.value) == AgentStatus.FAILED
+            or agent_status.get(Agent.COMPANY_RESEARCH.value) == AgentStatus.FAILED
+        ):
+            return "error"
         if state.get("workflow_status") == WorkflowStatus.AWAITING_CONFIRMATION:
             return "await_confirmation"
-        else:
-            return "continue"
+        if agent_status.get(Agent.COMPANY_RESEARCH.value) != AgentStatus.COMPLETED:
+            return "research"
+        prefs = state.get("workflow_preferences") or {}
+        if prefs.get("auto_generate_documents", False):
+            return ["documents_resume", "documents_cover"]
+        return "offer_documents"
 
     def _route_after_company_research(self, state: WorkflowState) -> list:
-        """Route after company research: fail fast, fan out to documents, or defer."""
+        """Route after company research: fail fast, fan out to documents, or defer.
+
+        No longer wired from the research node (research now joins at
+        gate_pause); the auto/deferred logic lives in
+        ``_route_gate_decision``. Kept for existing callers/tests.
+        """
         if state["agent_status"].get(Agent.COMPANY_RESEARCH.value) != AgentStatus.COMPLETED:
             return "error"
         prefs = state.get("workflow_preferences") or {}
@@ -1443,6 +1553,58 @@ class JobApplicationWorkflow:
 
                 await self.db.commit()
                 logger.debug('Updated workflow session: %s', sanitize_log_value(session_id))
+
+                # Best-effort status-cache population in the exact shape the
+                # /status endpoint caches, so polls can skip the DB row.
+                try:
+                    from api.workflow import STATUS_DISPLAY_MAP
+                    from utils.cache import cache_workflow_state
+                    from utils.json_utils import isoformat_utc
+
+                    _statuses = {
+                        agent: status.value if hasattr(status, "value") else str(status)
+                        for agent, status in (state.get("agent_status") or {}).items()
+                    }
+                    _completed_agents = [
+                        name for name, value in _statuses.items() if value == "completed"
+                    ]
+                    _current_agent = state.get("current_agent")
+                    _current_phase = state.get("current_phase")
+                    await cache_workflow_state(session_id, {
+                        "session_id": str(session_id),
+                        "user_id": str(state.get("user_id")),
+                        "status": wf_status_raw,
+                        "status_display": STATUS_DISPLAY_MAP.get(
+                            wf_status_norm, wf_status_norm
+                        ),
+                        "current_phase": (
+                            _current_phase.value
+                            if hasattr(_current_phase, "value")
+                            else _current_phase
+                        ),
+                        "current_agent": (
+                            _current_agent.value
+                            if hasattr(_current_agent, "value")
+                            else _current_agent
+                        ),
+                        "agent_status": _statuses,
+                        "completed_agents": _completed_agents,
+                        "error_messages": list(state.get("error_messages") or []),
+                        "progress_percentage": (
+                            100
+                            if wf_status_norm == "analysis_complete"
+                            else int((len(_completed_agents) / 5) * 100)
+                        ),
+                        "started_at": isoformat_utc(workflow_session.created_at),
+                        "completed_at": (
+                            isoformat_utc(workflow_session.updated_at)
+                            if wf_status_norm in ("completed", "failed")
+                            else None
+                        ),
+                        "agent_durations": dict(state.get("agent_durations") or {}),
+                    })
+                except Exception:
+                    pass  # best-effort cache only; never break state saves
             else:
                 logger.debug('Workflow session not found for update: %s', sanitize_log_value(session_id))
 

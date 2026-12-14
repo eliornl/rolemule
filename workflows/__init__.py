@@ -18,6 +18,7 @@ from .job_application_workflow import (
     delete_session_checkpoint,
     delete_session_checkpoints,
     get_initialized_workflow,
+    get_session_checkpoint,
 )
 
 __all__ = [
@@ -30,5 +31,6 @@ __all__ = [
     "JobApplicationWorkflow",
     "delete_session_checkpoint",
     "delete_session_checkpoints",
+    "get_session_checkpoint",
     "get_initialized_workflow",
 ]

@@ -32,8 +32,6 @@ from utils.cache import (
     invalidate_user_llm_cache,
     invalidate_workflow_state,
     check_rate_limit,
-    get_rate_limit_remaining,
-    increment_rate_limit,
 )
 from utils.encryption import (
     encrypt_api_key,
@@ -1037,11 +1035,17 @@ async def parse_resume_endpoint(
 
         logger.info('Parsing resume for user %s: %s (%d bytes)', sanitize_log_value(current_user.get("id")), sanitize_log_value(resume.filename), len(content))
 
-        parsed_data = await parse_resume_from_file(
+        # parse_resume_from_file is async: to_thread returns its coroutine
+        # (or a plain dict if the callee ever becomes sync), so unwrap either.
+        _parsed_or_coro = await asyncio.to_thread(
+            parse_resume_from_file,
             content,
             resume.filename,
             user_api_key=user_api_key,
             llm_provider=llm_ctx.provider,
+        )
+        parsed_data = (
+            await _parsed_or_coro if hasattr(_parsed_or_coro, "__await__") else _parsed_or_coro
         )
 
         try:
@@ -2549,105 +2553,189 @@ async def export_user_data(
     db: AsyncSession = Depends(get_database),
 ):
     """
-    Export all user data in JSON format for GDPR compliance (Right to Data Portability).
-    
-    Returns a JSON file containing:
-    - Account information
-    - Profile data
-    - Job applications
-    - Workflow sessions and results
-    
-    This endpoint supports the GDPR right to data portability.
+    Export all user data as a streamed JSON download (GDPR portability).
+
+    Sections: account, profile, applications, workflow sessions, resume
+    (metadata + base64 file content), personal-access-token metadata
+    (never token hashes), and checkpoint state for paused sessions.
+    Encrypted BYOK keys are excluded by design (they are credentials,
+    not data; re-enter them after an import). Rate-limited to 5/hour
+    per user in every mode.
     """
-    from fastapi.responses import Response
+    import base64
+    import json
+
+    from fastapi.responses import StreamingResponse
     from models.database import (
+        PersonalAccessToken,
         User,
         UserProfile as UserProfileModel,
+        UserResumeAsset,
     )
-    import json
+
     try:
         user_id = get_user_id_from_token(current_user)
-        settings = get_settings()
-        export_identifier = f"export_data:{user_id}"
-        export_limit = 5
-        export_window = 3600
 
-        if settings.is_production:
-            remaining = await get_rate_limit_remaining(export_identifier, export_limit)
-            if remaining <= 0:
-                raise rate_limit_error(
-                    "Too many export requests. Please try again later.",
-                    retry_after=export_window,
-                )
+        is_allowed, _remaining = await check_rate_limit(
+            identifier=f"export_data:{user_id}",
+            limit=5,
+            window_seconds=3600,
+        )
+        if not is_allowed:
+            raise rate_limit_error(
+                "Too many export requests. Please try again later.",
+                retry_after=3600,
+            )
 
-        # Get user data
         result = await db.execute(select(User).where(User.id == user_id))
         user = result.scalar_one_or_none()
-
         if not user:
             raise not_found_error("User not found")
 
-        # Get user profile
         result = await db.execute(
             select(UserProfileModel).where(UserProfileModel.user_id == user_id)
         )
         user_profile = result.scalar_one_or_none()
 
-        # Get all job applications
         result = await db.execute(
             select(JobApplication).where(JobApplication.user_id == user_id)
         )
         applications = result.scalars().all()
 
-        # Get all workflow sessions
         result = await db.execute(
             select(WorkflowSession).where(WorkflowSession.user_id == user_id)
         )
         workflow_sessions = result.scalars().all()
 
-        # Compile export data
-        export_data = {
-            "export_info": {
-                "exported_at": datetime.now(timezone.utc).isoformat(),
-                "export_version": "1.0",
-                "user_id": str(user_id),
-            },
-            "account": {
-                "email": user.email,
-                "full_name": user.full_name,
-                "auth_method": user.auth_method,
-                "profile_completed": user.profile_completed,
-                "has_google_linked": user.google_id is not None,
-                "created_at": isoformat_utc(user.created_at),
-                "updated_at": isoformat_utc(user.updated_at),
-                "last_login": isoformat_utc(user.last_login),
-            },
-            "profile": user_profile.to_dict() if user_profile else None,
-            "applications": [app.to_dict() for app in applications],
-            "workflow_sessions": [session.to_dict() for session in workflow_sessions],
-            "statistics": {
-                "total_applications": len(applications),
-                "total_workflow_sessions": len(workflow_sessions),
-            },
+        result = await db.execute(
+            select(UserResumeAsset).where(UserResumeAsset.user_id == user_id)
+        )
+        resume_asset = result.scalar_one_or_none()
+
+        result = await db.execute(
+            select(PersonalAccessToken)
+            .where(PersonalAccessToken.user_id == user_id)
+            .order_by(PersonalAccessToken.created_at)
+        )
+        personal_access_tokens = result.scalars().all()
+
+        account_section = {
+            "email": user.email,
+            "full_name": user.full_name,
+            "auth_method": user.auth_method,
+            "profile_completed": user.profile_completed,
+            "has_google_linked": user.google_id is not None,
+            "created_at": isoformat_utc(user.created_at),
+            "updated_at": isoformat_utc(user.updated_at),
+            "last_login": isoformat_utc(user.last_login),
+        }
+        application_dicts = [app.to_dict() for app in applications]
+        session_dicts = [session.to_dict() for session in workflow_sessions]
+        paused_session_ids = [
+            str(session.session_id)
+            for session in workflow_sessions
+            if session.workflow_status
+            in ("awaiting_confirmation", "analysis_complete")
+        ]
+        token_dicts = [
+            {
+                "id": str(token.id),
+                "name": token.name,
+                "token_prefix": token.token_prefix,
+                "created_at": isoformat_utc(token.created_at),
+                "last_used_at": isoformat_utc(token.last_used_at),
+                "expires_at": isoformat_utc(token.expires_at),
+                "revoked_at": isoformat_utc(token.revoked_at),
+            }
+            for token in personal_access_tokens
+        ]
+
+        resume_meta: Optional[Dict[str, Any]] = None
+        resume_b64: Optional[str] = None
+        if resume_asset is not None:
+            resume_meta = {
+                "original_filename": resume_asset.original_filename,
+                "mime_type": resume_asset.mime_type,
+                "byte_size": resume_asset.byte_size,
+                "created_at": isoformat_utc(resume_asset.created_at),
+                "updated_at": isoformat_utc(resume_asset.updated_at),
+            }
+            try:
+                resume_path = resume_absolute_path(
+                    settings.user_resume_storage_dir,
+                    resume_asset.storage_relative_path,
+                )
+                if resume_path.exists():
+                    resume_b64 = base64.b64encode(resume_path.read_bytes()).decode("ascii")
+            except Exception as resume_err:
+                logger.warning(
+                    "Export: resume file unreadable, metadata only: %s",
+                    sanitize_log_value(resume_err),
+                    exc_info=True,
+                )
+
+        info_section = {
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "export_version": "2.0",
+            "user_id": str(user_id),
+            "notes": (
+                "Encrypted API keys are excluded (credentials, not data). "
+                "workflow_checkpoints contains latest LangGraph state for "
+                "paused sessions only."
+            ),
         }
 
-        # Create JSON file
-        json_content = json.dumps(export_data, indent=2, default=str)
-        
-        filename = f"rolemule-export-{datetime.now(timezone.utc).strftime('%Y-%m-%d')}.json"
-        
         masked_email = mask_email(str(user.email))
         logger.info('User data exported for: %s', sanitize_log_value(masked_email))
 
-        if settings.is_production:
-            await increment_rate_limit(export_identifier, export_window)
-        
-        return Response(
-            content=json_content.encode('utf-8'),
+        async def _chunks():
+            yield '{"export_info": ' + json.dumps(info_section, default=str)
+            yield ', "account": ' + json.dumps(account_section, default=str)
+            yield ', "profile": ' + json.dumps(
+                user_profile.to_dict() if user_profile else None, default=str
+            )
+            yield ', "applications": ['
+            for idx, item in enumerate(application_dicts):
+                yield (", " if idx else "") + json.dumps(item, default=str)
+            yield '], "workflow_sessions": ['
+            for idx, item in enumerate(session_dicts):
+                yield (", " if idx else "") + json.dumps(item, default=str)
+            yield '], "resume": '
+            if resume_meta is None:
+                yield "null"
+            elif resume_b64 is None:
+                yield json.dumps({**resume_meta, "content_base64": None}, default=str)
+            else:
+                yield '{"metadata": ' + json.dumps(resume_meta, default=str) + ', "content_base64": "'
+                for off in range(0, len(resume_b64), 65536):
+                    yield resume_b64[off : off + 65536]
+                yield '"}'
+            yield ', "personal_access_tokens": ' + json.dumps(token_dicts, default=str)
+            yield ', "workflow_checkpoints": ['
+            from workflows.job_application_workflow import get_session_checkpoint
+
+            checkpoint_count = 0
+            for sid in paused_session_ids:
+                checkpoint = await get_session_checkpoint(sid)
+                if checkpoint is None:
+                    continue
+                yield (", " if checkpoint_count else "") + json.dumps(
+                    {"session_id": sid, **checkpoint}, default=str
+                )
+                checkpoint_count += 1
+            statistics = {
+                "total_applications": len(application_dicts),
+                "total_workflow_sessions": len(session_dicts),
+                "total_personal_access_tokens": len(token_dicts),
+                "workflow_checkpoints": checkpoint_count,
+            }
+            yield '], "statistics": ' + json.dumps(statistics, default=str) + "}"
+
+        filename = f"rolemule-export-{datetime.now(timezone.utc).strftime('%Y-%m-%d')}.json"
+        return StreamingResponse(
+            _chunks(),
             media_type="application/json",
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}"',
-            },
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
     except HTTPException:

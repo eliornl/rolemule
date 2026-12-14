@@ -836,6 +836,64 @@ class TestAccountManagement:
             await _delete_user_data(uid)
 
     @pytest.mark.asyncio
+    async def test_export_includes_resume_tokens_and_sections(self, tmp_path, monkeypatch):
+        import base64
+
+        import api.profile as profile_module
+        from models.database import PersonalAccessToken
+
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        try:
+            monkeypatch.setattr(
+                profile_module.settings, "user_resume_storage_dir", str(tmp_path)
+            )
+            (tmp_path / "cv.pdf").write_bytes(b"%PDF-fake-content")
+            async with _NullSessionLocal() as db:
+                db.add(
+                    PersonalAccessToken(
+                        user_id=uid,
+                        name="cli-laptop",
+                        token_prefix="rm_pat_ab",
+                        token_hash="x" * 64,
+                    )
+                )
+                db.add(
+                    UserResumeAsset(
+                        user_id=uid,
+                        storage_relative_path="cv.pdf",
+                        original_filename="cv.pdf",
+                        mime_type="application/pdf",
+                        byte_size=17,
+                    )
+                )
+                await db.commit()
+            resp = await client.get(f"{BASE}/export")
+            assert resp.status_code == 200, resp.text
+            data = resp.json()
+            assert data["export_info"]["export_version"] == "2.0"
+            assert data["personal_access_tokens"][0]["name"] == "cli-laptop"
+            assert "token_hash" not in data["personal_access_tokens"][0]
+            assert data["resume"]["metadata"]["original_filename"] == "cv.pdf"
+            assert (
+                base64.b64decode(data["resume"]["content_base64"])
+                == b"%PDF-fake-content"
+            )
+            assert data["workflow_checkpoints"] == []
+            assert data["statistics"]["total_personal_access_tokens"] == 1
+        finally:
+            async with _NullSessionLocal() as db:
+                await db.execute(
+                    delete(PersonalAccessToken).where(
+                        PersonalAccessToken.user_id == uid
+                    )
+                )
+                await db.commit()
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
     async def test_clear_data_requires_confirm(self):
         uid, email = await _create_user_with_password()
         client = await _client_for(uid, email)
@@ -1149,22 +1207,16 @@ class TestProfileBranchCoverage:
         assert got.json().get("preferred_provider") is None
 
     @pytest.mark.asyncio
-    async def test_export_increments_rate_limit_in_production(
+    async def test_export_rate_limit_checked_in_all_modes(
         self, authed_client_with_user
     ):
-        from types import SimpleNamespace
-
-        increment = AsyncMock()
-        with (
-            patch(
-                "api.profile.get_settings",
-                return_value=SimpleNamespace(is_production=True, testing=False),
-            ),
-            patch("api.profile.increment_rate_limit", increment),
-        ):
+        """Export is rate-limited unconditionally (no server-mode gate)."""
+        check = AsyncMock(return_value=(True, 4))
+        with patch("api.profile.check_rate_limit", check):
             resp = await authed_client_with_user.get(f"{BASE}/export")
         assert resp.status_code == 200, resp.text
-        increment.assert_awaited_once()
+        check.assert_awaited_once()
+        assert check.await_args.kwargs["identifier"].startswith("export_data:")
 
     @pytest.mark.asyncio
     async def test_delete_account_resume_file_failure_tolerated(self):
