@@ -86,7 +86,7 @@ Standalone tools you can use any time — no job application needed:
 
 ## Quick Start
 
-One process. Data is a SQLite file in `./data`. No PostgreSQL, Redis, or PostHog.
+One process. Data is a SQLite file in `./data`. No PostgreSQL or Redis.
 
 **Docker** (any OS — needs [Docker Desktop](https://www.docker.com/products/docker-desktop/)). No clone, no `.env`:
 
@@ -179,9 +179,7 @@ Each user **must** pick an AI provider in **Settings → AI Setup** (`gemini`, `
 3. Paste your API key (Gemini / OpenAI / Anthropic / DeepSeek / GLM / Meta / Kimi / Hugging Face) — or choose Ollama for local inference
 4. Optionally pick a preferred model
 
-**Vertex AI (self-hosted admins):** set `USE_VERTEX_AI=true` so users do not need a personal key (Gemini path).
-
-**`LLM_PROVIDER` / server API keys** are for health checks and admin fallback only — they are **not** used as a substitute for user BYOK on generate paths (except Vertex).
+**`LLM_PROVIDER` / server API keys** are for health checks and admin fallback only — they are **not** used as a substitute for user BYOK on generate paths.
 
 See [`.env.local.example`](.env.local.example) and `.claude/rules/llm-integration.mdc`.
 
@@ -202,12 +200,12 @@ The extension appears in your Chrome toolbar. Browse jobs naturally. When you fi
 
 ## Highlights
 
-- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Google OAuth / SMTP / PostHog are optional.
+- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Google OAuth / SMTP are optional.
 - **Full profile system** — work experience, education, skills, career preferences (plus work authorization / resume for extension autofill); agents use your profile in every output.
-- **BYOK AI keys** — each user picks a provider and adds their own key via Settings (or uses Ollama / Vertex admin mode).
+- **BYOK AI keys** — each user picks a provider and adds their own key via Settings (or uses Ollama).
 - **Google OAuth** — optional "Continue with Google" alongside standard email/password.
 - **Multi-user ready** — JWT auth, personal access tokens for the CLI, encrypted key storage, rate limiting per user, soft delete.
-- **No analytics by default** — PostHog is disabled unless you explicitly enable it in `.env`.
+- **No analytics** — none built in; nothing leaves your machine except calls to the AI provider you pick.
 - **Data ownership** — everything lives in `./data/rolemule.db`. Delete that file and it's gone.
 
 ---
@@ -240,31 +238,6 @@ DISABLE_EMAIL_VERIFICATION=false       # require email verification on sign-up
 GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-client-secret
 ```
-
-### Analytics (PostHog)
-
-Disabled by default. To enable:
-
-1. Create a free project at [posthog.com](https://posthog.com)
-2. Add to `.env`:
-
-```bash
-POSTHOG_ENABLED=true
-POSTHOG_API_KEY=phc_your-api-key
-POSTHOG_HOST=https://us.i.posthog.com   # or your self-hosted instance
-```
-
-### Vertex AI (server admins)
-
-Use this if you have a Google Cloud project and want to use Vertex AI instead of per-user BYOK. End users skip personal keys when Vertex is enabled — otherwise they pick a provider and add their own key in **Settings → AI Setup**.
-
-```bash
-USE_VERTEX_AI=true
-VERTEX_AI_PROJECT=your-gcp-project-id
-VERTEX_AI_LOCATION=global   # required for gemini-3-* models (code default is global)
-```
-
-Requires [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials) (`gcloud auth application-default login`) or a service account in the environment.
 
 ---
 
@@ -336,7 +309,6 @@ No `.env` file is required: secrets are auto-generated into `<data>/secrets.json
 | `GOOGLE_CLIENT_ID` | _(empty)_ | Enables "Continue with Google" |
 | `SMTP_HOST` | _(empty)_ | Enables password-reset emails |
 | `DEBUG` | `false` | Set `true` only for local development |
-| `USE_VERTEX_AI` | `false` | Server-admin: use Google Cloud Vertex AI instead of a direct API key |
 
 Full reference with comments: [`.env.local.example`](.env.local.example)
 

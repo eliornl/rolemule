@@ -368,7 +368,7 @@ If the loop stops early because of API quota, RoleMule saves the best CV reached
 
 ### Requirements
 
-- A **provider + API key** in **Settings → AI Setup** (any cloud provider), or **Ollama** with no key, or Vertex AI if your instance operator enabled it
+- A **provider + API key** in **Settings → AI Setup** (any cloud provider), or **Ollama** with no key
 - A **completed workflow** for that application — if document generation was skipped, finish the workflow from the Cover Letter or Resume tab first
 
 ### Output and actions
@@ -474,7 +474,7 @@ Edit your basic information, work experience, skills, and career preferences.
 
 ### AI Setup
 
-Each user picks an AI provider and adds their own API key (bring-your-own-key). Local Ollama needs no key. Vertex AI is only available when the instance operator enables it server-side.
+Each user picks an AI provider and adds their own API key (bring-your-own-key). Local Ollama needs no key.
 
 1. Go to **Settings → AI Setup**
 2. Choose a provider: **Google Gemini**, **OpenAI**, **Anthropic**, **DeepSeek**, **GLM**, **Meta**, **Kimi**, **Hugging Face**, or **Ollama (local)**
@@ -573,7 +573,7 @@ A: Five AI agents run across four steps — the last two (Resume Advisor and Cov
 ### API Keys
 
 **Q: Do I need my own API key?**  
-A: Yes for cloud providers — add it under **Settings → AI Setup**. Ollama needs no key. If the operator enabled **Vertex AI** on the server, you don’t need a personal key.
+A: Yes for cloud providers — add it under **Settings → AI Setup**. Ollama needs no key.
 
 **Q: Is my API key secure?**  
 A: Yes. Keys are encrypted at rest using Fernet symmetric encryption and are never logged or returned by the API.

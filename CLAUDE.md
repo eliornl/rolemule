@@ -35,7 +35,7 @@ All detailed rules live in `.claude/rules/` (Cursor: `.cursor/rules/` symlink �
 | `.claude/rules/dashboard-home.mdc` | dashboard list — EXISTS visibility, stats formula, single-flight, WS/toast dedupe |
 | `.claude/rules/ui-application-detail.mdc` | application detail — 10 tabs, module map, header/company invariants, generate-vs-regenerate |
 | `.claude/rules/accessibility.mdc` | WCAG — current-state landmarks/headings + known-debt list, aria patterns |
-| `.claude/rules/analytics-consent-onboarding.mdc` | PostHog gating chain, consent semantics (two checks), onboarding init |
+| `.claude/rules/analytics-consent-onboarding.mdc` | Onboarding tour init (`analytics-consent-onboarding.mdc`; analytics/consent removed) |
 | `.claude/rules/chrome-extension.mdc` | extension — both submit paths, extraction/LinkedIn, autofill, dev/prod toggle |
 | `.claude/rules/adding-new-features.mdc` | checklists: endpoint, DB column, workflow agent, on-demand feature, preference |
 | `.claude/rules/settings-page.mdc` | settings tabs/deep-links, AI Setup pointers, three auto-save timers |

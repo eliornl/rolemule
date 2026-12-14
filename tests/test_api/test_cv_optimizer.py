@@ -1017,7 +1017,6 @@ class TestCvOptimizerExportHelpers:
             patch("api.cv_optimizer._run_cv_optimization_background", AsyncMock()),
         ):
             mock_settings.gemini_api_key = "server-key"
-            mock_settings.use_vertex_ai = False
             resp = await authed_client_with_user.post(f"{BASE}/{session_id}/start")
         assert resp.status_code == 202
 

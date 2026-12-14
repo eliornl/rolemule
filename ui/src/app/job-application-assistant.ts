@@ -943,12 +943,6 @@ export class JobApplicationAssistant {
      */
     async logout() {
         try {
-            // Track logout event before clearing session
-            // @ts-ignore
-            if (window.Analytics) {
-                // @ts-ignore
-                window.Analytics.trackLogout();
-            }
             // @ts-ignore
             window.eventBus?.emit(window.BusEvents?.AUTH_LOGOUT, { reason: 'user_initiated' });
             await this.apiCall('/auth/logout', 'POST');

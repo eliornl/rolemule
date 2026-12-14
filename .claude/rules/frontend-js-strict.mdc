@@ -12,10 +12,10 @@ Strict TS (`ui/tsconfig.json`: strict, noImplicitAny, strictNullChecks). **Impor
 | Need | Import from |
 |---|---|
 | `escapeHtml, decodeEntities, sanitizeLogValue, stripHtmlForAlert, validateRelativeRedirectPath` | `ui/src/shared/dom-security.ts` (globals installed for landing/legacy) |
-| `getAuthToken, logout, clearLocalStoragePreservingConsent, getApiBase, getLoginUrl, requireLogin, isAuthenticated, clearAuthStorage` | `ui/src/shared/auth.ts` |
+| `getAuthToken, logout, clearLocalStorage, getApiBase, getLoginUrl, requireLogin, isAuthenticated, clearAuthStorage` | `ui/src/shared/auth.ts` |
 | `showConfirm` (typed; logs + returns `null` if unavailable) | `ui/src/shared/confirm.ts` — impl `shared/confirm-modal-impl.ts`, entry `pages/confirm-modal.ts` |
 | `notify` | `ui/src/shared/notify.ts` (BusEvents first, `danger→error`; `role="alert"` + errors-never-auto-dismiss hold **only on the `#alertContainer` fallback path** — when `window.app.showNotification` exists it auto-removes everything incl. errors at 5s with no role) |
-| `APP_CONFIG` (`apiBase, loginUrl, posthogEnabled`) | `window.APP_CONFIG` (`base.html`) — no hardcoded URLs |
+| `APP_CONFIG` (`apiBase, loginUrl`) | `window.APP_CONFIG` (`base.html`) — no hardcoded URLs |
 
 Local variants still exist (auth-register's `showError/showSuccess/showInfo`, three feature `notify.ts` files) — known drift; dashboard-home imports shared `notify` (its local helper is `notifyReady`, not a re-implementation). New code uses shared; don't "fix" a page by copying its neighbor.
 API calls on dashboard pages: raw `fetch(\`${getApiBase()}/…\`, {headers: Authorization: Bearer …})`. `window.app`/`apiCall` exists **only on landing** (`pages/app.ts`); `shared/api.ts apiCall/apiJson` (401→clear+redirect, no refresh) currently has zero importers — don't present it as the pattern. Error payloads: check `message || detail || error`, and `error_code` where branching (e.g. `CFG_6001`).
@@ -32,7 +32,7 @@ Never native `confirm()/alert()/prompt()`. Use `showConfirm()` with options (`re
 ## DOM / state / events structure (dominant module shape)
 Most `pages/*.ts` entries are thin bootstraps (`readyState`/DOMContentLoaded guard, `requireLogin()`, feature init) delegating to feature dirs — **exceptions:** `dashboard-home.ts` is a 1,242-line monolith, `auth-register.ts`/`auth-login.ts` are large single files. Feature-dir structure varies: the full `state.ts`+`state-access.ts`+`dom.ts` trio exists in only 5 of 9 dirs (cv-optimizer, dashboard-settings, dashboard-tools, interview-prep, profile-setup); application-detail/hiring-outreach/mock-interview/onboarding have `state.ts` only. Timers: clear on teardown; the profile-setup page aborts its `pageAbortController` on `beforeunload`.
 - Logout (`data-action="logout"`): exists only in `navbar_dashboard.html` (dashboard page only); handlers in `pages/dashboard-home.ts` + `pages/help.ts`. Sub-pages (`navbar_subpage`) have no logout — don't add handlers where the button isn't rendered.
-- `localStorage.clear()` only via `clearLocalStoragePreservingConsent()` (preserves `cookie_consent`); targeted `removeItem` elsewhere (`auth-patterns.mdc`).
+- `localStorage.clear()` only via `clearLocalStorage()` (account deletion); targeted `removeItem` elsewhere (`auth-patterns.mdc`).
 - Password fields: clear after submit (`auth-login.ts` pattern).
 - `target="_blank"`: always `rel="noopener noreferrer"` (zero violations today — keep it that way).
 - `encodeURIComponent()` on URL/WS interpolations of user/URL-derived values (token, titles). Session/application ids are commonly interpolated raw in-tree (known inconsistency — encode in new code).

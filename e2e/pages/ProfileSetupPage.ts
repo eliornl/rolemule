@@ -122,7 +122,6 @@ export class ProfileSetupPage extends BasePage {
     if (await this.cityInput.isVisible({ timeout: 2000 }).catch(() => false)) {
       return;
     }
-    await this.handleCookieConsent();
     await this.page.waitForLoadState('domcontentloaded');
     // Skip handler is registered only after async loadUserData() in profile-setup.js
     await Promise.race([
@@ -139,14 +138,6 @@ export class ProfileSetupPage extends BasePage {
     await expect(skipBtn).toBeVisible({ timeout: 10000 });
     await skipBtn.click();
     await expect(this.cityInput).toBeVisible({ timeout: 15000 });
-  }
-  
-  /**
-   * Upload resume file
-   */
-  async uploadResume(filePath: string) {
-    await this.resumeFileInput.setInputFiles(filePath);
-    await this.waitForLoading();
   }
   
   /**
@@ -178,32 +169,6 @@ export class ProfileSetupPage extends BasePage {
   }
   
   /**
-   * Fill work experience (Step 2)
-   */
-  async fillWorkExperience(data: {
-    company: string;
-    title: string;
-    startDate: string;
-    endDate?: string;
-    isCurrent?: boolean;
-    description?: string;
-  }) {
-    await this.fillField(this.companyNameInput, data.company);
-    await this.fillField(this.jobTitleInput, data.title);
-    await this.fillField(this.startDateInput, data.startDate);
-    
-    if (data.isCurrent) {
-      await this.currentJobCheckbox.check();
-    } else if (data.endDate) {
-      await this.fillField(this.endDateInput, data.endDate);
-    }
-    
-    if (data.description) {
-      await this.fillField(this.jobDescriptionInput, data.description);
-    }
-  }
-  
-  /**
    * Add skills (Step 4 — Skills tab in setup.html)
    */
   async addSkills(skills: string[]) {
@@ -220,68 +185,11 @@ export class ProfileSetupPage extends BasePage {
   }
   
   /**
-   * Fill career preferences (Step 5)
-   */
-  async fillCareerPreferences(data: {
-    minSalary?: number;
-    maxSalary?: number;
-    remotePreference?: string;
-  }) {
-    // Wait for career preferences form to be visible
-    await expect(this.minSalaryInput).toBeVisible({ timeout: 10000 });
-    
-    if (data.minSalary !== undefined) {
-      await this.minSalaryInput.clear();
-      await this.minSalaryInput.fill(data.minSalary.toString());
-    }
-    if (data.maxSalary !== undefined) {
-      await this.maxSalaryInput.clear();
-      await this.maxSalaryInput.fill(data.maxSalary.toString());
-    }
-    
-    // Select required checkboxes using the checkbox input directly
-    // Job Types - select "Full-time"
-    await this.page.getByLabel('Full-time').check().catch(() => {});
-    
-    // Company Size - select "Medium (51-200 employees)"
-    await this.page.getByLabel(/Medium \(51-200/i).check().catch(() => {});
-    
-    // Work Arrangement - select based on preference or default to Remote
-    if (data.remotePreference) {
-      await this.page.getByLabel(data.remotePreference).check().catch(() => {});
-    } else {
-      await this.page.getByLabel('Remote').check().catch(() => {});
-    }
-    
-    // Travel preference - select "Minimal travel"
-    await this.page.getByLabel(/Minimal travel/i).check().catch(() => {});
-
-    // Work authorization (required since migration)
-    await this.page.locator('input[name="work-authorization"][value="has_work_authorization"]').check().catch(() => {});
-  }
-  
-  /**
    * Go to next step
    */
   async nextStep() {
     await this.nextButton.click();
     await this.page.waitForTimeout(500);
-  }
-  
-  /**
-   * Go to previous step
-   */
-  async previousStep() {
-    await this.backButton.click();
-    await this.page.waitForTimeout(500);
-  }
-  
-  /**
-   * Complete profile setup
-   */
-  async complete() {
-    await this.completeButton.click();
-    await this.waitForLoading();
   }
   
   /**
@@ -305,8 +213,6 @@ export class ProfileSetupPage extends BasePage {
     skills: string[];
   }) {
     // Handle cookie consent banner first
-    await this.handleCookieConsent();
-    
     await this.skipResumeUpload();
     
     // Step 1: Basic Info
@@ -351,12 +257,47 @@ export class ProfileSetupPage extends BasePage {
     await this.complete();
   }
   
-  /**
-   * Get current step number
-   */
-  async getCurrentStep(): Promise<number> {
-    const indicator = await this.progressIndicator.textContent();
-    const match = indicator?.match(/(\d+)/);
-    return match ? parseInt(match[1]) : 0;
+
+  async fillCareerPreferences(data: {
+    minSalary?: number;
+    maxSalary?: number;
+    remotePreference?: string;
+  }) {
+    // Wait for career preferences form to be visible
+    await expect(this.minSalaryInput).toBeVisible({ timeout: 10000 });
+    
+    if (data.minSalary !== undefined) {
+      await this.minSalaryInput.clear();
+      await this.minSalaryInput.fill(data.minSalary.toString());
+    }
+    if (data.maxSalary !== undefined) {
+      await this.maxSalaryInput.clear();
+      await this.maxSalaryInput.fill(data.maxSalary.toString());
+    }
+    
+    // Select required checkboxes using the checkbox input directly
+    // Job Types - select "Full-time"
+    await this.page.getByLabel('Full-time').check().catch(() => {});
+    
+    // Company Size - select "Medium (51-200 employees)"
+    await this.page.getByLabel(/Medium \(51-200/i).check().catch(() => {});
+    
+    // Work Arrangement - select based on preference or default to Remote
+    if (data.remotePreference) {
+      await this.page.getByLabel(data.remotePreference).check().catch(() => {});
+    } else {
+      await this.page.getByLabel('Remote').check().catch(() => {});
+    }
+    
+    // Travel preference - select "Minimal travel"
+    await this.page.getByLabel(/Minimal travel/i).check().catch(() => {});
+
+    // Work authorization (required since migration)
+    await this.page.locator('input[name="work-authorization"][value="has_work_authorization"]').check().catch(() => {});
+  }
+
+  async complete() {
+    await this.completeButton.click();
+    await this.waitForLoading();
   }
 }

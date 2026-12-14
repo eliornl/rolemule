@@ -742,7 +742,9 @@ async def start_workflow(
             if not matched_ext:
                 raise validation_error(f"File type not allowed. Allowed: {ALLOWED_FILE_EXTENSIONS}")
 
-            file_content = await job_file.read()
+            # Bounded read (limit+1) so an oversized upload is rejected
+            # without materializing the whole body in memory first.
+            file_content = await job_file.read(MAX_FILE_SIZE + 1)
             if len(file_content) > MAX_FILE_SIZE:
                 raise validation_error(f"File too large. Maximum size: {MAX_FILE_SIZE // (1024 * 1024)} MB")
 
@@ -1877,7 +1879,7 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
             # Notify clients that the workflow is resuming
             await broadcast_workflow_resumed(ws_user_id, session_id)
 
-            # Resolve per-user LLM credentials (BYOK / Ollama / Vertex)
+            # Resolve per-user LLM credentials (BYOK / Ollama)
             user_api_key = None
             if user_id:
                 try:

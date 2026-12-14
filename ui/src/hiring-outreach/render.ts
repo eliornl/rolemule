@@ -53,8 +53,7 @@ export async function checkApiKeyStatus(): Promise<void> {
     const data = (await res.json()) as Record<string, unknown>;
     const ready = !!(
       data.has_credentials ||
-      data.has_user_key ||
-      data.use_vertex_ai
+      data.has_user_key
     );
     setHasAiConfigured(ready);
     setApiKeyStatusLoaded(true);

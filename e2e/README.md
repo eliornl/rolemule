@@ -215,7 +215,7 @@ e2e/
 ```typescript
 import { setupAuth, setupAllMocks, setupProfileMocks, MOCK_JWT } from '../utils/api-mocks';
 
-// Inject a valid 3-part JWT + cookie_consent into localStorage
+// Inject a valid 3-part JWT into localStorage
 await setupAuth(page);
 
 // Also mock profile + applications + preferences API endpoints

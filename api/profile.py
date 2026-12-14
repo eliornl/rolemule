@@ -1024,7 +1024,7 @@ async def parse_resume_endpoint(
             except UnicodeDecodeError:
                 raise validation_error("TXT files must be UTF-8 encoded.")
 
-        # Resolve per-user LLM credentials (provider + BYOK / Ollama / Vertex)
+        # Resolve per-user LLM credentials (provider + BYOK / Ollama)
         from utils.llm_context import require_user_llm_context
 
         user_result = await db.execute(select(User).where(User.id == user_id))
@@ -1641,7 +1641,7 @@ class ApiKeyStatusResponse(BaseModel):
 
     has_user_key: bool = Field(
         ...,
-        description="Whether the user is ready to run LLM (BYOK/Ollama/Vertex)",
+        description="Whether the user is ready to run LLM (BYOK/Ollama)",
     )
     has_api_key: bool = Field(
         ...,
@@ -1650,13 +1650,6 @@ class ApiKeyStatusResponse(BaseModel):
     has_credentials: bool = Field(
         ...,
         description="True when resolve_user_llm_context is ready",
-    )
-    server_has_key: bool = Field(
-        ...,
-        description="True only when Vertex AI is enabled (admin escape hatch)",
-    )
-    use_vertex_ai: bool = Field(
-        False, description="Whether the server is using Vertex AI"
     )
     preferred_provider: Optional[str] = Field(
         None, description="User's chosen LLM provider, or null if unset"
@@ -1729,11 +1722,6 @@ async def get_api_key_status(
         prefs = await load_workflow_preferences(db, user_id)
         ctx = resolve_user_llm_context(user, prefs)
 
-        from config.settings import get_settings
-
-        settings = get_settings()
-        use_vertex_ai = bool(getattr(settings, "use_vertex_ai", False))
-
         providers_status: Dict[str, ProviderKeyStatus] = {}
         for pname in (
             "gemini",
@@ -1765,7 +1753,7 @@ async def get_api_key_status(
             prefs.preferred_provider if prefs else None
         )
         key_preview = None
-        if preferred and preferred != "ollama" and not use_vertex_ai:
+        if preferred and preferred != "ollama":
             key_preview = providers_status.get(
                 preferred, ProviderKeyStatus(has_key=False)
             ).key_preview
@@ -1774,8 +1762,6 @@ async def get_api_key_status(
             has_user_key=ctx.ready,
             has_api_key=ctx.ready,
             has_credentials=ctx.ready,
-            server_has_key=use_vertex_ai,
-            use_vertex_ai=use_vertex_ai,
             preferred_provider=preferred or None,
             key_preview=key_preview,
             providers=providers_status,

@@ -331,6 +331,43 @@ class TestStartWorkflowDirect:
                     )
 
     @pytest.mark.asyncio
+    async def test_start_file_read_is_bounded(self, wf_user_bundle):
+        """The upload must be read with an explicit size cap (limit+1), never
+        materialized whole before the size check."""
+        uid, email, user_dict = wf_user_bundle
+        seen_sizes: list[int] = []
+
+        class _RecordingUpload(UploadFile):
+            async def read(self, size: int = -1) -> bytes:
+                seen_sizes.append(size)
+                return await super().read(size)
+
+        from api.workflow import MAX_FILE_SIZE
+
+        upload = _RecordingUpload(
+            filename="job.txt", file=io.BytesIO(b"x" * (MAX_FILE_SIZE + 100))
+        )
+        with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
+             patch("config.settings.get_settings", return_value=_mock_settings()):
+            async with _NullSessionLocal() as db:
+                with pytest.raises(APIError):
+                    await start_workflow(
+                        background_tasks=BackgroundTasks(),
+                        response=Response(),
+                        request=None,
+                        job_file=upload,
+                        job_url=None,
+                        job_text=None,
+                        detected_title_form=None,
+                        detected_company_form=None,
+                        source_form=None,
+                        source_url_form=None,
+                        current_user=user_dict,
+                        db=db,
+                    )
+        assert seen_sizes == [MAX_FILE_SIZE + 1]
+
+    @pytest.mark.asyncio
     async def test_start_txt_invalid_utf8_upload(self, wf_user_bundle):
         uid, email, user_dict = wf_user_bundle
         upload = UploadFile(filename="job.txt", file=io.BytesIO(b"\xff\xfe"))
@@ -1212,7 +1249,7 @@ class TestWorkflowFinalLineCoverage:
         with patch("utils.redis_client.get_redis_client", AsyncMock(return_value=None)), \
              patch(
                  "config.settings.get_settings",
-                 return_value=_mock_settings(gemini_api_key=None, use_vertex_ai=False),
+                 return_value=_mock_settings(gemini_api_key=None),
              ):
             async with _NullSessionLocal() as db:
                 with pytest.raises(APIError) as exc:

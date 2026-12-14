@@ -2,7 +2,7 @@
 
 Command-line client for a running RoleMule server. Full API parity for auth, profile, workflows, applications, interview prep, CV optimization, career tools, extension autofill testing, and admin monitoring.
 
-**Status:** Merged / complete — 87 leaf commands, **368** mocked CLI tests + **6** ASGI integration tests.
+**Status:** Merged / complete — 88 leaf commands, **396** mocked CLI tests + **6** ASGI integration tests.
 
 ---
 
@@ -138,6 +138,8 @@ rolemule config set --base-url https://apply.example.com --format json
 | `auth register` | `POST /api/v1/auth/register` (does **not** save JWT) |
 | `auth verify-code --email EMAIL --code CODE` | `POST /api/v1/auth/verify-code` (saves JWT) |
 | `auth change-password` | `PUT /api/v1/auth/change-password` |
+| `auth forgot-password --email EMAIL` | `POST /api/v1/auth/forgot-password` (generic response — no account hints) |
+| `auth reset-password --token TOKEN` | `POST /api/v1/auth/reset-password` (token from reset email; new password prompted) |
 | `auth token set [--token TOKEN] [--from-stdin]` | Local only (paste, getpass, or stdin) |
 | `auth token show` | Local only (masked JWT) |
 | `auth token create --name LABEL [--expires-days N] [--save]` | `POST /api/v1/auth/tokens` (PAT shown once; `--save` writes to credentials) |
@@ -337,7 +339,7 @@ rolemule tools salary-coach --file offer.json --format json
 - Login once: `rolemule auth login` or `auth token set`
 - Global flags go **before** subcommands
 - Destructive commands need `--confirm` (account/data/application/resume/api-key deletes, maintenance toggles, etc.)
-- `422 CFG_6001` → configure AI (`profile api-key set --provider …`, `preferred_provider=ollama`, or Vertex)
+- `422 CFG_6001` → configure AI (`profile api-key set --provider …`, `preferred_provider=ollama`)
 
 ---
 
@@ -384,7 +386,7 @@ apcover SESSION_ID_FROM_OUTPUT ~/cover-letters/acme.md
 ## Testing
 
 ```bash
-make cli-test                              # pytest tests/test_cli/ (368 tests)
+make cli-test                              # pytest tests/test_cli/ (396 tests)
 pytest tests/test_cli_integration/ -v      # ASGI integration (6 tests; needs DATABASE_URL set)
 ./scripts/cli_smoke.sh                     # optional live server smoke
 ```

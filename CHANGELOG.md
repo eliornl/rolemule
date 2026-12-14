@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Removed
+
+#### PostHog analytics & cookie consent
+
+All PostHog analytics removed (self-hosted-only product surface): `POSTHOG_*` settings, the `ui/src/analytics/` + `ui/src/cookie-consent/` bundles and entries, the consent banner/modal, and the conditional PostHog CSP hosts. Nothing leaves the instance except calls to the user-selected AI provider. Existing `POSTHOG_*` env vars are now ignored.
+
+#### Vertex AI Gemini backend
+
+`USE_VERTEX_AI` / `VERTEX_AI_PROJECT` / `VERTEX_AI_LOCATION` removed. Gemini always runs via Google AI Studio with a BYOK (or server) API key; instances that relied on Vertex/ADC must add a Gemini API key per user in **Settings → AI Setup**. The `use_vertex_ai` / `server_has_key` fields are gone from the API-key status response.
+
 ## [2.1.0] - 2026-12-13
 
 ### Changed

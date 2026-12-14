@@ -7,11 +7,6 @@ declare global {
     APP_CONFIG?: {
       apiBase?: string;
       loginUrl?: string;
-      posthogEnabled?: boolean;
-    };
-    POSTHOG_CONFIG?: {
-      apiKey?: string;
-      apiHost?: string;
     };
     escapeHtml?: (str: string | null | undefined) => string;
     decodeEntities?: (str: string | null | undefined) => string;
@@ -41,8 +36,6 @@ declare global {
     BusEvents?: Record<string, string>;
     app?: import('./app/job-application-assistant').JobApplicationAssistant;
     Onboarding?: import('./onboarding/types').OnboardingController;
-    Analytics?: import('./analytics/types').AnalyticsModule;
-    CookieConsent?: import('./cookie-consent/types').CookieConsentModule;
     syncProfileCompletionFromApi?: () => Promise<boolean>;
     clearNavBadge?: () => void;
     logout?: () => void;

@@ -55,8 +55,6 @@ setup('global setup', async ({ page }) => {
   await registerPage.navigate();
   
   // Handle cookie consent if present
-  await registerPage.handleCookieConsent();
-  
   // Register the test user
   await registerPage.register({
     name: testUser.name,

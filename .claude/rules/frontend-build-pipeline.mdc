@@ -9,7 +9,7 @@ alwaysApply: false
 Canonical: `ui/package.json` scripts + `ui/vite.entries.json` + `Dockerfile`. (There is **no macOS-quarantine stripping** in any Makefile/Justfile target — older rule text claiming `make setup`/`build-frontend` handles Gatekeeper was false; `Makefile` build target is a bare `cd ui && npm run build`.)
 
 ## Pipeline
-`scripts/build-all.mjs`: legacy CSS via esbuild → Vite IIFE per entry in `vite.entries.json` (25 entries, all TS) → Vite manifest wins on merge. Built bundles: `ui/static/dist/js/<name>.<hash>.js` (hashed — never reference by bare name in templates; source pages are `ui/src/pages/<name>.ts`). `sourcemap: 'hidden'`.
+`scripts/build-all.mjs`: legacy CSS via esbuild → Vite IIFE per entry in `vite.entries.json` (23 entries, all TS) → Vite manifest wins on merge. Built bundles: `ui/static/dist/js/<name>.<hash>.js` (hashed — never reference by bare name in templates; source pages are `ui/src/pages/<name>.ts`). `sourcemap: 'hidden'`.
 
 ## Commands (`ui/package.json`)
 - `npm run build` — full dual pipeline. `make build-frontend` is the repo-level wrapper.

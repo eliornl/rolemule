@@ -12,7 +12,7 @@ Implementation: `main.py` `configure_middleware` + settings validators. This fil
 Standard set (e.g. `X-Content-Type-Options`, `X-Frame-Options`/frame protections, `Referrer-Policy`, `Permissions-Policy`, HSTS in production) — exact current list in `main.py` `security_headers_middleware`. Never weaken via page-level overrides.
 
 ## CSP (nonce-based; no `'unsafe-inline'` for script/style)
-Directives in `main.py` (read before editing — the list is long): `default-src 'self' blob:`, `script-src 'self' nonce-…`, `style-src 'self' nonce-…`, `font-src …`, `img-src 'self' data: https:`, `connect-src 'self' ws: wss:` (+ PostHog hosts **only** when `posthog_enabled`: `us/eu-assets.i.posthog.com` also extends **script-src**, `us/eu.i.posthog.com` extends connect-src), `frame-src 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, prod-only `upgrade-insecure-requests`.
+Directives in `main.py` (read before editing — the list is long): `default-src 'self' blob:`, `script-src 'self' nonce-…`, `style-src 'self' nonce-…`, `font-src …`, `img-src 'self' data: https:`, `connect-src 'self' ws: wss:`, `frame-src 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, prod-only `upgrade-insecure-requests`.
 Template rules (non-negotiable):
 - Every inline `<script>`/`<style>` carries `nonce="{{ request.state.csp_nonce | default('') }}"` — both script-src and style-src are nonce-gated; a bare tag is silently blocked.
 - Never `style="..."` attributes (CSP-blocked) — use CSS classes. JS `element.style.*` assignments are **not** governed by style-src.
@@ -20,13 +20,13 @@ Template rules (non-negotiable):
 - `.is-hidden { display: none }` must **never** gain `!important` (JS shows elements via inline `style.display`). If a page `<style>` sets `display` on a class, add the two-class companion `.that-class.is-hidden { display: none }` (specificity 0,2,0 beats the page rule) in the same block. CSS class inventory: `app.css` + `frontend-js-strict.mdc` — not restated here.
 
 ## CORS
-Explicit origins only. The settings validator (`config/settings.py`) rejects non-`http(s)://` origins **on the string path only** — the list path returns as-is, so `["*"]` passes validation and reaches `CORSMiddleware` (known hole; never rely on the validator for list values). CORS headers list: `frontend-build-pipeline.mdc`/`settings-and-env.mdc` pointers only; canonical values in settings + `main.py` `CORSMiddleware`.
+Explicit origins only. The settings validator (`config/settings.py`) rejects non-`http(s)://` origins **and `*` on both the string and list paths** (list entries are stripped, empties dropped). `allowed_hosts` likewise rejects `*` on both paths and falls back to `["localhost", "127.0.0.1"]` when empty. CORS headers list: `frontend-build-pipeline.mdc`/`settings-and-env.mdc` pointers only; canonical values in settings + `main.py` `CORSMiddleware`.
 
 ## Global API rate limiting (middleware)
 100/min, key `api:{sha256(full Authorization header incl. "Bearer ")[:16]}` or `api:{client_ip}` (`request.client.host` **only** — never trust `X-Forwarded-For`). Prefix-matched skip-list (v1 login/register only — legacy `/api/auth/login` is **not** skipped; ws prefix is `/api/ws/`). **Disabled entirely when `settings.testing`**. Responses carry `X-RateLimit-Limit/Remaining/Reset`; 429 shape in `main.py`. Per-endpoint limits: endpoint files (`caching-redis.mdc` for mechanism).
 
 ## Request size limit
-Inspects the `Content-Length` **header only** (`main.py`) — absent/chunked bodies are not measured. Don't claim body-size enforcement beyond that.
+Enforced by the pure-ASGI `RequestBodySizeLimitMiddleware` (`main.py`, module-level): invalid `Content-Length` → 400, declared or **actual streamed** bytes over 10 MB → 413 (chunked bodies and lying headers included). The body is buffered up to the cap and replayed untouched; non-HTTP scopes pass through. Tests: `tests/test_api/test_body_size_limit.py`.
 
 ## Middleware stack — add order (`main.py`, last added = outermost = runs first)
 1. `RequestLoggingMiddleware` 2. `SlowRequestMiddleware` 3. `security_headers_middleware` 4. `api_version_header_middleware` (`X-API-Version: 1` on `/api/v1/`) 5. `api_legacy_deprecation_middleware` (`Deprecation`/`Sunset`/`Link` on legacy `/api/…`) 6. `request_size_limit_middleware` 7. `api_rate_limit_middleware` 8. `maintenance_mode_middleware` 9. `CORSMiddleware` 10. `TrustedHostMiddleware`.

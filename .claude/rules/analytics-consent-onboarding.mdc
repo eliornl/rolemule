@@ -1,27 +1,12 @@
 ---
-description: PostHog analytics gating, cookie-consent semantics, onboarding tour init — corrected mechanisms
-globs: ui/src/pages/analytics.ts,ui/src/pages/cookie-consent.ts,ui/src/pages/onboarding.ts,ui/src/analytics/**/*.ts,ui/src/cookie-consent/**/*.ts,ui/src/onboarding/**/*.ts
+description: Onboarding tour init (PostHog analytics and cookie consent removed — no analytics built in)
+globs: ui/src/pages/onboarding.ts,ui/src/onboarding/**/*.ts
 alwaysApply: false
 ---
 
-# Analytics, Consent & Onboarding
+# Onboarding
 
-Implementations: `ui/src/analytics/`, `ui/src/cookie-consent/`, `ui/src/onboarding/` (entries `pages/{analytics,cookie-consent,onboarding}.ts` assign `window.Analytics/CookieConsent/Onboarding`). CSS: cookie banner/modal in `app.css`; onboarding overlay CSS in `dashboard/index.html` nonce block — never JS-injected `<style>` (`security-middleware.mdc`; one live counterexample in `application-detail/toast.ts` is flagged debt, not precedent).
-
-## Gating chain (in order — older text conflated steps 2–4)
-1. **`APP_CONFIG.posthogEnabled`** (`posthog_enabled`, default `false`, `config/settings.py`): disabled → `CookieConsent.init()` no-ops (no banner at all) and no PostHog hosts in CSP.
-2. **API key**: without `POSTHOG_API_KEY`, `Analytics.init()` returns **before** consent handling and installs **no listeners at all** (`POSTHOG_HOST`/`POSTHOG_ENABLED` env names in settings).
-3. **Consent**: without it, `track/identify/page` **return immediately — nothing queues**. The queue fills only when consented-but-not-initialized, flushed on PostHog `loaded`. With key present + no consent, `init()` installs `storage` + `cookieConsentUpdated` listeners.
-4. PostHog defaults (`analytics/config.ts`): `autocapture/capture_pageview/pageleave: true`, `persistence: 'localStorage+cookie'`; stub loader `analytics/posthog-snippet.ts`.
-
-## Analytics API — honest callsite status
-`track/identify/page` exist in `ui/src/analytics/analytics.ts`, but **today the only live callsite is `window.Analytics.trackLogout()`** (`app/job-application-assistant.ts`). `identify` on login and `trackWorkflowStarted/Completed` are defined with **no callers** — do not describe them as automatic; wire callers deliberately if needed.
-
-## Cookie consent semantics (two different checks — don't merge)
-- `CookieConsent.hasConsent()`: stored consent exists **and** `version === '1.0'` — regardless of the analytics value.
-- `hasAnalyticsConsent()` (`analytics/consent.ts`): parses `cookie_consent`, requires `analytics === true`, **no** version check.
-- `getPreferences()` defaults include `version` + `timestamp: null` (`storage.ts`); essential categories always on. Changes dispatch `cookieConsent` + `cookieConsentUpdated` CustomEvents; banner/modal wiring via `data-action` (`cookie-accept-all`, `cookie-reject-all`, `show-cookie-preferences`, …) in `cookie-consent/manager.ts`. API surface also includes `showBanner/showPreferences/hideBanner/hidePreferences/saveFromModal` (`cookie-consent/types.ts` module interface) beyond `hasConsent/getPreferences/acceptAll/rejectAll/savePreferences`.
-- Playwright: mock consent must include `version: '1.0'` or the banner re-shows and eats clicks (`e2e-testing.mdc`).
+Implementation: `ui/src/onboarding/` (entry `pages/onboarding.ts` assigns `window.Onboarding`). Overlay CSS in `dashboard/index.html` nonce block — never JS-injected `<style>` (`security-middleware.mdc`; one live counterexample in `application-detail/toast.ts` is flagged debt, not precedent). PostHog analytics and the cookie-consent banner were removed entirely — there is no analytics gating or consent state in the codebase.
 
 ## Onboarding tour (`ui/src/onboarding/`)
-Init path (`pages/onboarding.ts`): gates on `/dashboard` in pathname → `shouldShow()` → `userHasExistingApplications()` (hardcoded `/api/v1/applications/stats/overview` fetch) → returning users are **silently `markComplete()`d** → otherwise `start()` after 500ms. Stored value is a JSON record `{version: '2.0', completedAt}` — not a bare flag. Steps come from `ALL_STEPS` filtered by `needsApiKey` condition; overlay actions `onboarding-skip/prev/next` (last button markup is `Get Started <i class="fas fa-check"></i>` — FA icon, no ✓ character). Step copy lives in `onboarding/steps.ts` — **provider lists there are stale** (4 providers named; Settings has 9): the actual gate is `checkServerApiKey()` = `has_credentials || has_user_key || use_vertex_ai` via direct fetch with `getAuthToken()` (never `window.app.apiCall` — landing-only). Restart (`restartOnboarding`, `privacy.ts`): `removeItem('onboarding_completed')` + redirect — **not** a `localStorage` clear.
+Init path (`pages/onboarding.ts`): gates on `/dashboard` in pathname → `shouldShow()` → `userHasExistingApplications()` (hardcoded `/api/v1/applications/stats/overview` fetch) → returning users are **silently `markComplete()`d** → otherwise `start()` after 500ms. Stored value is a JSON record `{version: '2.0', completedAt}` — not a bare flag. Steps come from `ALL_STEPS` filtered by `needsApiKey` condition; overlay actions `onboarding-skip/prev/next` (last button markup is `Get Started <i class="fas fa-check"></i>` — FA icon, no ✓ character). Step copy lives in `onboarding/steps.ts` — **provider lists there are stale** (4 providers named; Settings has 9): the actual gate is `checkServerApiKey()` = `has_credentials || has_user_key` via direct fetch with `getAuthToken()` (never `window.app.apiCall` — landing-only). Restart (`restartOnboarding`, `privacy.ts`): `removeItem('onboarding_completed')` + redirect — **not** a `localStorage` clear.

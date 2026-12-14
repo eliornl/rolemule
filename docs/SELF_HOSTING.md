@@ -3,7 +3,7 @@
 RoleMule runs as **one Docker container, one volume, one port**. That is all
 you need to install.
 
-> Redis, PostgreSQL, PostHog, SMTP, Google OAuth, and Cloud Tasks are **not
+> Redis, PostgreSQL, SMTP, Google OAuth, and Cloud Tasks are **not
 > required** — and are not part of the self-hosted build at all. There is one
 > SQLite database file and an in-process cache. The only optional outbound
 > connection is the AI provider you pick in **Settings → AI Setup** (one of

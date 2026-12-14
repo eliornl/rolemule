@@ -17,7 +17,7 @@ Canonical split: LLM mechanics (resolver, timeouts, grounding, streaming, caps) 
 - Analyzer captures `additional_locations` (capture-all). Company Research unnamed-employer context: `_format_job_context_for_research` (renamed — old name dead).
 
 ## BYOK (canonical snippet in `llm-integration.mdc`)
-Workflow agents: `resolve_llm_context(state, ctx)`. Standalone agents: readiness via `require_user_llm_context` / `load_preferred_model(..., has_credentials=True)` at call sites — Ollama honors the model even with no key; only Vertex ignores it. Feature files state only their endpoint's gate ordering.
+Workflow agents: `resolve_llm_context(state, ctx)`. Standalone agents: readiness via `require_user_llm_context` / `load_preferred_model(..., has_credentials=True)` at call sites — Ollama honors the model even with no key. Feature files state only their endpoint's gate ordering.
 
 ## Two-phase background pattern (standalone/on-demand — canonical here)
 No DB session is held during the LLM call, in all three background features:
