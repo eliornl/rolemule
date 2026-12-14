@@ -28,11 +28,7 @@ async function setupDashboardAuth(page: any) {
 test.describe('A. Login Rate Limiting', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
   });
 
   test('429 from login API does not crash the page', async ({ page }) => {
@@ -93,11 +89,7 @@ test.describe('A. Login Rate Limiting', () => {
 test.describe('B. Registration Rate Limiting', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
   });
 
   test('429 from register API does not crash the page', async ({ page }) => {
@@ -159,18 +151,16 @@ test.describe('C. Career Tools Rate Limiting', () => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/dashboard/tools');
-    await page.waitForTimeout(2000);
-    // Switch to salary tab if possible
-    const salaryTab = page.locator('.nav-link:has-text("Salary")');
-    if (await salaryTab.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await salaryTab.click();
-      await page.waitForTimeout(500);
-      const submitBtn = page.locator('#salarySubmit').first();
-      if (await submitBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
-        await submitBtn.click();
-        await page.waitForTimeout(1500);
-      }
-    }
+    // Deterministically switch to the salary tool and submit so the mocked
+    // 429 path actually runs (retry-click covers delegation wiring races)
+    await expect(async () => {
+      await page.locator('[data-tool="salary"]').click();
+      await expect(page.locator('#salarySection')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
+    const submitBtn = page.locator('#salarySection button[type="submit"]').first();
+    await expect(submitBtn).toBeVisible({ timeout: 5000 });
+    await submitBtn.click();
+    await page.waitForTimeout(1500);
     expect(errors.length).toBe(0);
   });
 
@@ -264,11 +254,7 @@ test.describe('D. Workflow Rate Limiting', () => {
 test.describe('E. Forgot Password Rate Limiting', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
   });
 
   test('429 from forgot-password API does not crash', async ({ page }) => {

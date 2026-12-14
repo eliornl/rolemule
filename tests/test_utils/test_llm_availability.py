@@ -12,14 +12,8 @@ from utils.llm.availability import (
     llm_credentials_available,
     provider_requires_api_key,
     resolve_user_llm_context,
-    server_has_llm_credentials,
     user_has_key_for_provider,
 )
-
-
-def test_server_has_llm_only_vertex() -> None:
-    assert server_has_llm_credentials(MagicMock(use_vertex_ai=True)) is True
-    assert server_has_llm_credentials(MagicMock(use_vertex_ai=False)) is False
 
 
 def test_active_llm_provider() -> None:
@@ -62,7 +56,7 @@ def test_resolve_requires_provider() -> None:
         openai_api_key_encrypted=None,
         anthropic_api_key_encrypted=None,
     )
-    ctx = resolve_user_llm_context(user, prefs=None, settings=MagicMock(use_vertex_ai=False))
+    ctx = resolve_user_llm_context(user, prefs=None, settings=MagicMock())
     assert ctx.ready is False
     assert ctx.reason == "no_provider"
 
@@ -74,7 +68,7 @@ def test_resolve_invalid_provider() -> None:
         anthropic_api_key_encrypted=None,
     )
     prefs = SimpleNamespace(preferred_provider="nope", preferred_model=None)
-    ctx = resolve_user_llm_context(user, prefs, settings=MagicMock(use_vertex_ai=False))
+    ctx = resolve_user_llm_context(user, prefs, settings=MagicMock())
     assert ctx.ready is False
     assert ctx.reason == "invalid_provider"
 
@@ -87,7 +81,7 @@ def test_resolve_gemini_key_alone_not_ready_without_provider() -> None:
         anthropic_api_key_encrypted=None,
     )
     ctx = resolve_user_llm_context(
-        user, prefs=None, settings=MagicMock(use_vertex_ai=False)
+        user, prefs=None, settings=MagicMock()
     )
     assert ctx.ready is False
     assert ctx.reason == "no_provider"
@@ -107,7 +101,7 @@ def test_resolve_drops_stale_preferred_model() -> None:
         "utils.encryption.decrypt_api_key", return_value="sk-test-openai-key-1234567890"
     ):
         ctx = resolve_user_llm_context(
-            user, prefs, settings=MagicMock(use_vertex_ai=False)
+            user, prefs, settings=MagicMock()
         )
     assert ctx.ready is True
     assert ctx.provider == "openai"
@@ -121,24 +115,11 @@ def test_resolve_ollama_ready_without_key() -> None:
         anthropic_api_key_encrypted=None,
     )
     prefs = SimpleNamespace(preferred_provider="ollama", preferred_model="gemma4")
-    ctx = resolve_user_llm_context(user, prefs, settings=MagicMock(use_vertex_ai=False))
+    ctx = resolve_user_llm_context(user, prefs, settings=MagicMock())
     assert ctx.ready is True
     assert ctx.provider == "ollama"
     assert ctx.user_api_key is None
     assert ctx.preferred_model == "gemma4"
-
-
-def test_resolve_vertex_forces_gemini() -> None:
-    user = SimpleNamespace(
-        gemini_api_key_encrypted=None,
-        openai_api_key_encrypted=None,
-        anthropic_api_key_encrypted=None,
-    )
-    prefs = SimpleNamespace(preferred_provider="openai", preferred_model=None)
-    ctx = resolve_user_llm_context(user, prefs, settings=MagicMock(use_vertex_ai=True))
-    assert ctx.ready is True
-    assert ctx.provider == "gemini"
-    assert ctx.user_api_key is None
 
 
 def test_resolve_openai_needs_key() -> None:
@@ -148,7 +129,7 @@ def test_resolve_openai_needs_key() -> None:
         anthropic_api_key_encrypted=None,
     )
     prefs = SimpleNamespace(preferred_provider="openai", preferred_model=None)
-    ctx = resolve_user_llm_context(user, prefs, settings=MagicMock(use_vertex_ai=False))
+    ctx = resolve_user_llm_context(user, prefs, settings=MagicMock())
     assert ctx.ready is False
     assert ctx.reason == "no_api_key"
 
@@ -164,7 +145,7 @@ def test_resolve_openai_with_key() -> None:
         "utils.encryption.decrypt_api_key", return_value="sk-test-openai-key-1234567890"
     ):
         ctx = resolve_user_llm_context(
-            user, prefs, settings=MagicMock(use_vertex_ai=False)
+            user, prefs, settings=MagicMock()
         )
     assert ctx.ready is True
     assert ctx.provider == "openai"
@@ -180,7 +161,7 @@ def test_resolve_prefs_dict() -> None:
     ctx = resolve_user_llm_context(
         user,
         {"preferred_provider": "ollama", "preferred_model": None},
-        settings=MagicMock(use_vertex_ai=False),
+        settings=MagicMock(),
     )
     assert ctx.ready is True
     assert ctx.provider == "ollama"
@@ -206,20 +187,17 @@ def test_llm_credentials_available_context() -> None:
             anthropic_api_key_encrypted=None,
         ),
         SimpleNamespace(preferred_provider="ollama", preferred_model=None),
-        settings=MagicMock(use_vertex_ai=False),
+        settings=MagicMock(),
     )
     assert llm_credentials_available(context=ctx) is True
 
 
 def test_llm_credentials_available_legacy() -> None:
     assert llm_credentials_available(
-        None, settings=MagicMock(use_vertex_ai=True)
+        "sk", settings=MagicMock()
     ) is True
     assert llm_credentials_available(
-        "sk", settings=MagicMock(use_vertex_ai=False)
-    ) is True
-    assert llm_credentials_available(
-        None, settings=MagicMock(use_vertex_ai=False)
+        None, settings=MagicMock()
     ) is False
 
 

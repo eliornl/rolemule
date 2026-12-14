@@ -16,7 +16,7 @@ Honesty clause: there is **no Lighthouse in CI or `package.json`** and no automa
 ## Interactive patterns (codify what's already right)
 - Decorative Font Awesome `<i>` inside labelled buttons: `aria-hidden="true"` (pervasive).
 - Icon-only buttons: `aria-label` required.
-- Toasts/save indicators: `role="alert"` / `aria-live="polite"` (`shared/notify.ts`, settings save indicator).
+- Toasts: `role="alert"` on the `shared/notify.ts` fallback path only (window.app path has no role — `frontend-js-strict.mdc`). Save indicators: provider/model indicators carry `aria-live="polite"`; **the prefs indicator has neither `aria-live` nor `role`** (known gap).
 - Tabs: `role="tablist/tab"` + `aria-selected` (landing showcase).
 - Loading states: `visually-hidden` text (interview-prep).
 - `[role=button][data-action]` elements need keyboard activation (Enter/Space handler pattern in `dashboard-settings/listeners.ts`).

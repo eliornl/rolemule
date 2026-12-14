@@ -270,7 +270,7 @@ async def _markdown_cv_to_odt_via_libreoffice(
 
     Args:
         cv_markdown: Markdown-formatted CV text
-        user_api_key: BYOK API key, or None (Vertex / Ollama)
+        user_api_key: BYOK API key, or None (Ollama)
         soffice_path: Path to the ``soffice`` binary
         preferred_model: Optional preferred model from Settings
         llm_provider: Explicit provider for generate() routing

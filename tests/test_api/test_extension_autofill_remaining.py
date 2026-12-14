@@ -188,7 +188,6 @@ class TestExtensionAutofillDirectHandlers:
                         ),
                     ),
                     patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
-                    patch("api.extension_autofill._server_has_llm", return_value=True),
                     patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=stale_cache)),
                 ):
                     resp = await map_form_fields_to_profile(
@@ -231,7 +230,6 @@ class TestExtensionAutofillDirectHandlers:
                         ),
                     ),
                     patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
-                    patch("api.extension_autofill._server_has_llm", return_value=True),
                     patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                     patch("api.extension_autofill.get_gemini_client", AsyncMock(side_effect=RuntimeError("boom"))),
                 ):
@@ -283,7 +281,6 @@ class TestExtensionAutofillDirectHandlers:
                         ),
                     ),
                     patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
-                    patch("api.extension_autofill._server_has_llm", return_value=True),
                     patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                     patch("api.extension_autofill.cache_tool_result", AsyncMock(return_value=True)),
                     patch("api.extension_autofill.get_gemini_client", AsyncMock(return_value=mock_client)),
@@ -381,7 +378,6 @@ class TestExtensionAutofillDirectHandlers:
                     ),
                 ),
                 patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
-                patch("api.extension_autofill._server_has_llm", return_value=True),
             ):
                 with pytest.raises(APIError) as exc:
                     await map_form_fields_to_profile(

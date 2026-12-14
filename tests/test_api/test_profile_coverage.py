@@ -841,7 +841,6 @@ class TestResumeCoverage:
                 "utils.encryption.decrypt_api_key", side_effect=RuntimeError("decrypt fail")
             ), patch("api.profile.settings") as mock_settings:
                 mock_settings.gemini_api_key = VALID_KEY
-                mock_settings.use_vertex_ai = False
                 mock_settings.user_resume_storage_dir = "/tmp/resumes"
                 with patch("api.profile.save_resume_bytes", return_value=("p", "sha", "txt")), patch(
                     "api.profile.invalidate_user_profile", AsyncMock(return_value=None)
@@ -863,7 +862,6 @@ class TestResumeCoverage:
                 "api.profile.settings"
             ) as mock_settings:
                 mock_settings.gemini_api_key = VALID_KEY
-                mock_settings.use_vertex_ai = False
                 mock_settings.user_resume_storage_dir = "/tmp/resumes"
                 with patch(
                     "api.profile._upsert_user_resume_asset",
@@ -888,7 +886,6 @@ class TestResumeCoverage:
                 AsyncMock(side_effect=ValueError("bad resume")),
             ), patch("api.profile.settings") as mock_settings:
                 mock_settings.gemini_api_key = VALID_KEY
-                mock_settings.use_vertex_ai = False
                 files = {"resume": ("resume.txt", b"hello world resume", "text/plain")}
                 resp = await client.post(f"{BASE}/parse-resume", files=files)
             assert resp.status_code == 422
@@ -907,7 +904,6 @@ class TestResumeCoverage:
                 AsyncMock(side_effect=RuntimeError("llm down")),
             ), patch("api.profile.settings") as mock_settings:
                 mock_settings.gemini_api_key = VALID_KEY
-                mock_settings.use_vertex_ai = False
                 files = {"resume": ("resume.txt", b"hello world resume", "text/plain")}
                 resp = await client.post(f"{BASE}/parse-resume", files=files)
             assert resp.status_code == 500
@@ -1678,7 +1674,6 @@ class TestProfileCoverageRemaining:
                 "utils.encryption.decrypt_api_key", return_value=VALID_KEY
             ), patch("api.profile.settings") as mock_settings:
                 mock_settings.gemini_api_key = None
-                mock_settings.use_vertex_ai = False
                 mock_settings.user_resume_storage_dir = "/tmp/resumes"
                 with patch("api.profile.save_resume_bytes", return_value=("p", "sha", "pdf")), patch(
                     "api.profile.invalidate_user_profile", AsyncMock(return_value=None)
@@ -1698,7 +1693,6 @@ class TestProfileCoverageRemaining:
         try:
             with patch("api.profile.settings") as mock_settings:
                 mock_settings.gemini_api_key = VALID_KEY
-                mock_settings.use_vertex_ai = False
                 resp = await client.post(
                     f"{BASE}/parse-resume",
                     files={"resume": ("resume.xyz", b"data", "application/octet-stream")},
@@ -2259,7 +2253,6 @@ class TestProfileCoverageRemaining:
         try:
             with patch("api.profile.settings") as mock_settings:
                 mock_settings.gemini_api_key = VALID_KEY
-                mock_settings.use_vertex_ai = False
                 files = {"resume": ("resume.txt", b"", "text/plain")}
                 resp = await client.post(f"{BASE}/parse-resume", files=files)
             assert resp.status_code == 422
@@ -2286,7 +2279,6 @@ class TestProfileCoverageRemaining:
                     "api.profile.save_resume_bytes", return_value=("rel/path", "sha", "txt")
                 ), patch("api.profile.invalidate_user_profile", AsyncMock(return_value=None)):
                     mock_settings.gemini_api_key = None
-                    mock_settings.use_vertex_ai = False
                     mock_settings.user_resume_storage_dir = "/tmp/resumes"
                     resp = await parse_resume_endpoint(upload, _current_user(uid, email), db)
                 assert resp.success is True
@@ -2305,7 +2297,6 @@ class TestProfileCoverageRemaining:
                     "api.profile.settings"
                 ) as mock_settings:
                     mock_settings.gemini_api_key = VALID_KEY
-                    mock_settings.use_vertex_ai = False
                     with pytest.raises(Exception) as exc:
                         await parse_resume_endpoint(upload, _current_user(uid, email), db)
                     assert exc.value.status_code == 422
@@ -2374,7 +2365,6 @@ class TestProfileCoverageRemaining:
                     "api.profile.settings"
                 ) as mock_settings:
                     mock_settings.gemini_api_key = None
-                    mock_settings.use_vertex_ai = False
                     with pytest.raises(Exception) as exc:
                         await parse_resume_endpoint(upload, _current_user(uid, email), db)
                     assert exc.value.status_code == 422
@@ -2396,7 +2386,6 @@ class TestProfileCoverageRemaining:
                     AsyncMock(side_effect=RuntimeError("disk full")),
                 ):
                     mock_settings.gemini_api_key = VALID_KEY
-                    mock_settings.use_vertex_ai = False
                     resp = await parse_resume_endpoint(upload, _current_user(uid, email), db)
                 assert resp.success is True
         finally:
@@ -2415,7 +2404,6 @@ class TestProfileCoverageRemaining:
                     AsyncMock(side_effect=RuntimeError("llm down")),
                 ), patch("api.profile.settings") as mock_settings:
                     mock_settings.gemini_api_key = VALID_KEY
-                    mock_settings.use_vertex_ai = False
                     with pytest.raises(Exception) as exc:
                         await parse_resume_endpoint(upload, _current_user(uid, email), db)
                     assert exc.value.status_code == 500

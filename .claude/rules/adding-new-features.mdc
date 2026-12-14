@@ -9,7 +9,7 @@ Detail lives in the linked canonical files; checklists state only the touchpoint
 
 ## New API endpoint
 1. Router function with ownership check (load → verify `user_id` → act), rate limit (`caching-redis.mdc`), typed `APIError` only.
-2. Register in **both** mounts in `include_routers` (`main.py`): `/api/v1/…` and legacy `/api/…` (`include_in_schema=False`). Never legacy-only.
+2. Register in `include_routers` (`main.py`): **most** routers dual-mount (`/api/v1/…` + legacy `/api/…`, `include_in_schema=False`) — but cv-optimizer and admin are v1-only. Check `main.py` before assuming; never legacy-only.
 3. Tests: `authed_client` vs `authed_client_with_user` fixtures (pick per what the endpoint needs); e2e `api-validation.spec.ts` / `rate-limit.spec.ts` when user-facing (`unit-testing.mdc`, `e2e-testing.mdc`).
 4. If the CLI should reach it: `rolemule_client` resource too (`cli.mdc`).
 
@@ -17,19 +17,19 @@ Detail lives in the linked canonical files; checklists state only the touchpoint
 Backend invariants + the two post-start layers: `rolemule-core.mdc` (canonical — incl. `_is_duplicate_after_analyzer`, fingerprint ≥80 chars, lock release in both branches). Tests: `tests/test_api/test_workflow.py`, `tests/test_utils/test_application_dedupe.py`.
 
 ## New DB column
-Model (`server_default` mirrors Python `default=`) → bump `CURRENT_VERSION` → append `MIGRATIONS[new]` (contiguous, enforced) → update `EXPECTED_COLUMNS` (`tests/test_db_migrations.py`) → CHECK constraint for new enum-ish columns. Mechanics: `database-patterns.mdc`. **No Alembic** — `models/schema_version.py` replaced it.
+Model change (non-nullable: `server_default` mirrors Python `default=`; nullable columns need neither — see v3 BYOK columns) → bump `CURRENT_VERSION` → append `MIGRATIONS[new]` SQL list (contiguous keys, enforced) → update `EXPECTED_COLUMNS` (`tests/test_db_migrations.py`) → CHECK constraint for new enum-ish columns. Mechanics: `database-patterns.mdc`. **No Alembic** — `models/schema_version.py` replaced it.
 
 ## New workflow agent
-1. Signature `process(state, ctx: WorkflowContext)`; invoked via `_execute_agent_node(state, runtime, …, save_state=…)` in the graph (`StateGraph(..., context_schema=WorkflowContext)`). **BYOK key rides in `ctx` only — never in checkpointed state** (`agent-patterns.mdc`).
-2. Wire node + channel reducers in `_apply_update`; parallel branches use `save_state=False` and join at `documents_join` (both branches must succeed).
-3. Any failure fails the whole run; new result fields must be added to **all three nulling touchpoints**: `_error_handler_node`, `_save_workflow_state` failed-branch, `api/workflow.py` `_update_workflow_session_with_state`. (`_save_workflow_state` uses plain top-level assignment — no `flag_modified` there.)
+1. Signature `process(state, ctx: Optional[WorkflowContext] = None)` (all five agents); invoked via `_execute_agent_node(state, runtime, …, save_state=…)` in the graph (`StateGraph(..., context_schema=WorkflowContext)`). **BYOK key rides in `ctx` only — never in checkpointed state** (`agent-patterns.mdc`).
+2. Declare the field + `Annotated[...]` channel reducers in `workflows/state_schema.py` (authoritative); `_apply_update` merely mirrors them. Parallel branches use `save_state=False` and join at `documents_join` (both branches must succeed).
+3. Any failure fails the whole run; new result fields must be added to **all nulling touchpoints**: `_error_handler_node`, `_save_workflow_state` failed-branch, `api/workflow.py` `_update_workflow_session_with_state`, `_WORKFLOW_SESSION_AGENT_OUTPUT_COLUMNS` + `_strip_agent_outputs_on_session_model`, and the bulk five-column null updates in background-task error paths. (`_save_workflow_state` uses plain top-level assignment — no `flag_modified` there.)
 4. Cache: named helper `_get_<feature>_cache_key` (convention in `utils/cache.py`) + `_CACHE_REQUIRED_FIELDS` entry; stampede via `wait_for_computed_cache` (`caching-redis.mdc`).
-5. Readiness gate `require_user_llm_context(db, user_id)` (correct signature — `llm-integration.mdc`), `asyncio.wait_for` around executor calls (`python-conventions.mdc`).
+5. Readiness gate `require_user_llm_context(db, user_id)` (correct signature — `llm-integration.mdc`), `asyncio.wait_for` around non-streaming executor calls (`python-conventions.mdc`).
 
 ## New standalone / on-demand feature or career tool
 Canonical writing/implementation rules: `career-tools.mdc` (tools) and the feature files (`interview-prep-feature.mdc`, `cv-optimizer-feature.mdc`, `mock-interview-feature.mdc`, `hiring-outreach-feature.mdc`). Non-obvious mechanics:
 - Generating lock: LocalKV `SET NX` + `*_GENERATING` key + release in `finally` guarded by claimed flag; ownership check **before** cache read.
-- WS: open socket before triggering (or use the persistent navbar `/ws/user` bus — `websocket-patterns.mdc`), defensive `ws_user_id = user_id or str(session.user_id)`, 5s polling fallback (pattern: `ui/src/interview-prep/poll.ts`).
+- WS: open socket before triggering (or use the persistent navbar `/ws/user` bus — `websocket-patterns.mdc`), defensive `ws_user_id = user_id or str(workflow_session.user_id)` (CV fallback even uses `session_id`), 5s polling fallback (pattern: `ui/src/interview-prep/poll.ts`).
 - Tests patch `agents.<module>.get_gemini_client` (observed pattern), not `genai` internals.
 - Copy button: real helper is `clipboardWrite` (`ui/src/dashboard-tools/clipboard.ts`, per-feature copies exist) — `_clipboardWrite` does not exist.
 - Docs sweep when adding a tab/feature: feature rule file, `ui-application-detail.mdc`, `USER_GUIDE.md`, `CLAUDE.md`. Screenshot inventory: `landing-page.mdc` (canonical; 10+ assets under `ui/static/img/screenshots/`).
@@ -38,7 +38,7 @@ Canonical writing/implementation rules: `career-tools.mdc` (tools) and the featu
 Mirror `api/workflow.py` regenerate invariants: auth = `get_current_user_with_complete_profile`; status gate (`completed|awaiting_confirmation|analysis_complete`); `CFG_6001` gate **before** agent run; `sanitize_llm_output` before persist; `_raise_if_agent_soft_failure`; rate limit 5/h (verify in endpoint).
 
 ## New workflow preference
-Model column + `_PREFERENCE_DEFAULTS` (`api/profile.py`) + Pydantic request/response pair move together. PATCH uses `model_fields_set` (explicit `null` clears) — never `if request.field is not None` alone. Frontend names are un-underscored: `applyPreferencesToUI` / `readPrefsFromUI` / `schedulePreferencesSave` (`ui/src/dashboard-settings/preferences.ts`). Semantics: `database-patterns.mdc`, `settings-page.mdc`.
+Model column + `_PREFERENCE_DEFAULTS` (`api/profile.py`) + Pydantic request/response pair move together. For `preferred_provider`/`preferred_model` PATCH uses `model_fields_set` (explicit `null` clears — those two only; other prefs fields use `is not None` in `api/profile.py`, match per-field). Frontend names are un-underscored: `applyPreferencesToUI` / `readPrefsFromUI` / `schedulePreferencesSave` (`ui/src/dashboard-settings/preferences.ts`). Semantics: `database-patterns.mdc`, `settings-page.mdc`.
 
 ## Frontend asset
 Canonical: `frontend-build-pipeline.mdc` (Vite entries `ui/vite.entries.json`, `asset_url()`, `make build-frontend`). Decode rules for new text rendering: `decodeEntities()` for `.textContent` (`frontend-js-strict.mdc`).

@@ -374,11 +374,7 @@ test.describe('E. Error Response Shapes', () => {
 test.describe('F. Auth API Response Validation', () => {
   test('login success response sets localStorage token', async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
     await page.route('**/api/v1/auth/login', (route: any) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({
@@ -407,11 +403,7 @@ test.describe('F. Auth API Response Validation', () => {
 
   test('login 401 response keeps user on login page', async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
     await page.route('**/api/v1/auth/login', (route: any) => route.fulfill({
       status: 401, contentType: 'application/json',
       body: JSON.stringify({ detail: 'Invalid email or password' }),

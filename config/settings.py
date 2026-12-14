@@ -40,7 +40,7 @@ class Settings(BaseSettings):
         default_factory=lambda: get_or_create_secret("JWT_SECRET", generate_jwt_secret),
         description="JWT signing secret (auto-generated when unset)",
     )
-    jwt_algorithm: str = "HS256"
+    jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     jwt_expiration_hours: int = 24
     bcrypt_rounds: int = 12
 
@@ -90,21 +90,6 @@ class Settings(BaseSettings):
     )
     gemini_model: str = "gemini-3.8-flash"
     
-    # Vertex AI Configuration (optional Gemini backend — higher rate limits)
-    # Requires: gcloud auth application-default login (or GOOGLE_APPLICATION_CREDENTIALS)
-    use_vertex_ai: bool = Field(
-        default=False,
-        description="Use Vertex AI instead of Google AI Studio (requires ADC authentication)"
-    )
-    vertex_ai_project: Optional[str] = Field(
-        default=None,
-        description="Google Cloud Project ID for Vertex AI"
-    )
-    vertex_ai_location: str = Field(
-        default="global",
-        description="Vertex AI region (gemini-3/4 models need global; e.g. us-central1)"
-    )
-
     # OpenAI (server key; optional — used when llm_provider=openai)
     openai_api_key: Optional[str] = Field(
         default=None,
@@ -254,20 +239,6 @@ class Settings(BaseSettings):
         description="From email address (defaults to smtp_username if not set)"
     )
     smtp_from_name: str = "RoleMule"
-
-    # Analytics Configuration (PostHog)
-    posthog_api_key: Optional[str] = Field(
-        default=None,
-        description="PostHog API key for product analytics (get from PostHog dashboard)"
-    )
-    posthog_host: str = Field(
-        default="https://us.i.posthog.com",
-        description="PostHog API host (us.i.posthog.com for US, eu.i.posthog.com for EU)"
-    )
-    posthog_enabled: bool = Field(
-        default=False,
-        description="Enable PostHog analytics (requires API key)"
-    )
 
     # Self-hosted / local deployment flags
     disable_email_verification: bool = Field(
@@ -446,18 +417,19 @@ class Settings(BaseSettings):
     @field_validator("cors_origins")
     @classmethod
     def validate_cors_origins(cls, v):
-        """Convert comma-separated origins to list."""
+        """Convert comma-separated origins to list; reject wildcards on every path."""
         if isinstance(v, list):
-            return v
-        if not v or not v.strip():
+            origins = [str(o).strip() for o in v if str(o).strip()]
+        elif not v or not str(v).strip():
             return []
+        else:
+            origins = [origin.strip() for origin in str(v).split(",") if origin.strip()]
 
-        # Split by comma and clean up each origin
-        origins = [origin.strip() for origin in v.split(",") if origin.strip()]
-
-        # Validate each origin format — wildcards are never allowed
+        # Validate each origin format — wildcards are never allowed. The list
+        # path must be checked too: ["*"] reaching CORSMiddleware would reflect
+        # any origin when credentials are enabled.
         for origin in origins:
-            if not origin.startswith(("http://", "https://")):
+            if origin == "*" or not origin.startswith(("http://", "https://")):
                 raise ValueError(
                     f"Invalid CORS origin format: {origin}. Must start with http:// or https://"
                 )
@@ -467,25 +439,35 @@ class Settings(BaseSettings):
     @field_validator("allowed_hosts")
     @classmethod
     def validate_allowed_hosts(cls, v):
-        """Convert comma-separated hosts to list."""
+        """Convert comma-separated hosts to list; reject wildcards on every path."""
         if isinstance(v, list):
-            return v
-        if not v or not v.strip():
-            return ["localhost", "127.0.0.1"]
+            hosts = [str(h).strip() for h in v if str(h).strip()]
+        elif not v or not str(v).strip():
+            hosts = []
+        else:
+            hosts = [host.strip() for host in str(v).split(",") if host.strip()]
 
-        # Split by comma and clean up each host
-        hosts = [host.strip() for host in v.split(",") if host.strip()]
-        return hosts
+        # "*" would silently disable TrustedHostMiddleware host checking.
+        if "*" in hosts:
+            raise ValueError(
+                "Invalid allowed host: '*'. List explicit hosts (e.g. localhost, your domain)."
+            )
+        return hosts or ["localhost", "127.0.0.1"]
 
     @field_validator("base_url")
     @classmethod
     def validate_base_url(cls, v, info):
         """Require HTTPS for public server-mode URLs; loopback may stay HTTP."""
-        if v and v.startswith("http://") and "localhost" not in v and "127.0.0.1" not in v:
-            if info.data.get("rolemule_mode", "local") == "server":
-                raise ValueError(
-                    f"BASE_URL must use HTTPS in server mode. Got: {v}"
-                )
+        if v and v.startswith("http://"):
+            # Exact hostname match — a substring test would let
+            # http://localhost.evil.com pass as "loopback".
+            from urllib.parse import urlparse
+
+            hostname = (urlparse(v).hostname or "").lower()
+            if hostname not in ("localhost", "127.0.0.1", "::1") and info.data.get(
+                "rolemule_mode", "local"
+            ) == "server":
+                raise ValueError(f"BASE_URL must use HTTPS in server mode. Got: {v}")
         return v.rstrip("/") if v else v
 
     @property

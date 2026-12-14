@@ -2,9 +2,7 @@
 
 Command-line client for a running RoleMule server. Full API parity for auth, profile, workflows, applications, interview prep, CV optimization, career tools, extension autofill testing, and admin monitoring.
 
-**Implementation plan:** [cli-implementation-plan.md](./cli-implementation-plan.md)
-
-**Status:** Merged / complete — 97 leaf commands, **368** mocked CLI tests + **6** ASGI integration tests.
+**Status:** Merged / complete — 87 leaf commands, **395** mocked CLI tests + **6** ASGI integration tests.
 
 ---
 
@@ -79,7 +77,7 @@ rolemule --show-completion
 
 | Command | Description |
 |---------|-------------|
-| `version` | Print package version (`0.0.0` until release tagging) |
+| `version` | Print package version |
 
 ---
 
@@ -140,6 +138,8 @@ rolemule config set --base-url https://apply.example.com --format json
 | `auth register` | `POST /api/v1/auth/register` (does **not** save JWT) |
 | `auth verify-code --email EMAIL --code CODE` | `POST /api/v1/auth/verify-code` (saves JWT) |
 | `auth change-password` | `PUT /api/v1/auth/change-password` |
+| `auth forgot-password --email EMAIL` | `POST /api/v1/auth/forgot-password` (generic response — no account hints) |
+| `auth reset-password --token TOKEN` | `POST /api/v1/auth/reset-password` (token from reset email; new password prompted) |
 | `auth token set [--token TOKEN] [--from-stdin]` | Local only (paste, getpass, or stdin) |
 | `auth token show` | Local only (masked JWT) |
 | `auth token create --name LABEL [--expires-days N] [--save]` | `POST /api/v1/auth/tokens` (PAT shown once; `--save` writes to credentials) |
@@ -167,12 +167,11 @@ Google OAuth users: log in via the browser, then `rolemule auth token set`. For 
 | `profile set education --file` | `PUT /api/v1/profile/education` |
 | `profile set skills` | `PUT /api/v1/profile/skills-qualifications` |
 | `profile set preferences` | `PUT /api/v1/profile/career-preferences` |
-| `profile set notifications` | `PUT /api/v1/profile/notifications` |
 | `profile resume upload FILE` | `POST /api/v1/profile/parse-resume` (10 MB max) |
 | `profile resume show` | `GET /api/v1/profile/resume` |
 | `profile resume delete --confirm` | `DELETE /api/v1/profile/resume` |
 | `profile api-key status` | `GET /api/v1/profile/api-key/status` |
-| `profile api-key set [--provider gemini\|openai\|anthropic]` | `POST /api/v1/profile/api-key` |
+| `profile api-key set [--provider gemini\|openai\|anthropic\|deepseek\|glm\|meta\|kimi\|huggingface]` | `POST /api/v1/profile/api-key` |
 | `profile api-key delete --confirm [--provider …]` | `DELETE /api/v1/profile/api-key?provider=` |
 | `profile api-key validate [--provider …]` | `POST /api/v1/profile/api-key/validate` |
 | `profile workflow-preferences show` | `GET /api/v1/profile/preferences` |
@@ -339,7 +338,7 @@ rolemule tools salary-coach --file offer.json --format json
 - Login once: `rolemule auth login` or `auth token set`
 - Global flags go **before** subcommands
 - Destructive commands need `--confirm` (account/data/application/resume/api-key deletes, maintenance toggles, etc.)
-- `422 CFG_6001` → configure AI (`profile api-key set --provider …`, `preferred_provider=ollama`, or Vertex)
+- `422 CFG_6001` → configure AI (`profile api-key set --provider …`, `preferred_provider=ollama`)
 
 ---
 
@@ -386,9 +385,9 @@ apcover SESSION_ID_FROM_OUTPUT ~/cover-letters/acme.md
 ## Testing
 
 ```bash
-make cli-test                              # pytest tests/test_cli/ (368 tests)
-pytest tests/test_cli_integration/ -v      # ASGI integration (6 tests; needs Postgres)
+make cli-test                              # pytest tests/test_cli/ (395 tests)
+pytest tests/test_cli_integration/ -v      # ASGI integration (6 tests; needs DATABASE_URL set)
 ./scripts/cli_smoke.sh                     # optional live server smoke
 ```
 
-CI: `cli-tests` job runs mocked suite; `python-tests` job also runs `tests/test_cli_integration/`.
+CI: `cli-tests` job runs the mocked suite plus `tests/test_cli_integration/`.

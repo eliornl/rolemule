@@ -7,7 +7,7 @@ alwaysApply: false
 # CodeQL & CI Security Gates
 
 ## CI gates (`.github/workflows/ci.yml` — canonical, read it before changing)
-- Python tests: `pytest tests/` minus CLI suites + live-server root files (ignore lists in `ci.yml`/`release.yml`, keep in sync) with `--cov=. --cov-config=.coveragerc --cov-fail-under=97` — see `unit-testing.mdc`. Separate CLI job exists — a green agent/API run does not imply CLI green. Shared setup is `.github/actions/setup-python-ci`; gating jobs (e2e, Docker smoke) are path-filtered via the `changes` job. Dependency audit is advisory-only in `.github/workflows/audit.yml` (weekly), not a PR gate.
+- Python tests: explicit in-process dirs + root unit files in `ci.yml`/`release.yml` (keep in sync; not `pytest tests/` — see `unit-testing.mdc`) with `--cov=. --cov-config=.coveragerc --cov-fail-under=97`. Separate CLI job exists — a green agent/API run does not imply CLI green. Shared setup is `.github/actions/setup-python-ci`; gating jobs (e2e, Docker smoke) are path-filtered via the `changes` job. Dependency audit is advisory-only in `.github/workflows/audit.yml` (weekly), not a PR gate.
 - Ruff is pinned **`ruff>=0.17.7,<0.18`** in `requirements-dev.txt` (single source; never re-pin in YAML) — CI lint installs from there. The rule set is pinned explicitly in `ruff.toml` (`lint.select = ["E4","E7","E9","F"]`, the pre-0.16 defaults): ruff 0.16+ otherwise enables thousands of new default rules that conflict with `python-conventions.mdc` style. Lint: `ruff check .`.
 - In-tree GitHub config: `.github/dependabot.yml` (pip `/`, npm `/ui`, npm `/e2e`, github-actions `/`, docker `/`, weekly). Actions are SHA-pinned (version in trailing comment); Docker bases are digest-pinned in `Dockerfile` — Dependabot bumps both. Repo-settings state (secret scanning, push protection, Dependabot alerts) is **not verifiable from the tree** — verify in GitHub settings, never assert it in rules/docs.
 
@@ -19,10 +19,10 @@ alwaysApply: false
 Canonical sanitization rule (call-site `%s` + `sanitize_log_value()`, `mask_email()`, never wrap `%d/%f` args — returns `str`, numeric formatting raises `TypeError`): `logging-patterns.mdc`. Formatters also sanitize message text (`utils/logging_config.py`), but CodeQL needs **call-site** sanitization plus the query-filters above. One-off cleanup scripts live in `scripts/fix_log_injection.py` / `scripts/fix_log_numeric_args.py` — history, not invariants.
 
 ## Pydantic v2 validators
-`@field_validator` with **module-level** functions (pattern: `api/applications.py`). Never `@validator("field") def validate(cls, v)` (deprecated + CodeQL `py/not-named-self`).
+Module-level validator functions assigned via `field_validator("field")(func)` call form (pattern: `api/applications.py`, `_validate_application_status`). Never `@validator("field") def validate(cls, v)` (deprecated + CodeQL `py/not-named-self`).
 
 ## JS entity decode — two different worlds, never mix
-- **Dashboard** (`ui/src/shared/dom-security.ts`, entry `ui/src/pages/dom-security.ts`, loaded in `base.html`): `window.escapeHtml/decodeEntities/sanitizeLogValue/stripHtmlForAlert`. Canonical order/decode rules: `frontend-js-strict.mdc`.
+- **Dashboard** (`ui/src/shared/dom-security.ts`, entry `ui/src/pages/dom-security.ts`, loaded in `base.html`): `window.escapeHtml/decodeEntities/sanitizeLogValue/stripHtmlForAlert/validateRelativeRedirectPath`. Canonical order/decode rules: `frontend-js-strict.mdc`.
 - **Extension** (`extension/lib/form-autofill.js`): numeric character references **only** — never assign user strings to `innerHTML` to decode, no named-entity `&amp;` replace chains (CodeQL `js/xss-through-dom` / `js/double-escaping`).
 
 ## Test keys

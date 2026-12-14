@@ -83,11 +83,7 @@ const STRONG_PW = 'ValidPass1!';
 // Pre-accept cookie consent before every test so the banner never blocks clicks
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('cookie_consent', JSON.stringify({
-      essential: true, functional: true, analytics: false,
-      version: '1.0', timestamp: new Date().toISOString(),
-    }));
-  });
+    });
 });
 
 // ---------------------------------------------------------------------------
@@ -301,11 +297,7 @@ test.describe('A. Login Page', () => {
       await page.addInitScript((jwt: string) => {
         localStorage.setItem('access_token', jwt);
         localStorage.setItem('token_expiry', String(Date.now() + 3600000));
-        localStorage.setItem('cookie_consent', JSON.stringify({
-          essential: true, functional: true, analytics: false,
-          version: '1.0', timestamp: new Date().toISOString(),
-        }));
-      }, MOCK_JWT);
+        }, MOCK_JWT);
 
       // Neutral public page — /auth/login redirects when a token is present
       await page.goto('/help');
@@ -1123,10 +1115,8 @@ test.describe('A11. Already-Authenticated User Redirect', () => {
     await page.goto('/auth/login');
     await page.waitForLoadState('domcontentloaded');
     await page.evaluate(() => {
-      const cc = localStorage.getItem('cookie_consent');
       localStorage.removeItem('access_token');
       localStorage.removeItem('authToken');
-      if (cc) localStorage.setItem('cookie_consent', cc);
     });
     await page.goto('/auth/login');
     await expect(page.locator('#email')).toBeVisible();
@@ -1269,10 +1259,7 @@ test.describe('C5. Reset Password Mismatch', () => {
 test.describe('C6. Weak Password on Reset', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
   });
 
   test('weak new password fails HTML5 minlength or pattern check', async ({ page }) => {

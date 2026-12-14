@@ -11,11 +11,11 @@ from typing import Any, Dict, List
 
 import typer
 
-from rolemule_client.client import RoleMuleClient
+from rolemule_client.constants import PAT_PREFIX
 from rolemule_client.errors import ApiClientError, ExitCode
 from cli.config import config_dir, config_path, credentials_path, ensure_config_dir, mask_token
 from cli.context import CliContext
-from cli.workflow_watch import PAT_PREFIX
+from cli.output import make_client
 
 doctor_app = typer.Typer(help="Check server connectivity and local configuration.")
 
@@ -60,7 +60,9 @@ def doctor_run(ctx: typer.Context) -> None:
     else:
         results.append(_check("credentials_file", True, "not present (run rolemule auth login)"))
 
-    client = RoleMuleClient(cli_ctx.base_url, access_token=cli_ctx.access_token)
+    # make_client persists any refreshed token — a bare client would leave
+    # the stored JWT revoked server-side after an in-memory refresh.
+    client = make_client(cli_ctx)
 
     # Health
     try:
@@ -75,7 +77,7 @@ def doctor_run(ctx: typer.Context) -> None:
         token_kind = "pat" if cli_ctx.access_token.startswith(PAT_PREFIX) else "jwt"
         try:
             verify = client.verify_token()
-            email = verify.get("email") or cli_ctx.credentials.email if cli_ctx.credentials else ""
+            email = verify.get("email") or (cli_ctx.credentials.email if cli_ctx.credentials else "")
             profile_done = verify.get("profile_completed", False)
             results.append(
                 _check(

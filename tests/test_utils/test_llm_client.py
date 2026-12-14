@@ -24,9 +24,6 @@ from utils.llm_client import (
 def _gemini_settings(**overrides):
     base = dict(
         llm_provider="gemini",
-        use_vertex_ai=False,
-        vertex_ai_project=None,
-        vertex_ai_location="us-central1",
         gemini_model="gemini-2.5-flash",
         gemini_api_key=DUMMY_GEMINI_API_KEY,
         openai_api_key=None,
@@ -75,15 +72,6 @@ def test_user_facing_message_quota() -> None:
         user_facing_message_from_llm_exception(RuntimeError("RESOURCE_EXHAUSTED"))
         == _GEMINI_QUOTA_USER_MESSAGE
     )
-
-
-def test_gemini_client_vertex_fallback_without_project() -> None:
-    settings = _gemini_settings(use_vertex_ai=True, vertex_ai_project=None, gemini_api_key=None)
-    with patch("utils.llm.client.get_settings", return_value=settings), patch(
-        "utils.llm.providers.gemini.get_settings", return_value=settings
-    ):
-        client = GeminiClient()
-        assert client.use_vertex_ai is False
 
 
 @pytest.mark.asyncio
@@ -247,52 +235,6 @@ def test_user_facing_message_non_quota() -> None:
 
 
 @pytest.mark.asyncio
-async def test_generate_vertex_ai_success() -> None:
-    mock_response = MagicMock()
-    mock_response.text = "Vertex reply"
-
-    mock_client = MagicMock()
-    mock_client.models.generate_content = MagicMock(return_value=mock_response)
-
-    settings = _gemini_settings(
-        use_vertex_ai=True, vertex_ai_project="proj", gemini_api_key=None
-    )
-    with patch("utils.llm.client.get_settings", return_value=settings), patch(
-        "utils.llm.providers.gemini.get_settings", return_value=settings
-    ), patch("google.genai.Client", return_value=mock_client), patch(
-        "google.genai.types.GenerateContentConfig"
-    ), patch("google.genai.types.ThinkingConfig"):
-        client = GeminiClient()
-        client.use_vertex_ai = True
-        client.vertex_project = "proj"
-        result = await client._generate_with_vertex_ai(prompt="hi", system="sys")
-        assert result["response"] == "Vertex reply"
-
-
-@pytest.mark.asyncio
-async def test_generate_vertex_ai_text_extract_error() -> None:
-    mock_response = MagicMock()
-    type(mock_response).text = property(
-        lambda self: (_ for _ in ()).throw(RuntimeError("no text"))
-    )
-
-    mock_client = MagicMock()
-    mock_client.models.generate_content = MagicMock(return_value=mock_response)
-
-    settings = _gemini_settings(use_vertex_ai=True, vertex_ai_project="proj")
-    with patch("utils.llm.client.get_settings", return_value=settings), patch(
-        "utils.llm.providers.gemini.get_settings", return_value=settings
-    ), patch("google.genai.Client", return_value=mock_client), patch(
-        "google.genai.types.GenerateContentConfig"
-    ), patch("google.genai.types.ThinkingConfig"):
-        client = GeminiClient()
-        client.use_vertex_ai = True
-        client.vertex_project = "proj"
-        result = await client._generate_with_vertex_ai(prompt="hi")
-        assert "Error retrieving response" in result["response"]
-
-
-@pytest.mark.asyncio
 async def test_generate_with_cache_lookup_failure() -> None:
     settings = _gemini_settings()
     with patch("utils.llm.client.get_settings", return_value=settings), patch(
@@ -327,25 +269,6 @@ async def test_generate_with_cache_store_failure() -> None:
 
 
 @pytest.mark.asyncio
-async def test_generate_with_retry_routes_vertex() -> None:
-    settings = _gemini_settings(use_vertex_ai=True, vertex_ai_project="proj")
-    with patch("utils.llm.client.get_settings", return_value=settings), patch(
-        "utils.llm.providers.gemini.get_settings", return_value=settings
-    ), patch.object(
-        GeminiClient, "_generate_with_vertex_ai", AsyncMock(return_value={"response": "v"})
-    ) as vtx, patch.object(
-        GeminiClient, "_generate_with_google_ai", AsyncMock()
-    ) as gai:
-        client = GeminiClient()
-        client.use_vertex_ai = True
-        client.vertex_project = "proj"
-        result = await client._generate_with_retry(prompt="p")
-        assert result["response"] == "v"
-        vtx.assert_awaited_once()
-        gai.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_generate_google_ai_text_extract_error() -> None:
     mock_response = MagicMock()
     type(mock_response).text = property(
@@ -367,18 +290,6 @@ async def test_generate_google_ai_text_extract_error() -> None:
         assert "Error retrieving response" in result["response"]
 
 
-@pytest.mark.asyncio
-async def test_gemini_client_logs_vertex_on_init() -> None:
-    settings = _gemini_settings(
-        use_vertex_ai=True, vertex_ai_project="my-proj", gemini_api_key=None
-    )
-    with patch("utils.llm.client.get_settings", return_value=settings), patch(
-        "utils.llm.providers.gemini.get_settings", return_value=settings
-    ):
-        client = GeminiClient()
-        assert client.use_vertex_ai is True
-
-
 def test_text_indicates_gemini_quota_free_tier_and_quota() -> None:
     assert _text_indicates_gemini_quota_exhausted("free_tier daily quota reached")
 
@@ -390,43 +301,11 @@ async def test_generate_with_retry_routes_google_ai() -> None:
         "utils.llm.providers.gemini.get_settings", return_value=settings
     ), patch.object(
         GeminiClient, "_generate_with_google_ai", AsyncMock(return_value={"response": "g"})
-    ) as gai, patch.object(
-        GeminiClient, "_generate_with_vertex_ai", AsyncMock()
-    ) as vtx:
+    ) as gai:
         client = GeminiClient()
         result = await client._generate_with_retry(prompt="p")
         assert result["response"] == "g"
         gai.assert_awaited_once()
-        vtx.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_generate_vertex_ai_failure_raises_gemini_error() -> None:
-    settings = _gemini_settings(use_vertex_ai=True, vertex_ai_project="proj")
-    with patch("utils.llm.client.get_settings", return_value=settings), patch(
-        "utils.llm.providers.gemini.get_settings", return_value=settings
-    ), patch("google.genai.Client", side_effect=RuntimeError("vertex down")):
-        client = GeminiClient()
-        client.use_vertex_ai = True
-        client.vertex_project = "proj"
-        with pytest.raises(GeminiError, match="Vertex AI generate failed"):
-            await client._generate_with_vertex_ai(prompt="hi")
-
-
-@pytest.mark.asyncio
-async def test_health_check_vertex_success() -> None:
-    mock_client = MagicMock()
-    mock_client.models.get = MagicMock(return_value=MagicMock())
-    settings = _gemini_settings(use_vertex_ai=True, vertex_ai_project="proj")
-    with patch("utils.llm.client.get_settings", return_value=settings), patch(
-        "utils.llm.providers.gemini.get_settings", return_value=settings
-    ), patch("google.genai.Client", return_value=mock_client), patch(
-        "asyncio.wait_for", AsyncMock(return_value=MagicMock())
-    ):
-        client = GeminiClient()
-        client.use_vertex_ai = True
-        client.vertex_project = "proj"
-        assert await client.health_check() is True
 
 
 @pytest.mark.asyncio
@@ -499,7 +378,6 @@ async def test_check_gemini_health_logs_success_for_server_key() -> None:
     mock_client = AsyncMock()
     mock_client.health_check = AsyncMock(return_value=True)
     mock_client.api_key = DUMMY_GEMINI_API_KEY
-    mock_client.use_vertex_ai = False
     mock_client.provider_name = "gemini"
     with patch(
         "utils.llm.client.get_llm_client", AsyncMock(return_value=mock_client)
@@ -600,7 +478,6 @@ class TestLlmClientHealthOllama:
         fake_client = MagicMock()
         fake_client.health_check = AsyncMock(return_value=True)
         fake_client.api_key = None
-        fake_client.use_vertex_ai = False
         fake_client.provider_name = "ollama"
         with patch(
             "utils.llm.client.get_llm_client",

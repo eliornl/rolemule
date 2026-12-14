@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { setupAuthMocks, setupCookieConsent, MOCK_JWT, buildMockGetProfileResponse } from '../utils/api-mocks';
+import { setupAuthMocks, MOCK_JWT, buildMockGetProfileResponse } from '../utils/api-mocks';
 
 
 /**
@@ -9,71 +9,54 @@ import { setupAuthMocks, setupCookieConsent, MOCK_JWT, buildMockGetProfileRespon
 test.describe('Complete Authentication (Mocked)', () => {
   
   test.beforeEach(async ({ page }) => {
-    await setupCookieConsent(page);
     await setupAuthMocks(page);
   });
   
   test.describe('Google OAuth', () => {
-    
-    test('should display Google sign-in button on login page', async ({ page }) => {
+
+    test('login shows Google button when OAuth is configured', async ({ page }) => {
+      await page.route('**/api/v1/auth/oauth/status**', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ google_oauth_enabled: true }) }));
       await page.goto('/auth/login');
-      
-      const googleBtn = page.locator('button:has-text("Google"), .google-signin, [class*="google"]');
-      await expect(googleBtn.first()).toBeVisible({ timeout: 5000 }).catch(() => {
-        // May not have Google OAuth enabled
-      });
+      await expect(page.locator('#google-login-btn')).toBeVisible({ timeout: 10000 });
     });
-    
-    test('should display Google sign-up button on register page', async ({ page }) => {
+
+    test('login hides Google button when OAuth is not configured', async ({ page }) => {
+      await page.route('**/api/v1/auth/oauth/status**', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ google_oauth_enabled: false }) }));
+      await page.goto('/auth/login');
+      await expect(page.locator('#google-login-btn')).toBeHidden({ timeout: 10000 });
+    });
+
+    test('register shows Google button when OAuth is configured', async ({ page }) => {
+      await page.route('**/api/v1/auth/oauth/status**', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ google_oauth_enabled: true }) }));
       await page.goto('/auth/register');
-      
-      const googleBtn = page.locator('button:has-text("Google"), .google-signup, [class*="google"]');
-      await expect(googleBtn.first()).toBeVisible({ timeout: 5000 }).catch(() => {
-        // May not have Google OAuth enabled
-      });
+      await expect(page.locator('#google-signup-btn')).toBeVisible({ timeout: 10000 });
     });
-    
-    test('should handle Google OAuth callback (mocked)', async ({ page }) => {
-      // Mock the OAuth callback
-      await page.route('**/auth/google/callback**', async (route) => {
-        // Redirect to dashboard with token
+
+    test('exchange-code stores the token and strips the code param', async ({ page }) => {
+      let exchangeBody: unknown = null;
+      await page.route('**/api/v1/auth/oauth/exchange-code**', async (route) => {
+        exchangeBody = route.request().postDataJSON();
         await route.fulfill({
-          status: 302,
-          headers: {
-            'Location': '/dashboard',
-          },
-        });
-      });
-      
-      // Simulate OAuth redirect
-      await page.goto('/auth/google/callback?code=mock-auth-code');
-      
-      // Should redirect to dashboard or handle callback
-      await page.waitForTimeout(2000);
-    });
-    
-    test('should handle Google OAuth error gracefully', async ({ page }) => {
-      await page.route('**/api/v1/auth/google**', async (route) => {
-        await route.fulfill({
-          status: 400,
+          status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ detail: 'OAuth authentication failed' }),
+          body: JSON.stringify({ access_token: 'mock-google-access-token' }),
         });
       });
-      
-      await page.goto('/auth/login');
-      
-      const googleBtn = page.locator('button:has-text("Google"), .google-signin, [class*="google"]');
-      
-      if (await googleBtn.first().isVisible({ timeout: 3000 }).catch(() => false)) {
-        await googleBtn.first().click();
-        
-        // Should show error or handle gracefully
-        await page.waitForTimeout(2000);
-      }
+      await page.goto('/dashboard?code=mock-oauth-code');
+      await expect.poll(() => exchangeBody, { timeout: 10000 }).toEqual({ code: 'mock-oauth-code' });
+      await expect.poll(async () => page.evaluate(() => localStorage.getItem('access_token'))).toBe('mock-google-access-token');
+      expect(page.url()).not.toContain('code=mock-oauth-code');
+    });
+
+    test('OAuth error param surfaces a friendly alert on login', async ({ page }) => {
+      await page.goto('/auth/login?error=oauth_failed');
+      await expect(page.locator('.alert-danger').first()).toContainText('Google authentication failed', { timeout: 10000 });
     });
   });
-  
+
   test.describe('Email Verification', () => {
 
     test('should display no-email fallback when email is unknown', async ({ page }) => {
@@ -354,7 +337,6 @@ test.describe('Complete Authentication (Mocked)', () => {
 // ---------------------------------------------------------------------------
 test.describe('Auth — Registration Flows (Mocked)', () => {
   test.beforeEach(async ({ page }) => {
-    await setupCookieConsent(page);
     await setupAuthMocks(page);
   });
 
@@ -410,7 +392,6 @@ test.describe('Auth — Registration Flows (Mocked)', () => {
 
 test.describe('Auth — Login Flows (Mocked)', () => {
   test.beforeEach(async ({ page }) => {
-    await setupCookieConsent(page);
     await setupAuthMocks(page);
   });
 
@@ -435,8 +416,7 @@ test.describe('Auth — Login Flows (Mocked)', () => {
     const ctx = await browser.newContext({ viewport: { width: 375, height: 667 } });
     const p = await ctx.newPage();
     await p.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-    });
+      });
     await p.goto('/auth/login');
     await expect(p.locator('#email')).toBeVisible();
     await expect(p.locator('#password')).toBeVisible();
@@ -451,7 +431,6 @@ test.describe('Auth — Login Flows (Mocked)', () => {
 
 test.describe('Auth — Token Management (Mocked)', () => {
   test.beforeEach(async ({ page }) => {
-    await setupCookieConsent(page);
   });
 
   test('storing a valid 3-part JWT allows dashboard access', async ({ page }) => {

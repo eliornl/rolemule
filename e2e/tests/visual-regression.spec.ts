@@ -1,15 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { setupAllMocks, setupCookieConsent, setupAuth } from '../utils/api-mocks';
-
-// Pre-accept cookie consent so the banner never intercepts pointer events
-test.beforeEach(async ({ page }) => {
-  await setupCookieConsent(page);
-});
+import { setupAllMocks, setupAuth } from '../utils/api-mocks';
 
 /**
- * Visual regression tests - Structure verification
- * These tests verify page structure and visual elements
- * Note: Full screenshot comparisons are skipped unless baselines exist
+ * Structure verification (formerly "visual regression").
+ * Screenshot baselines were deleted in the e2e cleanup: they were
+ * macOS-only captures (several byte-identical duplicates) with no
+ * toHaveScreenshot() assertions behind them. These tests assert
+ * page structure/visibility only.
  */
 test.describe('Visual Regression', () => {
   

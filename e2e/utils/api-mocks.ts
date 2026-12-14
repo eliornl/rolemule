@@ -78,6 +78,7 @@ export const mockApplicationPreferences = {
   cover_letter_tone: 'professional',
   resume_length: 'concise',
   preferred_model: null as string | null,
+  preferred_provider: 'gemini',
 };
 
 export const mockProfile = {
@@ -283,46 +284,21 @@ export const mockCoverLetter = {
 
 export const mockInterviewPrep = {
   session_id: mockWorkflowSession.session_id,
-  questions: {
-    technical: [
-      {
-        question: 'Explain how you would design a distributed caching system.',
-        guidance: 'Discuss cache invalidation, consistency, and scalability.',
-        sample_answer: 'I would start by identifying the access patterns...',
-      },
-      {
-        question: 'How do you handle database migrations in production?',
-        guidance: 'Cover zero-downtime deployments and rollback strategies.',
-        sample_answer: 'For production migrations, I follow a blue-green deployment...',
-      },
-    ],
-    behavioral: [
-      {
-        question: 'Tell me about a time you had to mentor a struggling team member.',
-        guidance: 'Use STAR method: Situation, Task, Action, Result.',
-        sample_answer: 'In my previous role, I noticed a junior developer...',
-      },
-    ],
-    company: [
-      {
-        question: 'Why do you want to work at TechCorp?',
-        guidance: 'Reference company research and culture fit.',
-        sample_answer: 'I\'m excited about TechCorp\'s focus on innovation...',
-      },
-    ],
-    role: [
-      {
-        question: 'How would you approach leading a team of 5 engineers?',
-        guidance: 'Discuss communication, delegation, and growth.',
-        sample_answer: 'My leadership approach focuses on clear communication...',
-      },
-    ],
+  has_interview_prep: true,
+  interview_prep: {
+    predicted_questions: {
+      behavioral: [{ question: 'Tell me about a time you mentored a colleague.' }],
+      technical: [{ question: 'How would you design a distributed caching system?' }],
+      role_specific: [{ question: 'How would you lead a team of five?' }],
+      company_specific: [{ question: 'Why do you want to work at TechCorp?' }],
+    },
+    concerns: [{ concern: 'Employment gap', how_to_address: 'Explain it as intentional.' }],
+    questions_to_ask: [{ question: 'What does success look like in this role?', why_good: 'Shows drive' }],
+    pre_interview_checklist: ['Research the company', 'Review the job description'],
+    logistics: { what_to_bring: ['Resume', 'Notes'] },
+    confidence_boosters: ['You are well-prepared for this interview'],
   },
-  tips: [
-    'Research the company thoroughly before the interview',
-    'Prepare specific examples from your experience',
-    'Ask thoughtful questions about the role and team',
-  ],
+  generated_at: new Date().toISOString(),
 };
 
 export const mockToolResponses = {
@@ -413,23 +389,6 @@ export const mockToolResponses = {
 // MOCK SETUP FUNCTIONS
 // ============================================================================
 
-/**
- * Inject cookie consent into localStorage before page load.
- * Must include version:'1.0' — cookie-consent.js re-shows the banner
- * if the stored value lacks version, which overlays the page and blocks
- * all pointer events, breaking every subsequent test interaction.
- */
-export async function setupCookieConsent(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    localStorage.setItem('cookie_consent', JSON.stringify({
-      essential: true,
-      functional: true,
-      analytics: false,
-      version: '1.0',
-      timestamp: new Date().toISOString(),
-    }));
-  });
-}
 
 /**
  * Inject a valid JWT auth token + cookie consent into localStorage
@@ -437,7 +396,6 @@ export async function setupCookieConsent(page: Page): Promise<void> {
  * authenticated (dashboard) page without going through the login form.
  */
 export async function setupAuth(page: Page): Promise<void> {
-  await setupCookieConsent(page);
   if (!isMockedE2E) {
     const liveToken = readLiveAuthToken();
     if (liveToken) {
@@ -451,14 +409,7 @@ export async function setupAuth(page: Page): Promise<void> {
   await page.addInitScript((token: string) => {
     localStorage.setItem('access_token', token);
     localStorage.setItem('authToken', token);
-    localStorage.setItem('cookie_consent', JSON.stringify({
-      essential: true,
-      functional: true,
-      analytics: false,
-      version: '1.0',
-      timestamp: new Date().toISOString(),
-    }));
-  }, MOCK_JWT);
+    }, MOCK_JWT);
   await setupWebSocketMock(page);
   await setupProfileMocks(page);
   await setupMinimalDashboardMocks(page);
@@ -471,7 +422,6 @@ export async function setupAllMocks(
   page: Page,
   profileOptions?: ProfileMocksOptions,
 ): Promise<void> {
-  await setupCookieConsent(page);
   if (!isMockedE2E) {
     // Live server: keep real auth + profile; mock only heavy workflow/tools endpoints when needed.
     await setupWorkflowMocks(page);
@@ -485,7 +435,111 @@ export async function setupAllMocks(
   await setupProfileMocks(page, profileOptions);
   await setupWorkflowMocks(page);
   await setupToolsMocks(page);
+  await setupOnDemandMocks(page);
   await setupMiscMocks(page);
+}
+
+/**
+ * Setup mocks for the on-demand application-detail tabs
+ * (CV Optimizer, Mock Session, Hiring Outreach). Shapes mirror the
+ * Pydantic response models in api/{cv_optimizer,mock_interview,
+ * hiring_outreach}.py and the renderers in ui/src/{cv-optimizer,
+ * mock-interview,hiring-outreach}/.
+ */
+export async function setupOnDemandMocks(page: Page): Promise<void> {
+  const json = (route: any, body: unknown, status = 200) =>
+    route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+  // --- CV Optimizer ---
+  await page.route('**/api/v1/cv-optimizer/*', async (route) => {
+    const method = route.request().method();
+    const url = route.request().url();
+    if (url.includes('/status')) {
+      return json(route, { session_id: mockWorkflowSession.session_id, has_result: true, is_running: false, best_score: 8.7, completed_at: new Date().toISOString() });
+    }
+    if (url.includes('/download-cv')) {
+      return json(route, { message: 'download handled by UI in tests' });
+    }
+    if (method === 'POST') {
+      return json(route, { session_id: mockWorkflowSession.session_id, status: 'started', message: 'Optimization started' }, 202);
+    }
+    if (method === 'DELETE') {
+      return json(route, { message: 'Deleted' });
+    }
+    return json(route, {
+      session_id: mockWorkflowSession.session_id,
+      has_result: true,
+      result: {
+        optimized_cv: 'Jane Doe — Senior Software Engineer\nOptimized CV body with quantified impact.',
+        cover_letter: 'Dear Hiring Manager,\nTailored cover letter.',
+        best_score: 8.7,
+        best_iteration: 2,
+        stop_reason: 'threshold_met',
+        gap_analysis: ['Kubernetes experience is light'],
+        iteration_history: [
+          { iteration: 0, score: 7.9, strengths: ['Strong Python'], gaps: ['Missing metrics'], action_items: ['Add numbers'] },
+          { iteration: 1, score: 8.7, strengths: ['Quantified impact'], gaps: [], action_items: [] },
+        ],
+      },
+    });
+  });
+
+  // --- Mock Session (Practice Interview) ---
+  const mockActive = {
+    status: 'asking',
+    turns: [{ role: 'interviewer', text: 'Tell me about a hard bug you fixed.' }],
+    plan: [{ id: 'p1', text: 'Debugging story' }],
+    star_coach: true,
+  };
+  await page.route('**/api/v1/mock-interview/*', async (route) => {
+    const method = route.request().method();
+    const url = route.request().url();
+    if (method === 'POST' && url.endsWith('/start')) {
+      return json(route, { session_id: mockWorkflowSession.session_id, run_id: 'run-1', status: 'asking', speak: 'Tell me about a hard bug you fixed.', seconds_remaining: 900, plan: mockActive.plan, star_coach: true });
+    }
+    if (method === 'POST' && url.endsWith('/turn')) {
+      return json(route, { session_id: mockWorkflowSession.session_id, run_id: 'run-1', status: 'asking', speak: 'What was the impact of that fix?', seconds_remaining: 800, tip: 'Quantify the result.' });
+    }
+    if (method === 'POST' && url.endsWith('/finish')) {
+      return json(route, { session_id: mockWorkflowSession.session_id, run_id: 'run-1', status: 'complete', debrief: { summary: 'Solid debugging story.', scores: { clarity: 8 } }, scores: { clarity: 8 } });
+    }
+    if (method === 'POST' && url.endsWith('/abort')) {
+      return json(route, { session_id: mockWorkflowSession.session_id, run_id: 'run-1', status: 'aborted' });
+    }
+    if (url.includes('/status')) {
+      return json(route, { session_id: mockWorkflowSession.session_id, status: 'asking', is_thinking: false, seconds_remaining: 900, run_id: 'run-1' });
+    }
+    return json(route, { session_id: mockWorkflowSession.session_id, active: mockActive, history: [], seconds_remaining: 900, is_thinking: false });
+  });
+
+  // --- Hiring Outreach ---
+  const mockOutreach = {
+    summary: 'Two relevant contacts identified.',
+    contacts: [{
+      name: 'Jane Cohen',
+      likely_title: 'Hiring Manager',
+      role_type: 'hiring_manager',
+      why_them: 'Leads the platform team hiring for this role.',
+      confidence: 'high',
+      subject_line: 'Your open Senior Engineer role',
+      email_body: 'Hi Jane, I saw your team is hiring a Senior Software Engineer...',
+      short_message: 'Hi Jane — interested in your Senior Engineer opening.',
+    }],
+    generated_at: new Date().toISOString(),
+  };
+  await page.route('**/api/v1/hiring-outreach/*', async (route) => {
+    const method = route.request().method();
+    if (route.request().url().includes('/status')) {
+      return json(route, { session_id: mockWorkflowSession.session_id, has_hiring_outreach: true, is_generating: false, generated_at: mockOutreach.generated_at });
+    }
+    if (method === 'POST') {
+      return json(route, { session_id: mockWorkflowSession.session_id, status: 'completed', message: 'Outreach generated' });
+    }
+    if (method === 'DELETE') {
+      return json(route, { message: 'Deleted' });
+    }
+    return json(route, { session_id: mockWorkflowSession.session_id, has_hiring_outreach: true, hiring_outreach: mockOutreach, generated_at: mockOutreach.generated_at });
+  });
 }
 
 /**
@@ -622,25 +676,7 @@ export async function setupAuthMocks(page: Page): Promise<void> {
       body: JSON.stringify({ message: 'Logged out successfully' }),
     });
   });
-  
-  // Password reset request
-  await page.route('**/api/v1/auth/password-reset/request', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ message: 'Password reset email sent' }),
-    });
-  });
-  
-  // Password reset confirm
-  await page.route('**/api/v1/auth/password-reset/confirm', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ message: 'Password reset successful' }),
-    });
-  });
-  
+
   // Email verification
   await page.route('**/api/v1/auth/verify-email**', async (route) => {
     await route.fulfill({
@@ -671,6 +707,23 @@ export async function setupAuthMocks(page: Page): Promise<void> {
         email: mockUser.email,
         is_new_user: false,
       }),
+    });
+  });
+
+  // OAuth status + exchange-code (registered after the google** catchall so
+  // LIFO routing lets these specific shapes win over the generic token body)
+  await page.route('**/api/v1/auth/oauth/status**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ google_oauth_enabled: false }),
+    });
+  });
+  await page.route('**/api/v1/auth/oauth/exchange-code**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ access_token: MOCK_JWT, profile_completed: true }),
     });
   });
 }
@@ -796,19 +849,6 @@ export async function setupProfileMocks(
     });
   });
 
-  // Legacy alias used by some tests — keep until callers migrate to /profile/status
-  await page.route('**/api/v1/profile/completion-status', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        profile_completed: true,
-        completion_percentage: 100,
-        missing_sections: [],
-      }),
-    });
-  });
-  
   // Parse resume
   await page.route('**/api/v1/profile/parse-resume', async (route) => {
     await route.fulfill({
@@ -831,7 +871,14 @@ export async function setupProfileMocks(
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ has_key: true, key_configured: true }),
+        body: JSON.stringify({
+          has_user_key: true,
+          has_api_key: true,
+          has_credentials: true,
+          preferred_provider: 'gemini',
+          key_preview: '••••1234',
+          providers: { gemini: { has_key: true, key_preview: '••••1234' } },
+        }),
       });
     } else if (method === 'POST') {
       await route.fulfill({
@@ -922,17 +969,6 @@ export async function setupWorkflowMocks(page: Page): Promise<void> {
     });
   });
   
-  // List workflow sessions
-  await page.route('**/api/v1/workflow/sessions', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        sessions: [mockWorkflowSession],
-        total: 1,
-      }),
-    });
-  });
 }
 
 /**
@@ -1013,15 +1049,6 @@ export async function setupToolsMocks(page: Page): Promise<void> {
  * Setup miscellaneous API mocks
  */
 export async function setupMiscMocks(page: Page): Promise<void> {
-  // Health check
-  await page.route('**/api/health', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ status: 'healthy' }),
-    });
-  });
-  
   // Applications list
   await page.route('**/api/v1/applications/stats/overview', async (route) => {
     await route.fulfill({

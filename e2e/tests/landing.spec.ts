@@ -33,13 +33,6 @@ import { test, expect } from '@playwright/test';
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function clearConsent(page: any) {
-  await page.context().clearCookies();
-  await page.evaluate(() => {
-    try { localStorage.clear(); } catch (_) {}
-    try { sessionStorage.clear(); } catch (_) {}
-  });
-}
 
 // ---------------------------------------------------------------------------
 // 1. Page Load & Meta
@@ -85,7 +78,7 @@ test.describe('1. Page Load & Meta', () => {
     await page.waitForLoadState('domcontentloaded');
     // Filter out expected third-party noise
     const criticalErrors = errors.filter(e =>
-      !e.includes('favicon') && !e.includes('analytics') && !e.includes('posthog')
+      !e.includes('favicon') && !e.includes('analytics')
     );
     expect(criticalErrors).toHaveLength(0);
   });
@@ -860,79 +853,6 @@ test.describe('11. Footer', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 12. Cookie Consent
-// ---------------------------------------------------------------------------
-test.describe('12. Cookie Consent', () => {
-  test('cookie consent banner appears on fresh visit', async ({ page, context }) => {
-    await clearConsent(page);
-    await context.clearCookies();
-    await page.goto('/');
-    await page.waitForLoadState('domcontentloaded');
-
-    const banner = page.locator('#cookie-consent-banner');
-    // Banner may or may not appear (depends on server-side consent check)
-    // We just verify it doesn't crash — either it shows or it's hidden
-    const bannerExists = await banner.count() > 0;
-    if (bannerExists) {
-      const text = await banner.textContent();
-      // If visible, it should contain something meaningful
-      expect(text!.length).toBeGreaterThan(0);
-    }
-  });
-
-  test('clicking "Accept All" hides the cookie banner', async ({ page, context }) => {
-    await clearConsent(page);
-    await context.clearCookies();
-    await page.goto('/');
-    await page.waitForLoadState('domcontentloaded');
-
-    const banner = page.locator('#cookie-consent-banner');
-    const acceptBtn = page.locator('.cookie-btn-accept');
-
-    if (await banner.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await acceptBtn.click();
-      await expect(banner).toBeHidden({ timeout: 3000 });
-    }
-  });
-
-  test('clicking "Reject All" hides the cookie banner', async ({ page, context }) => {
-    await clearConsent(page);
-    await context.clearCookies();
-    await page.goto('/');
-    await page.waitForLoadState('domcontentloaded');
-
-    const banner = page.locator('#cookie-consent-banner');
-    const rejectBtn = page.locator('.cookie-btn-reject, [data-action="reject-cookies"]');
-
-    if (await banner.isVisible({ timeout: 3000 }).catch(() => false)) {
-      if (await rejectBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
-        await rejectBtn.click();
-        await expect(banner).toBeHidden({ timeout: 3000 });
-      }
-    }
-  });
-
-  test('after accepting, banner does not reappear on reload', async ({ page, context }) => {
-    await clearConsent(page);
-    await context.clearCookies();
-    await page.goto('/');
-    await page.waitForLoadState('domcontentloaded');
-
-    const banner = page.locator('#cookie-consent-banner');
-    const acceptBtn = page.locator('.cookie-btn-accept');
-
-    if (await banner.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await acceptBtn.click();
-      await expect(banner).toBeHidden({ timeout: 3000 });
-
-      // Reload and check
-      await page.reload();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(banner).toBeHidden({ timeout: 3000 });
-    }
-  });
-});
 
 // ---------------------------------------------------------------------------
 // 13. Smooth-Scroll Anchor Navigation
@@ -1106,10 +1026,7 @@ test.describe('16. Unauthenticated Protection', () => {
     expect(page.url()).toMatch(/login|auth/);
   });
 
-  test('/dashboard/history is removed and returns 404', async ({ page }) => {
-    const response = await page.goto('/dashboard/history');
-    expect(response?.status()).toBe(404);
-  });
+  // '/dashboard/history returns 404' canonical copy lives in dashboard-pages.spec.ts
 });
 
 // ---------------------------------------------------------------------------
@@ -1374,53 +1291,6 @@ test.describe('23. Footer Details', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 24. Cookie Consent Scenarios
-// ---------------------------------------------------------------------------
-test.describe('24. Cookie Consent Scenarios', () => {
-  test('cookie banner shows when no consent stored', async ({ page, context }) => {
-    await clearConsent(page);
-    await context.clearCookies();
-    await page.goto('/');
-    await page.waitForLoadState('domcontentloaded');
-    const banner = page.locator('#cookie-consent-banner');
-    const visible = await banner.isVisible({ timeout: 5000 }).catch(() => false);
-    if (!visible) {
-      // Banner only renders when analytics consent is applicable — no crash is acceptable
-      await expect(page.locator('body')).toBeVisible();
-      return;
-    }
-    await expect(banner).toBeVisible();
-  });
-
-  test('accepting all cookies hides the banner', async ({ page, context }) => {
-    await clearConsent(page);
-    await context.clearCookies();
-    await page.goto('/');
-    await page.waitForLoadState('domcontentloaded');
-    const banner = page.locator('#cookie-consent-banner');
-    const acceptBtn = page.locator('.cookie-btn-accept, #cookie-accept-all, button:has-text("Accept All")').first();
-    if (await banner.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await acceptBtn.click();
-      await expect(banner).toBeHidden({ timeout: 3000 });
-    }
-  });
-
-  test('cookie banner does not appear when consent already stored', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: true,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
-    await page.goto('/');
-    await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(1000);
-    const banner = page.locator('#cookie-banner, .cookie-consent').first();
-    const isVisible = await banner.isVisible().catch(() => false);
-    expect(isVisible).toBe(false);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // 25. Scroll Behaviour
@@ -1438,16 +1308,8 @@ test.describe('25. Scroll Behaviour', () => {
     }
   });
 
-  test('scroll to top button appears after scrolling', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('domcontentloaded');
-    await page.evaluate(() => window.scrollTo(0, 2000));
-    await page.waitForTimeout(500);
-    const topBtn = page.locator('#back-to-top, .scroll-to-top, [class*="scroll-top"]').first();
-    if (await topBtn.count() > 0) {
-      await expect(topBtn).toBeVisible();
-    }
-  });
+  // Scroll-to-top test removed: no such button exists in the landing UI
+  // (the conditional assertion passed vacuously).
 });
 
 // ---------------------------------------------------------------------------

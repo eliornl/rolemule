@@ -13,23 +13,20 @@ def preferred_model_for_context(
     preferred_model: Optional[str],
     *,
     has_credentials: bool,
-    use_vertex_ai: bool = False,
 ) -> Optional[str]:
     """
     Return preferred model when the user may choose one.
 
-    Vertex always uses the server model. Ollama/BYOK honor preferred_model
-    when credentials are ready.
+    Ollama/BYOK honor preferred_model when credentials are ready.
 
     Args:
         preferred_model: Stored preference or None
         has_credentials: Whether LLM context is ready
-        use_vertex_ai: When True, ignore user model choice
 
     Returns:
         Model id string, or None for system default
     """
-    if use_vertex_ai or not has_credentials:
+    if not has_credentials:
         return None
     if isinstance(preferred_model, str) and preferred_model.strip():
         return preferred_model.strip()
@@ -48,7 +45,6 @@ def preferred_model_for_byok(
     return preferred_model_for_context(
         preferred_model,
         has_credentials=bool(user_api_key),
-        use_vertex_ai=False,
     )
 
 
@@ -64,7 +60,7 @@ def preferred_model_from_state(
     Args:
         state: Workflow state (or any dict with ``workflow_preferences``)
         user_api_key: Decrypted BYOK key, if any
-        has_credentials: Override readiness (True for Ollama / Vertex)
+        has_credentials: Override readiness (True for Ollama)
 
     Returns:
         Model id string, or None to use the system default

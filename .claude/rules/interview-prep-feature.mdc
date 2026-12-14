@@ -10,11 +10,11 @@ Standalone agent (`agents/interview_prep.py`), static Interview tab on applicati
 
 ## Endpoints & guard order (`api/interview_prep.py`)
 `GET …/{session_id}` (ownership → cache → DB) · `POST …/{session_id}/generate?regenerate=` · `DELETE …/{session_id}`.
-Generate order (preserve): **exists-no-op before rate limit** (already-generated + not regenerate ⇒ return cached result, no charge) → `job_analysis` prerequisite → 5/hr rate limit (only when actually generating) → CFG gate (`load_preferred_model(..., has_credentials=True)` — Ollama model honored) → generating lock → run. Lock held ⇒ **409** (`ErrorCode.RESOURCE_CONFLICT` = `RES_3003` — `RES_3001` is NOT_FOUND; copying old snippets with 3001 breaks).
+Generate order (preserve): **`job_analysis` prerequisite first** → exists-no-op (already-generated + not regenerate ⇒ return cached result, no charge; before rate limit) → 5/hr rate limit (only when actually generating) → CFG gate (`load_preferred_model(..., has_credentials=True)` — Ollama model honored) → generating lock → run. Lock held ⇒ **409** (`ErrorCode.RESOURCE_CONFLICT` = `RES_3003` — `RES_3001` is NOT_FOUND; copying old snippets with 3001 breaks).
 ⚠️ Asymmetry: `DELETE` does **not** check the generating lock (unlike CV optimizer).
 
 ## Background diffs
-Two-phase per `agent-patterns.mdc`, with: agent called as `process(..., model=…, llm_provider=…)` (full signature `agents/interview_prep.py`); result sanitized as `sanitize_llm_output(interview_prep)` — **recursive, whole-object**, not top-level fields; top-level except calls `report_exception` and broadcasts error only `if user_id`. Result cache TTL **7d**, generating-lock TTL **10min** (`utils/cache.py`); dedicated cache helpers, never generic get/set.
+Two-phase per `agent-patterns.mdc`, with: agent called as `agent.generate(..., model=…, llm_provider=…)` — the method is **`generate`, not `process`** (signature `agents/interview_prep.py`); result sanitized as `sanitize_llm_output(interview_prep)` — **recursive, whole-object**, not top-level fields; top-level except calls `report_exception` and broadcasts error only `if user_id`. Result cache TTL **7d**, generating-lock TTL **10min** (`utils/cache.py`); dedicated cache helpers, never generic get/set.
 
 ## WS / polling
 `interview_prep_started/complete/error` (`websocket-patterns.mdc` table). Frontend keeps a 5s polling fallback (`ui/src/interview-prep/poll.ts`) and its own session socket (`ui/src/interview-prep/websocket.ts` — the exception to the navbar-bus norm).

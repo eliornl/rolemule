@@ -33,7 +33,7 @@ export async function checkApiKeyStatus(): Promise<void> {
     });
     if (!res.ok) return;
     const data = (await res.json()) as Record<string, unknown>;
-    const ready = !!(data.has_credentials || data.has_user_key || data.use_vertex_ai);
+    const ready = !!(data.has_credentials || data.has_user_key);
     updateAiSetupUi(ready);
   } catch (err) {
     console.debug('[mock-interview] api-key status check failed', err);

@@ -119,7 +119,6 @@ class TestMainHealthAndPages:
         with (
             patch("utils.maintenance.should_bypass_maintenance", return_value=True),
             patch.object(main.settings, "gemini_api_key", "test-key"),
-            patch.object(main.settings, "use_vertex_ai", False),
             patch("main.check_database_health", AsyncMock(return_value=True)),
             patch("main.check_gemini_health", AsyncMock(side_effect=RuntimeError("gemini down"))),
             patch("main.check_redis_health", AsyncMock(return_value=True)),
@@ -281,7 +280,7 @@ class TestMainUtilities:
 
 
 class TestMainBranchCoverage:
-    """Branches: log-dir creation, HSTS/PostHog CSP, testing rate-limit bypass."""
+    """Branches: log-dir creation, HSTS/CSP, testing rate-limit bypass."""
 
     @pytest.mark.asyncio
     async def test_lifespan_creates_log_dir_when_file_logging_enabled(self):
@@ -315,12 +314,10 @@ class TestMainBranchCoverage:
         assert "upgrade-insecure-requests" in resp.headers.get("content-security-policy", "")
 
     @pytest.mark.asyncio
-    async def test_posthog_hosts_in_csp_when_enabled(self, api_client):
-        with patch.object(main.settings, "posthog_enabled", True):
-            resp = await api_client.get("/health")
+    async def test_no_external_hosts_in_csp(self, api_client):
+        resp = await api_client.get("/health")
         csp = resp.headers.get("content-security-policy", "")
-        assert "us-assets.i.posthog.com" in csp
-        assert "us.i.posthog.com" in csp
+        assert "posthog" not in csp
 
     @pytest.mark.asyncio
     async def test_rate_limit_middleware_bypass_when_testing(self, authed_client):

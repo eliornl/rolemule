@@ -10,11 +10,11 @@ Canonical implementations: `utils/logging_config.py`. Exact formatter output liv
 
 ## Setup (once, in `main.py`)
 ```python
-from utils.logging_config import get_structured_logger, setup_logging, log_request
+from utils.logging_config import get_structured_logger, setup_logging
 logger = logging.getLogger(__name__)            # standard
 slog   = get_structured_logger(__name__)        # structured, masks/sanitizes internally
 ```
-`setup_logging(service_name=..., service_version=settings.app_version, environment=...)` embeds aggregator fields (`service/version/environment/host`) in every JSON line. Call sites pass `"server"`/`"local"` (see `main.py`) — match the existing call, don't invent `"production"`/`"development"`. Use `log_request()` for the standard HTTP log shape; `log_startup_info()` redacts DB-URL credentials.
+`setup_logging(service_name=..., service_version=settings.app_version, environment=...)` embeds aggregator fields (`service/version/environment/host`) in every JSON line. Call sites pass `"server"`/`"local"` (see `main.py`) — match the existing call, don't invent `"production"`/`"development"`. Use `slog.log_request()` (method on `StructuredLogger` — there is no module-level `log_request`) for the standard HTTP log shape; `log_startup_info()` redacts DB-URL credentials.
 
 ## StructuredLogger helpers (`slog`)
 Verified subset — full signatures in the class (`utils/logging_config.py`); do not copy this list into new docs:
@@ -34,7 +34,7 @@ finally:
 
 ## Sensitive data
 - **Emails are NOT auto-redacted** — wrap with `mask_email()` on every raw-logger call, even DEBUG: `logger.debug("Login: %s", mask_email(email))` (`mask_email("user@example.com")` → `"use***@***"`).
-- Formatter regex redaction (`SENSITIVE_PATTERNS`) covers keys matching `passwd, secret, apikey, credential, private_key, access_key, cookie, session, auth` (+ `password, authorization, jwt, bearer, token`-family). Note `auth`/`session` substrings redact any dict key containing them. In free text, redaction requires `key[:=]value` shape — a prose mention of "password" is **not** redacted. Canonical entry point: `redact_sensitive_data()`.
+- Formatter regex redaction (`SENSITIVE_PATTERNS`) covers keys matching `passwd, secret, apikey, api_key, credential, private_key, access_key, cookie, session, auth` (+ `password, authorization, jwt, bearer, token`-family). Note `auth`/`session` substrings redact any dict key containing them. In free text, redaction requires `key[:=]value` shape — a prose mention of "password" is **not** redacted. Canonical entry point: `redact_sensitive_data()`.
 - Both formatters re-run `sanitize_log_value` + regex redaction on **every** message (defense in depth) — caller-side `%s` + `sanitize_log_value()` is still mandatory (CodeQL `py/log-injection`): non-email dynamic values via `sanitize_log_value(str(x))`; **never wrap `%d`/`%f` args** (returns `str`). Full rule + query-filters: `codeql-security-scanning.mdc` (canonical).
 
 ## `exc_info=True` — every `logger.error` in an `except` block

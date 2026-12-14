@@ -67,9 +67,6 @@ def test_create_provider_ollama() -> None:
 
 def test_create_provider_gemini() -> None:
     settings = MagicMock(
-        use_vertex_ai=False,
-        vertex_ai_project=None,
-        vertex_ai_location="us-central1",
         gemini_model="gemini-3.8-flash",
         gemini_api_key=None,
     )
