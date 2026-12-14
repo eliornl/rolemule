@@ -47,10 +47,11 @@ export function isValidEmail(email: string): boolean {
   return EMAIL_REGEX.test(email);
 }
 
-const PASSWORD_SPECIAL = /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/;
+// Mirrors the backend special-char set (api/auth.py) + 128-char max.
+const PASSWORD_SPECIAL = /[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]/;
 
 export function validateStrongPassword(password: string): boolean {
-  if (!password || password.length < 8) return false;
+  if (!password || password.length < 8 || password.length > 128) return false;
   return (
     /[A-Z]/.test(password) &&
     /[a-z]/.test(password) &&

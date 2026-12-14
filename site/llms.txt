@@ -14,7 +14,7 @@
 
 ## What it does
 
-- Workflow (automatic, ~30 seconds): Job Analyzer (requirements, skills, ATS keywords) → Profile Matcher (fit score, strengths, gaps, strategy) → Company Research (culture, leadership, interview approach) → Cover Letter Writer in parallel with Resume Advisor (per-bullet rewrites, ATS score, checklist).
+- Workflow (~30 seconds; document generation pauses for your confirmation below your match threshold unless auto-generate is on): Job Analyzer (requirements, skills, ATS keywords) → Profile Matcher (fit score, strengths, gaps, strategy) → Company Research (culture, leadership, interview approach) → Cover Letter Writer in parallel with Resume Advisor (per-bullet rewrites, ATS score, checklist).
 - Input: paste job description text, upload PDF/TXT/DOCX, or use the Chrome extension to extract a posting from any job site / company careers page.
 - Dashboard: track every application in one list; each application has a 10-tab detail page.
 - On demand per application: Optimize CV (iterative AI hiring-manager scoring loop with downloadable optimized CV), Interview Prep guide, Mock Session (timed spoken/typed practice interview with scored debrief), Hiring Outreach (public web contact suggestions + copy-ready drafts; the user sends them).

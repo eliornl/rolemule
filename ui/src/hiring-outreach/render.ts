@@ -1,6 +1,5 @@
 import { decodeEntities, escapeHtml } from '../shared/dom-security';
-import { getApiBase, getAuthToken } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { apiKeyStatusReady, fetchApiKeyStatus } from '../shared/api';
 import type { HoContact, HoFallback, HoOutreachData } from './state';
 import {
   getHasAiConfigured,
@@ -45,24 +44,12 @@ export function notify(
 }
 
 export async function checkApiKeyStatus(): Promise<void> {
-  try {
-    const res = await fetch(`${getApiBase()}/profile/api-key/status`, {
-      credentials: 'same-origin',
-      headers: { Authorization: `Bearer ${getAuthToken()}` },
-    });
-    redirectIfUnauthorized(res);
-    if (!res.ok) return;
-    const data = (await res.json()) as Record<string, unknown>;
-    const ready = !!(
-      data.has_credentials ||
-      data.has_user_key
-    );
-    setHasAiConfigured(ready);
-    setApiKeyStatusLoaded(true);
-    updateAiSetupUi(ready);
-  } catch (err) {
-    console.debug('[hiring-outreach] api-key status check failed', err);
-  }
+  const data = await fetchApiKeyStatus();
+  if (!data) return;
+  const ready = apiKeyStatusReady(data);
+  setHasAiConfigured(ready);
+  setApiKeyStatusLoaded(true);
+  updateAiSetupUi(ready);
 }
 
 export function updateAiSetupUi(ready?: boolean): void {

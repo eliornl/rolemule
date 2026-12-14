@@ -7,6 +7,7 @@ import {
   isAuthenticated,
   logout,
 } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import {
   displayCompanyNameOrUnknown,
   isPlaceholderCompanyName,
@@ -474,6 +475,7 @@ function setAuthToken(token: string | null): void {
             const response = await fetch(`${API_BASE}/applications/?${params}`, {
                 headers: { Authorization: `Bearer ${token}` },
             });
+            redirectIfUnauthorized(response);
 
             if (response.ok) {
                 const data = (await response.json()) as ApplicationsListResponse;
@@ -585,6 +587,7 @@ function setAuthToken(token: string | null): void {
                 const res = await fetch(`${API_BASE}/workflow/status/${encodeURIComponent(info.detailId)}`, {
                     headers: { Authorization: `Bearer ${token}` },
                 });
+                redirectIfUnauthorized(res);
                 if (!res.ok) continue;
                 const data = (await res.json()) as WorkflowStatusResponse;
                 const wfStatus = String(data.status || '').toLowerCase();
@@ -899,6 +902,7 @@ function setAuthToken(token: string | null): void {
                 headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ new_status: newStatus }),
             });
+            redirectIfUnauthorized(response);
             if (response.ok) {
                 // Update in-memory so badge + relative time refresh without a full reload
                 const app = _loadedApps.find((a) => String(a.id) === applicationId);
@@ -945,6 +949,7 @@ function setAuthToken(token: string | null): void {
                 method: 'DELETE',
                 headers: { Authorization: `Bearer ${token}` },
             });
+            redirectIfUnauthorized(response);
             if (response.ok) {
                 _loadedApps = _loadedApps.filter((a) => String(a.id) !== applicationId);
                 _totalCount = Math.max(0, _totalCount - 1);
@@ -988,6 +993,7 @@ function setAuthToken(token: string | null): void {
                     method: 'DELETE',
                     headers: { Authorization: `Bearer ${token}` },
                 });
+                redirectIfUnauthorized(r);
                 if (!r.ok) errors.push(id);
             } catch (e) { errors.push(id); }
         }));
@@ -1014,6 +1020,7 @@ function setAuthToken(token: string | null): void {
             const response = await fetch(`${API_BASE}/applications/stats/overview`, {
                 headers: { Authorization: `Bearer ${token}` },
             });
+            redirectIfUnauthorized(response);
             if (response.ok) {
                 const stats = (await response.json()) as ApplicationStatsResponse;
                 const set = (id: string, val: unknown): void => {
@@ -1051,6 +1058,7 @@ function setAuthToken(token: string | null): void {
         }
         try {
             const response = await fetch(`${API_BASE}/profile/`, { headers: { Authorization: `Bearer ${token}` } });
+            redirectIfUnauthorized(response);
             if (response.ok) {
                 const data = (await response.json()) as {
                     completion_status?: { profile_completed?: boolean };
@@ -1105,6 +1113,7 @@ function setAuthToken(token: string | null): void {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ code }),
             });
+            redirectIfUnauthorized(response);
             if (!response.ok) return;
             const data = (await response.json()) as { access_token?: string };
             const token = data.access_token;

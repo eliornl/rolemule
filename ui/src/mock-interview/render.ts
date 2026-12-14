@@ -1,6 +1,5 @@
 import { decodeEntities, escapeHtml } from '../shared/dom-security';
-import { getApiBase, getAuthToken } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { apiKeyStatusReady, fetchApiKeyStatus } from '../shared/api';
 import { isSttSupported } from './voice';
 
 function el(id: string): HTMLElement | null {
@@ -27,19 +26,9 @@ export function setVoiceBanner(): void {
 }
 
 export async function checkApiKeyStatus(): Promise<void> {
-  try {
-    const res = await fetch(`${getApiBase()}/profile/api-key/status`, {
-      credentials: 'same-origin',
-      headers: { Authorization: `Bearer ${getAuthToken()}` },
-    });
-    redirectIfUnauthorized(res);
-    if (!res.ok) return;
-    const data = (await res.json()) as Record<string, unknown>;
-    const ready = !!(data.has_credentials || data.has_user_key);
-    updateAiSetupUi(ready);
-  } catch (err) {
-    console.debug('[mock-interview] api-key status check failed', err);
-  }
+  const data = await fetchApiKeyStatus();
+  if (!data) return;
+  updateAiSetupUi(apiKeyStatusReady(data));
 }
 
 export function updateAiSetupUi(ready: boolean): void {

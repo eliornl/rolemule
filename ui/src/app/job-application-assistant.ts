@@ -475,11 +475,7 @@ export class JobApplicationAssistant {
             
             let data: FormData | Record<string, FormDataEntryValue> = formData;
             if (form.getAttribute('data-json')) {
-                const jsonData: Record<string, FormDataEntryValue> = {};
-                for (const [key, value] of formData.entries()) {
-                    jsonData[key] = value;
-                }
-                data = jsonData;
+                data = Object.fromEntries(formData.entries());
             }
 
             const response = (await this.apiCall(endpoint, method, data)) as ApiFormResponse;

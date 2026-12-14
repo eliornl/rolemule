@@ -63,6 +63,17 @@ export async function linkGoogleAccount(): Promise<void> {
       );
       return;
     }
+    // Defense in depth: only ever navigate to Google's OAuth endpoint.
+    let oauthOrigin = '';
+    try {
+      oauthOrigin = new URL(data.oauth_url).origin;
+    } catch {
+      oauthOrigin = '';
+    }
+    if (oauthOrigin !== 'https://accounts.google.com') {
+      showAlert('Unexpected sign-in URL received. Please try again.', 'danger');
+      return;
+    }
     window.location.href = data.oauth_url;
   } catch {
     showAlert('Could not start Google linking. Please try again.', 'danger');

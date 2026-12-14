@@ -12,7 +12,6 @@
     "notifications"
   ],
   "host_permissions": [
-    "https://*.a.run.app/*",
     "http://localhost:8000/*",
     "https://api.ashbyhq.com/*",
     "https://www.linkedin.com/*"
@@ -42,7 +41,6 @@
   "content_scripts": [
     {
       "matches": [
-        "https://*.a.run.app/*",
         "http://localhost:8000/*"
       ],
       "js": ["content/content.js"],

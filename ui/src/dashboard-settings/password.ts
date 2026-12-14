@@ -1,4 +1,5 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { el, inputEl } from './dom';
 import { showAlert } from './notify';
 
@@ -24,11 +25,11 @@ export function togglePasswordField(fieldId: string): void {
 
 export function validateNewPassword(password: string): boolean {
   const req = {
-    length: password.length >= 8,
+    length: password.length >= 8 && password.length <= 128,
     uppercase: /[A-Z]/.test(password),
     lowercase: /[a-z]/.test(password),
     number: /[0-9]/.test(password),
-    special: /[!@#$%^&*(),.?":{}|<>]/.test(password),
+    special: /[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]/.test(password),
   };
   el('req-length')?.classList.toggle('valid', req.length);
   el('req-uppercase')?.classList.toggle('valid', req.uppercase);
@@ -93,6 +94,7 @@ export async function handlePasswordChange(event: Event): Promise<void> {
         confirm_password: confPw.value,
       }),
     });
+    redirectIfUnauthorized(response);
     if (response.ok) {
       const data = (await response.json()) as { access_token?: string };
       if (data.access_token) {

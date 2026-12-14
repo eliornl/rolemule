@@ -1,4 +1,5 @@
 import { API_BASE } from './state';
+import { redirectIfUnauthorized } from '../shared/api';
 import { getAuthToken } from './api';
 import { getSkills } from './state-access';
 import {
@@ -206,6 +207,7 @@ export async function completeProfile() {
                     "Authorization": `Bearer ${token}`
                 }
             });
+            redirectIfUnauthorized(completeResponse);
 
             if (!completeResponse.ok) {
                 const errorData = await completeResponse.json().catch(() => ({}));

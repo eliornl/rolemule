@@ -112,6 +112,15 @@ export function renderResults(result: CvOptimizationResult): void {
     stopBadge.textContent = decodeEntities(stopReasonLabel(result.stop_reason));
   }
 
+  const decisionBadge = el('cvo-decision-badge');
+  if (decisionBadge) {
+    const bestRow = (result.iteration_history ?? []).find(
+      (r) => r.iteration === result.best_iteration,
+    );
+    const decisionUsed = Boolean(bestRow?.decision_score_used);
+    decisionBadge.classList.toggle('is-hidden', !decisionUsed);
+  }
+
   const noticeText = el('cvo-results-notice-text');
   if (noticeText) {
     noticeText.textContent = result.stop_reason === 'api_rate_limit'
@@ -181,14 +190,18 @@ export function renderResults(result: CvOptimizationResult): void {
   const accordion = el('cvo-history-accordion');
   if (accordion && Array.isArray(result.iteration_history)) {
     accordion.innerHTML = result.iteration_history.map(r => {
-      const best = r.iteration === result.best_iteration ? ' (best)' : '';
+      const tags = [
+        r.iteration === result.best_iteration ? 'best' : '',
+        r.decision_score_used ? 'decision-model score' : '',
+      ].filter(Boolean);
+      const suffix = tags.length ? ` (${tags.join(' · ')})` : '';
       return buildIterationAccordionHtml(
         r.iteration,
         r.score,
         r.strengths || [],
         r.gaps || [],
         [],
-        best
+        suffix
       );
     }).join('');
   }

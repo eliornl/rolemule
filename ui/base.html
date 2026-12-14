@@ -70,7 +70,7 @@
     {% block content %}{% endblock %}
 
     <!-- Bootstrap JS (self-hosted) -->
-    <script src="{{ asset_url('vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
+    <script defer src="{{ asset_url('vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
 
     <!-- Global app config injected server-side so JS never hard-codes paths -->
     <script nonce="{{ request.state.csp_nonce | default('') }}">

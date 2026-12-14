@@ -158,6 +158,9 @@ class IterationRecord:
     action_items: List[str]
     cv_snapshot: str
     processing_time_ms: float
+    # True when the decision-model pilot (active mode) replaced this
+    # iteration's LLM score — surfaced as a badge in the CV optimizer tab.
+    decision_score_used: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize to a plain dict for JSON storage."""
@@ -709,6 +712,11 @@ class CVOptimizationOrchestrator:
                 action_items=evaluation.action_items,
                 cv_snapshot=current_cv,
                 processing_time_ms=round(processing_time_ms, 1),
+                decision_score_used=bool(
+                    evaluation.get("decision_score_used")
+                    if isinstance(evaluation, dict)
+                    else getattr(evaluation, "decision_score_used", False)
+                ),
             )
             iteration_history.append(record)
 

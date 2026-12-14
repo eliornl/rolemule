@@ -1,5 +1,6 @@
 import type { ParsedResumeData } from './types';
 import { escapeHtml } from '../shared/dom-security';
+import { redirectIfUnauthorized } from '../shared/api';
 import { API_BASE } from './state';
 import {
   getEducationHistory,
@@ -78,6 +79,7 @@ export async function checkApiKeyStatus() {
         const res = await fetch(`${API_BASE}/profile/api-key/status`, {
             headers: { 'Authorization': `Bearer ${token}` }
         });
+        redirectIfUnauthorized(res);
         if (!res.ok) return;
         const data = await res.json();
         setHasApiKey(!!(data.has_credentials || data.has_user_key));
@@ -130,11 +132,12 @@ export function setupInlineApiKey() {
                 },
                 body: JSON.stringify({ api_key: key, provider: 'gemini' })
             });
+            redirectIfUnauthorized(res);
 
             const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.message || data.detail || 'Failed to save key.');
 
-            await fetch(`${API_BASE}/profile/preferences`, {
+            const _prefRes = await fetch(`${API_BASE}/profile/preferences`, {
                 method: 'PATCH',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -142,6 +145,7 @@ export function setupInlineApiKey() {
                 },
                 body: JSON.stringify({ preferred_provider: 'gemini' })
             });
+            redirectIfUnauthorized(_prefRes);
 
             // Mark key as available so next interaction goes straight to upload
             setHasApiKey(true);
@@ -251,6 +255,7 @@ export async function handleResumeUpload(file: File): Promise<void> {
             },
             body: formData
         });
+        redirectIfUnauthorized(response);
 
         if (!response.ok) {
             const errorData = await response.json().catch(() => ({}));

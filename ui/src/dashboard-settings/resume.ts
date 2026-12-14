@@ -1,4 +1,5 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { showAlert } from './notify';
 
 export async function handleResumeUpload(input: HTMLInputElement): Promise<void> {
@@ -19,6 +20,13 @@ export async function handleResumeUpload(input: HTMLInputElement): Promise<void>
     input.value = '';
     return;
   }
+  // Server caps files and the whole multipart body at 10 MiB — leave
+  // overhead headroom so near-limit files don't 413 opaquely.
+  if (file.size > 10 * 1024 * 1024 - 64 * 1024) {
+    showAlert('File size must be less than 10MB.', 'danger');
+    input.value = '';
+    return;
+  }
 
   const formData = new FormData();
   formData.append('resume', file);
@@ -30,6 +38,7 @@ export async function handleResumeUpload(input: HTMLInputElement): Promise<void>
       headers: { Authorization: `Bearer ${getAuthToken()}` },
       body: formData,
     });
+    redirectIfUnauthorized(response);
     if (response.ok) {
       const result = (await response.json()) as {
         success?: boolean;

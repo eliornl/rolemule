@@ -151,7 +151,7 @@ function validateFullName(name: string): boolean {
 
 function validatePassword(password: string): boolean {
   const req = {
-    length: password.length >= PASSWORD_REQ.MIN_LENGTH,
+    length: password.length >= PASSWORD_REQ.MIN_LENGTH && password.length <= 128,
     uppercase: PASSWORD_REQ.UPPERCASE.test(password),
     lowercase: PASSWORD_REQ.LOWERCASE.test(password),
     number: PASSWORD_REQ.NUMBER.test(password),

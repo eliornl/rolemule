@@ -18,12 +18,6 @@ export class ApiError extends Error {
   }
 }
 
-function messageFromBody(body: Record<string, unknown>, fallback: string): string {
-  if (typeof body['message'] === 'string' && body['message']) return body['message'];
-  if (typeof body['detail'] === 'string' && body['detail']) return body['detail'];
-  return fallback;
-}
-
 /** Parse a delta-seconds Retry-After header; null when absent/invalid. */
 export function retryAfterSeconds(response: Response): number | null {
   const raw = response.headers.get('Retry-After');
@@ -36,6 +30,17 @@ export function retryAfterSuffix(response: Response): string {
   const secs = retryAfterSeconds(response);
   if (secs === null || secs <= 0) return '';
   return secs >= 60 ? ` (retry in ${Math.ceil(secs / 60)} min)` : ` (retry in ${secs}s)`;
+}
+
+/**
+ * Delay before the next poll tick: exponential backoff on consecutive
+ * errors (5s base, 30s cap), honoring a larger Retry-After header.
+ * Pollers should also skip fetching while document.hidden (see callsites).
+ */
+export function pollBackoffDelay(consecutiveErrors: number, response?: Response | null): number {
+  const exponential = Math.min(30000, 5000 * 2 ** Math.max(0, consecutiveErrors - 1));
+  const retryAfter = response ? retryAfterSeconds(response) : null;
+  return retryAfter ? Math.max(exponential, retryAfter * 1000) : exponential;
 }
 
 /** Clear dead tokens and redirect to login. Use after any raw fetch that sees 401. */
@@ -51,44 +56,39 @@ export function redirectIfUnauthorized(response: Response): boolean {
   redirectToLogin();
 }
 
+export interface ApiKeyStatusLike {
+  has_credentials?: boolean;
+  has_user_key?: boolean;
+  has_api_key?: boolean;
+  preferred_provider?: string | null;
+  [key: string]: unknown;
+}
+
 /**
- * Authenticated JSON API helper. On 401, clears tokens and redirects to login.
+ * Shared GET /profile/api-key/status fetch (was copy-pasted in 5 features).
+ * Returns null on network/HTTP failure; redirects to login on 401 unless
+ * `redirectOn401` is false (anonymous contexts like onboarding).
  */
-export async function apiCall(
-  path: string,
-  options: RequestInit = {},
-): Promise<Response> {
-  const token = getAuthToken();
-  const headers = new Headers(options.headers || {});
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-  if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
-    headers.set('Content-Type', 'application/json');
+export async function fetchApiKeyStatus(
+  opts: { redirectOn401?: boolean } = {},
+): Promise<ApiKeyStatusLike | null> {
+  try {
+    const res = await fetch(`${getApiBase()}/profile/api-key/status`, {
+      credentials: 'same-origin',
+      headers: { Authorization: `Bearer ${getAuthToken()}` },
+    });
+    if (opts.redirectOn401 !== false) redirectIfUnauthorized(res);
+    if (!res.ok) return null;
+    return (await res.json()) as ApiKeyStatusLike;
+  } catch {
+    return null;
   }
-
-  const url = path.startsWith('http') ? path : `${getApiBase()}${path.startsWith('/') ? '' : '/'}${path}`;
-  const response = await fetch(url, { ...options, headers });
-
-  if (response.status === 401) {
-    clearAuthStorage();
-    window.location.href = getLoginUrl();
-    throw new ApiError('Unauthorized', 401);
-  }
-
-  return response;
 }
 
-export async function apiJson<T = Record<string, unknown>>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
-  const response = await apiCall(path, options);
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok) {
-    throw new ApiError(
-      messageFromBody(body, `Request failed (${response.status})`),
-      response.status,
-      body,
-    );
-  }
-  return body as T;
+/** True when any AI provider is usable (server creds, BYOK key, or Ollama). */
+export function apiKeyStatusReady(status: ApiKeyStatusLike | null): boolean {
+  return Boolean(status?.has_credentials || status?.has_user_key);
 }
+// NOTE: the former apiCall/apiJson helpers were deleted — zero callers.
+// Feature modules raw-fetch and call redirectIfUnauthorized() on 401,
+// which keeps each feature's existing error-flow shape intact.

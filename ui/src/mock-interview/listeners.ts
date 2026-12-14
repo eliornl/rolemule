@@ -6,6 +6,7 @@ import {
   startMockInterview,
   submitTurn,
 } from './api';
+import { pollBackoffDelay } from '../shared/api';
 import {
   checkApiKeyStatus,
   clearAnswer,
@@ -126,7 +127,12 @@ export function startPollingFallback(): void {
   const sessionId = getSessionId();
   if (!sessionId) return;
   let attempts = 0;
+  let errors = 0;
   const loop = async () => {
+    if (document.hidden) {
+      setPollTimeoutId(window.setTimeout(() => void loop(), pollBackoffDelay(errors)));
+      return;
+    }
     attempts += 1;
     if (attempts > 120) {
       stopPolling();
@@ -134,6 +140,7 @@ export function startPollingFallback(): void {
     }
     try {
       const status = await fetchMockStatus(sessionId);
+      errors = 0;
       if (status['is_thinking']) setThinking(true);
       else setThinking(false);
       if (typeof status['seconds_remaining'] === 'number') {
@@ -145,9 +152,9 @@ export function startPollingFallback(): void {
         return;
       }
     } catch {
-      /* ignore poll errors */
+      errors += 1;
     }
-    setPollTimeoutId(window.setTimeout(() => void loop(), 5000));
+    setPollTimeoutId(window.setTimeout(() => void loop(), pollBackoffDelay(errors)));
   };
   setPollTimeoutId(window.setTimeout(() => void loop(), 5000));
 }

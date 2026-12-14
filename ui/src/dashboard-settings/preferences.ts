@@ -1,4 +1,5 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import {
   getModelSaveTimer,
   getPrefsSaveTimer,
@@ -98,6 +99,7 @@ async function persistPreferences(): Promise<void> {
       },
       body: JSON.stringify(readPrefsFromUI()),
     });
+    redirectIfUnauthorized(res);
     if (res.ok) {
       showPrefsSaved();
     } else {
@@ -133,6 +135,7 @@ export async function loadWorkflowPreferences(): Promise<void> {
     const res = await fetch(`${getApiBase()}/profile/preferences`, {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
+    redirectIfUnauthorized(res);
     if (!res.ok) return;
     applyPreferencesToUI((await res.json()) as ApplicationPreferences);
   } catch (err) {
@@ -145,6 +148,7 @@ export async function loadModelPreference(): Promise<void> {
     const res = await fetch(`${getApiBase()}/profile/preferences`, {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
+    redirectIfUnauthorized(res);
     if (!res.ok) return;
     const data = (await res.json()) as ApplicationPreferences;
     const sel = selectEl('preferredModelSelect');
@@ -204,6 +208,7 @@ export async function saveModelPreference(
         preferred_model: sel.value,
       }),
     });
+    redirectIfUnauthorized(res);
     if (res.ok && !opts.quiet) {
       const indicator = el('modelSavedIndicator');
       if (indicator) {

@@ -64,12 +64,25 @@ export function showError(message: string): void {
   if (em) em.textContent = message;
 }
 
+function elapsedSubtitle(): string {
+  if (processingStartedAt) {
+    const start = new Date(processingStartedAt).getTime();
+    if (!Number.isNaN(start)) {
+      const secs = Math.max(0, Math.floor((Date.now() - start) / 1000));
+      const label = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
+      return `Running for ${label} — you don't need to wait here`;
+    }
+  }
+  return "This usually takes about 30 seconds — you don't need to wait here";
+}
+
 export function showProcessing(currentAgent: string | null = null): void {
   const ls = document.getElementById('loadingState');
   if (!ls) return;
 
+  const effectiveAgent = currentAgent ?? lastProcessingAgent;
   const stepOrder = AGENT_STEPS.map((s) => s.id);
-  const aliasedAgent = currentAgent ? (AGENT_STEP_ALIASES[currentAgent] ?? currentAgent) : null;
+  const aliasedAgent = effectiveAgent ? (AGENT_STEP_ALIASES[effectiveAgent] ?? effectiveAgent) : null;
   const currentIdx = aliasedAgent ? stepOrder.indexOf(aliasedAgent as (typeof stepOrder)[number]) : 0;
   const safeIdx = currentIdx >= 0 ? currentIdx : 0;
 
@@ -97,7 +110,7 @@ export function showProcessing(currentAgent: string | null = null): void {
                 <div class="agent-progress-header">
                     <i class="fas fa-robot agent-progress-icon"></i>
                     <h3 class="agent-progress-title">AI Agents Working</h3>
-                    <p class="agent-progress-subtitle">This takes about 30 seconds — you don't need to wait here</p>
+                    <p class="agent-progress-subtitle">${elapsedSubtitle()}</p>
                 </div>
                 <div class="agent-steps">${stepsHtml}</div>
                 <div class="agent-progress-footer">
@@ -245,6 +258,8 @@ export function renderApplication(): void {
 let loadInFlight = false;
 let loadPending = false;
 let pollProcessing = false;
+let lastProcessingAgent: string | null = null;
+let processingStartedAt: string | null = null;
 
 export async function loadApplicationData(): Promise<void> {
   if (loadInFlight) {
@@ -299,10 +314,15 @@ async function loadApplicationDataOnce(): Promise<void> {
 
     pollProcessing = Boolean(statusData.status && PROCESSING_STATUSES.has(statusData.status));
     if (pollProcessing) {
+      lastProcessingAgent = statusData.current_agent ?? lastProcessingAgent;
+      if (typeof statusData.started_at === 'string') processingStartedAt = statusData.started_at;
       setApplicationData(statusData as WorkflowResults);
       showProcessing(statusData.current_agent ?? null);
       return;
     }
+    // Terminal/non-processing: clear stale processing markers.
+    lastProcessingAgent = null;
+    processingStartedAt = null;
 
     const resultsRes = await fetch(`${API_BASE}/workflow/results/${encodeURIComponent(sessionId)}`, {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
@@ -332,6 +352,13 @@ async function loadApplicationDataOnce(): Promise<void> {
   } catch (error) {
     const err = error instanceof Error ? error : new Error('Failed to load application');
     console.error('Error loading application:', err);
+    // Transient failure mid-processing (429/5xx/network): keep polling
+    // instead of replacing the processing view with a terminal error.
+    if (pollProcessing) {
+      scheduleProcessingRefresh();
+      showProcessing(lastProcessingAgent);
+      return;
+    }
     showError(err.message);
   }
 }

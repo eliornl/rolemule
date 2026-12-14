@@ -59,7 +59,7 @@ function renderInterviewProcess(): void {
     rounds.forEach((round, i) => {
       html += `<div class="round-item"><div class="round-content">
                     <div class="d-flex justify-content-between align-items-start mb-2">
-                        <strong>Round ${round.round || i + 1}: ${escapeHtml(String(round.type || 'Interview'))}</strong>
+                        <strong>Round ${escapeHtml(String(round.round || i + 1))}: ${escapeHtml(String(round.type || 'Interview'))}</strong>
                         <span class="badge bg-secondary">${escapeHtml(String(round.duration || ''))}</span>
                     </div>
                     <p class="mb-1 text-muted"><i class="fas fa-user me-1"></i>${escapeHtml(String(round.with || 'Interviewer'))}</p>

@@ -2,6 +2,7 @@
  * New Application page — paste job text or upload file, start workflow.
  */
 import { getApiBase, getAuthToken, requireLogin } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { errorMessageFromBody } from '../shared/auth-api';
 import { notify } from '../shared/notify';
 import { syncProfileCompletionFromApi } from '../shared/profile-completion';
@@ -209,6 +210,7 @@ async function processApplication(): Promise<void> {
       headers: { Authorization: `Bearer ${token}` },
       body: formData,
     });
+    redirectIfUnauthorized(response);
     const responseText = await response.text();
 
     if (response.ok) {

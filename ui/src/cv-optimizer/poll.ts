@@ -1,5 +1,5 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { pollBackoffDelay, redirectIfUnauthorized } from '../shared/api';
 import {
   getPollAbortController,
   getPollTimeoutId,
@@ -32,10 +32,15 @@ export function startPolling(): void {
   const signal = controller.signal;
   const maxAttempts = 60;
   let attempts = 0;
+  let errors = 0;
 
   const poll = async (): Promise<void> => {
     const sessionId = getSessionId();
     if (signal.aborted || !sessionId) return;
+    if (document.hidden) {
+      setPollTimeoutId(window.setTimeout(() => { void poll(); }, pollBackoffDelay(errors)));
+      return;
+    }
     attempts++;
     try {
       const res = await fetch(
@@ -47,7 +52,9 @@ export function startPolling(): void {
         },
       );
       redirectIfUnauthorized(res);
+      if (!res.ok) errors += 1;
       if (res.ok) {
+        errors = 0;
         const data = (await res.json()) as Record<string, unknown>;
         if (data.has_result) {
           stopPolling();
@@ -65,11 +72,12 @@ export function startPolling(): void {
       }
     } catch {
       if (signal.aborted) return;
+      errors += 1;
     }
     if (attempts < maxAttempts) {
       setPollTimeoutId(window.setTimeout(() => {
         void poll();
-      }, 5000));
+      }, pollBackoffDelay(errors)));
     }
   };
   void poll();

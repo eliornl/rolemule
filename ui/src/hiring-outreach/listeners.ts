@@ -5,6 +5,7 @@ import {
   generateHiringOutreach,
 } from './api';
 import { decodeEntities } from '../shared/dom-security';
+import { pollBackoffDelay } from '../shared/api';
 import {
   checkApiKeyStatus,
   notify,
@@ -45,15 +46,21 @@ export function startPolling(): void {
   if (!sessionId) return;
 
   let attempts = 0;
+  let errors = 0;
   const maxAttempts = 120;
 
   const loop = async (): Promise<void> => {
     const currentId = getSessionId();
     if (!currentId) return;
+    if (document.hidden) {
+      setPollTimeoutId(window.setTimeout(() => { void loop(); }, pollBackoffDelay(errors)));
+      return;
+    }
     attempts += 1;
 
     try {
       const status = await fetchHiringOutreachStatus(currentId);
+      errors = 0;
       if (status['is_generating']) {
         showSection('progress');
       } else if (status['has_hiring_outreach']) {
@@ -81,12 +88,13 @@ export function startPolling(): void {
       }
     } catch (err) {
       console.debug('[hiring-outreach] poll failed', err);
+      errors += 1;
     }
 
     if (attempts < maxAttempts) {
       setPollTimeoutId(window.setTimeout(() => {
         void loop();
-      }, 5000));
+      }, pollBackoffDelay(errors)));
     } else {
       notify('Generation is taking longer than expected. Check back shortly.', 'warning');
       setIsBusy(false);

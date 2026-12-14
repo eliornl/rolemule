@@ -5,6 +5,8 @@ export interface IterationHistoryRow {
   score: number;
   strengths?: string[];
   gaps?: string[];
+  /** Decision-model pilot replaced this iteration's LLM score (active mode). */
+  decision_score_used?: boolean;
 }
 
 export interface CvOptimizationResult {

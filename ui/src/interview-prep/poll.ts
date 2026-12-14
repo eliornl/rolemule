@@ -1,5 +1,5 @@
 import { getApiBase } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { pollBackoffDelay, redirectIfUnauthorized } from '../shared/api';
 import { getAuthHeaders } from './api';
 import { loadInterviewPrep } from './load';
 import {
@@ -36,8 +36,13 @@ export function startPollingFallback(): void {
   };
   signal.addEventListener('abort', cancel);
 
+  let errors = 0;
   const poll = async (): Promise<void> => {
     if (signal.aborted) return;
+    if (document.hidden) {
+      timeoutId = window.setTimeout(() => { void poll(); }, pollBackoffDelay(errors));
+      return;
+    }
     attempts += 1;
     try {
       const response = await fetch(
@@ -46,7 +51,9 @@ export function startPollingFallback(): void {
       );
       if (signal.aborted) return;
       redirectIfUnauthorized(response);
+      if (!response.ok) errors += 1;
       if (response.ok) {
+        errors = 0;
         const data = (await response.json()) as { has_interview_prep?: boolean };
         if (data.has_interview_prep) {
           stopPolling();
@@ -57,11 +64,12 @@ export function startPollingFallback(): void {
       }
     } catch {
       if (signal.aborted) return;
+      errors += 1;
     }
     if (attempts < maxAttempts) {
       timeoutId = window.setTimeout(() => {
         void poll();
-      }, 5000);
+      }, pollBackoffDelay(errors));
     } else {
       showError('Generation timed out. Please try again.');
       showState('generate');

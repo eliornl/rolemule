@@ -1,5 +1,5 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
-import { redirectIfUnauthorized, retryAfterSuffix } from '../shared/api';
+import { pollBackoffDelay, redirectIfUnauthorized, retryAfterSuffix } from '../shared/api';
 import {
   apiErrorMessage,
   formatWorkflowFailureDetailForPage,
@@ -151,7 +151,12 @@ export async function continueWorkflow(): Promise<void> {
     let attempts = 0;
     const maxAttempts = 40;
 
+    let pollErrors = 0;
     const poll = async (): Promise<void> => {
+      if (document.hidden) {
+        setProcessingRefreshTimer(window.setTimeout(() => { void poll(); }, pollBackoffDelay(pollErrors)));
+        return;
+      }
       if (attempts >= maxAttempts) {
         showToast(
           'Analysis is taking longer than expected. Refresh the page to check progress.',
@@ -167,7 +172,9 @@ export async function continueWorkflow(): Promise<void> {
           headers: { Authorization: `Bearer ${getAuthToken()}` },
         });
         redirectIfUnauthorized(sr);
+        if (!sr.ok) pollErrors += 1;
         if (sr.ok) {
+          pollErrors = 0;
           const sd = (await sr.json()) as { status?: string; error_messages?: string[] };
           if (sd.status === 'completed' || sd.status === 'analysis_complete') {
             showToast('Analysis complete!');
@@ -193,6 +200,7 @@ export async function continueWorkflow(): Promise<void> {
         }
       } catch (pollErr) {
         console.debug('Workflow poll error', pollErr);
+        pollErrors += 1;
       }
 
       if (getProcessingRefreshTimer() !== null) {
@@ -200,7 +208,7 @@ export async function continueWorkflow(): Promise<void> {
       }
       setProcessingRefreshTimer(window.setTimeout(() => {
         void poll();
-      }, 3000));
+      }, pollBackoffDelay(pollErrors)));
     };
 
     if (getProcessingRefreshTimer() !== null) {

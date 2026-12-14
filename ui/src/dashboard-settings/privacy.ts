@@ -3,7 +3,7 @@ import {
   getApiBase,
   getAuthToken,
 } from '../shared/auth';
-import { retryAfterSuffix } from '../shared/api';
+import { redirectIfUnauthorized, retryAfterSuffix } from '../shared/api';
 import { getUserHasPassword } from './state-access';
 import { showAlert } from './notify';
 import type { ApplicationStatsOverview } from './types';
@@ -42,6 +42,7 @@ export async function exportData(): Promise<void> {
     const response = await fetch(`${getApiBase()}/profile/export`, {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
+    redirectIfUnauthorized(response);
 
     if (!response.ok) {
       const errData = (await response.json().catch(() => ({}))) as {
@@ -127,6 +128,7 @@ export async function clearAllData(): Promise<void> {
     const res = await fetch(`${getApiBase()}/applications/stats/overview`, {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
+    redirectIfUnauthorized(res);
     if (res.ok) {
       const stats = (await res.json()) as ApplicationStatsOverview;
       if ((stats.total || 0) === 0) {
@@ -161,6 +163,7 @@ async function performDataClear(): Promise<void> {
       },
       body: JSON.stringify({ confirm: true }),
     });
+    redirectIfUnauthorized(response);
     if (response.ok) {
       showAlert('All application data has been cleared.', 'success');
       window.setTimeout(() => {
@@ -227,6 +230,7 @@ async function performAccountDeletion(password: string): Promise<void> {
       },
       body: JSON.stringify({ password }),
     });
+    redirectIfUnauthorized(response);
     if (response.ok) {
       clearLocalStorage();
       window.location.href = '/auth/login?account_deleted=1';

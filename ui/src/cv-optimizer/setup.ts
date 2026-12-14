@@ -1,5 +1,4 @@
-import { getApiBase, getAuthToken } from '../shared/auth';
-import { redirectIfUnauthorized } from '../shared/api';
+import { apiKeyStatusReady, fetchApiKeyStatus } from '../shared/api';
 import {
   getHasAiConfigured,
   getUiState,
@@ -9,26 +8,11 @@ import {
 import { el, setHidden } from './dom';
 
 export async function checkApiKeyStatus(): Promise<void> {
-  try {
-    const res = await fetch(`${getApiBase()}/profile/api-key/status`, {
-      credentials: 'same-origin',
-      headers: { Authorization: `Bearer ${getAuthToken()}` },
-    });
-    redirectIfUnauthorized(res);
-    if (!res.ok) return;
-
-    const data = (await res.json()) as Record<string, unknown>;
-    setHasAiConfigured(
-      !!(
-        data.has_credentials ||
-        data.has_user_key
-      ),
-    );
-    setApiKeyStatusLoaded(true);
-    updateAiSetupUi();
-  } catch (err) {
-    console.debug('[cv-optimizer] api-key status check failed', err);
-  }
+  const data = await fetchApiKeyStatus();
+  if (!data) return;
+  setHasAiConfigured(apiKeyStatusReady(data));
+  setApiKeyStatusLoaded(true);
+  updateAiSetupUi();
 }
 
 export function updateAiSetupUi(): void {

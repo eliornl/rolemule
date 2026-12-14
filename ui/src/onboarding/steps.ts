@@ -6,7 +6,7 @@ export const ALL_STEPS: OnboardingStep[] = [
     title: 'Welcome to RoleMule! 🎉',
     content: `
                 <p><strong>One mule for every role.</strong></p>
-                <p>Paste a job, run five AI agents in ~30 seconds, then optimize your CV, practice interviews, draft outreach, and use career tools — with your data 100% local.</p>
+                <p>Paste a job, run five AI agents in ~30 seconds, then optimize your CV, practice interviews, draft outreach, and use career tools — with your data staying on your instance (except what your chosen AI provider receives).</p>
                 <p>This quick tour covers the essentials.</p>
             `,
     image: '🚀',
@@ -59,7 +59,7 @@ export const ALL_STEPS: OnboardingStep[] = [
                     <li><strong>Upload</strong> a PDF, TXT, or Word (<code>.docx</code>) file</li>
                     <li><strong>Chrome Extension</strong> — Analyze This Job from a posting page</li>
                 </ol>
-                <p>Five agents run in ~30 seconds (analyze → match → company research → cover letter + resume tips). Open the application to review fit, strategy, interview prep, and more.</p>
+                <p>Five agents run in ~30 seconds: analyze the job, then match your profile and research the company in parallel, then write your cover letter and resume tips. Below your match threshold you'll confirm before documents generate. Open the application to review fit, strategy, interview prep, and more.</p>
             `,
     image: '📋',
     highlight: '[href*="new-application"]',

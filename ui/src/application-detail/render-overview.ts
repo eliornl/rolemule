@@ -282,7 +282,6 @@ export function renderMainContent(
     const confidenceLevel = strField(exec['confidence_level']).toUpperCase();
 
     // Apply decision data
-    const decisionScoreUsed = Boolean(match['decision_score_used'] ?? qa['decision_score_used']);
     const shouldApply = appStrategy['should_apply'];
     const applyPriority = strField(appStrategy['application_priority']).toUpperCase();
     const successProb = strField(appStrategy['success_probability']).toUpperCase();
@@ -360,14 +359,13 @@ export function renderMainContent(
                 <i class="fas ${applyIcon} apply-icon"></i>
                 <div>
                     <div class="apply-answer">${applyText}</div>
-                    ${recommendation ? `<div class="apply-rec">${recLabel(recommendation)}</div>` : ''}
+                    ${recommendation ? `<div class="apply-rec">${escapeHtml(recLabel(recommendation))}</div>` : ''}
                 </div>
             </div>
             <div class="apply-badges">
-                ${applyPriority ? `<span class="fit-badge badge-${priorityClass(applyPriority)}"><i class="fas fa-flag"></i> Priority: ${applyPriority.charAt(0) + applyPriority.slice(1).toLowerCase()}</span>` : ''}
-                ${successProb ? `<span class="fit-badge badge-${probClass(successProb)}"><i class="fas fa-chart-line"></i> Success: ${successProb.replace('_', ' ').charAt(0) + successProb.replace('_', ' ').slice(1).toLowerCase()}</span>` : ''}
-                ${confidenceLevel ? `<span class="fit-badge badge-muted"><i class="fas fa-brain"></i> Confidence: ${confidenceLevel.charAt(0) + confidenceLevel.slice(1).toLowerCase()}</span>` : ''}
-                ${decisionScoreUsed ? `<span class="fit-badge badge-muted" title="CV score computed by the decision model (pilot) instead of the LLM score"><i class="fas fa-robot"></i> Decision-model score</span>` : ''}
+                ${applyPriority ? `<span class="fit-badge badge-${priorityClass(applyPriority)}"><i class="fas fa-flag"></i> Priority: ${escapeHtml(applyPriority.charAt(0) + applyPriority.slice(1).toLowerCase())}</span>` : ''}
+                ${successProb ? `<span class="fit-badge badge-${probClass(successProb)}"><i class="fas fa-chart-line"></i> Success: ${escapeHtml(successProb.replace('_', ' ').charAt(0) + successProb.slice(1).toLowerCase())}</span>` : ''}
+                ${confidenceLevel ? `<span class="fit-badge badge-muted"><i class="fas fa-brain"></i> Confidence: ${escapeHtml(confidenceLevel.charAt(0) + confidenceLevel.slice(1).toLowerCase())}</span>` : ''}
             </div>
         </div>` : ''}
 
@@ -424,7 +422,7 @@ export function renderMainContent(
                 ${percentile !== undefined ? `
                 <div class="percentile-section">
                     <div class="percentile-header">
-                        <span class="percentile-number">${percentile}<sup>th</sup></span>
+                        <span class="percentile-number">${Math.min(Math.max(typeof percentile === 'number' ? percentile : Number(percentile) || 0, 0), 100)}<sup>th</sup></span>
                         <span class="percentile-label">percentile vs. typical applicants</span>
                     </div>
                     <div class="percentile-track"><div class="percentile-fill" data-pct="${Math.min(typeof percentile === 'number' ? percentile : Number(percentile) || 0, 100)}"></div><div class="percentile-marker" data-pct="${Math.min(typeof percentile === 'number' ? percentile : Number(percentile) || 0, 100)}"></div></div>
