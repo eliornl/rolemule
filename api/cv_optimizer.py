@@ -8,6 +8,7 @@ server key configured in .env (GEMINI_API_KEY).
 
 import asyncio
 import hashlib
+import hmac
 import io
 import logging
 import os
@@ -233,13 +234,12 @@ async def _generate_cv_html_from_markdown(
     markdown_input = cv_markdown[:12000]
     # Key includes provider/model/key identity: identical markdown under a
     # different account or model must not serve another generation's HTML.
-    key_material = (
-        f"{llm_provider or ''}:{preferred_model or ''}:"
-        f"{hashlib.sha256((user_api_key or '').encode('utf-8')).hexdigest()}:"
-        f"{markdown_input}"
-    )
-    # codeql[py/weak-sensitive-data-hashing]
-    cache_key = hashlib.sha256(key_material.encode("utf-8")).hexdigest()
+    key_material = f"{llm_provider or ''}:{preferred_model or ''}:{markdown_input}"
+    cache_key = hmac.new(
+        (user_api_key or "").encode("utf-8"),
+        key_material.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
     cached_html = _CV_HTML_CACHE.get(cache_key)
     if cached_html is not None:
         return cached_html

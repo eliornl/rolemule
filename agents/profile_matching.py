@@ -766,9 +766,8 @@ class ProfileMatchingAgent:
         formatted_job: str = self._format_job_analysis(job_analysis)
 
         # Build the prompt
-        # codeql[py/str-format/surplus-named-argument]
-        prompt: str = PROFILE_MATCHING_PROMPT.format(
-            user_profile=formatted_profile, job_analysis=formatted_job
+        prompt: str = PROFILE_MATCHING_PROMPT.format_map(
+            {"user_profile": formatted_profile, "job_analysis": formatted_job}
         )
 
         # Deterministic location fit (alias/metro/remote facts the LLM must

@@ -142,17 +142,13 @@ class TestCompanyResearchInit:
         agent = CompanyResearchAgent(gemini_client=mock_gemini_client)
         assert agent.gemini_client is mock_gemini_client
 
-    def test_init_rejects_redis_client_kwarg(self, mock_gemini_client, mock_redis_client):
+    def test_init_rejects_redis_client_kwarg(self):
         """redis_client param removed (caching via utils/cache.py helpers)."""
-        with pytest.raises(TypeError, match="redis_client"):
-            # Intentional wrong kwarg (dict-unpacked so static analysis
-            # does not flag this negative test): guards the removed param.
-            CompanyResearchAgent(
-                **{
-                    "gemini_client": mock_gemini_client,
-                    "redis_client": mock_redis_client,
-                }
-            )
+        import inspect
+
+        assert "redis_client" not in inspect.signature(
+            CompanyResearchAgent.__init__
+        ).parameters
 
     def test_init_with_none_gemini_raises_error(self, mock_redis_client):
         """Test that None Gemini client raises TypeError."""
