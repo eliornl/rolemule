@@ -55,12 +55,8 @@ def test_structured_logger_security_events() -> None:
     slog.log_login_failure("user@example.com", reason="bad_password", attempts_remaining=2)
     slog.log_account_lockout("user@example.com", duration_seconds=900)
     slog.log_registration("user@example.com")
-    slog.log_password_reset_request("user@example.com")
-    slog.log_password_reset_complete("user@example.com")
     slog.log_password_change("user@example.com")
     slog.log_token_refresh("user@example.com")
-    slog.log_oauth_login("user@example.com", provider="google", is_new_user=True)
-    slog.log_oauth_login("user@example.com", provider="google", is_new_user=False)
 
 
 def test_log_startup_info() -> None:

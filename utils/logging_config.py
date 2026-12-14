@@ -870,21 +870,6 @@ class StructuredLogger:
             extra={"event": "registration", "auth_method": auth_method},
         )
 
-    def log_password_reset_request(self, email: str) -> None:
-        """Log password reset request."""
-        self.logger.info(
-            "Password reset requested for %s",
-            mask_email(email),
-            extra={"event": "password_reset_request"},
-        )
-
-    def log_password_reset_complete(self, email: str) -> None:
-        """Log successful password reset."""
-        self.logger.info(
-            "Password reset completed for %s",
-            mask_email(email),
-            extra={"event": "password_reset_complete"},
-        )
 
     def log_password_change(self, email: str) -> None:
         """Log password change."""
@@ -902,20 +887,6 @@ class StructuredLogger:
             extra={"event": "token_refresh"},
         )
 
-    def log_oauth_login(self, email: str, provider: str, is_new_user: bool) -> None:
-        """Log OAuth login."""
-        action = "registered" if is_new_user else "logged in"
-        self.logger.info(
-            "OAuth user %s: %s via %s",
-            sanitize_log_value(action),
-            mask_email(email),
-            sanitize_log_value(provider),
-            extra={
-                "event": "oauth_login",
-                "provider": provider,
-                "is_new_user": is_new_user,
-            },
-        )
 
     # =========================================================================
     # CACHE LOGGING

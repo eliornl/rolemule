@@ -315,17 +315,6 @@ def external_service_error(
     )
 
 
-def not_implemented_error(
-    message: str = "This feature is not yet implemented",
-) -> APIError:
-    """Create not implemented (501) error."""
-    return APIError(
-        error_code=ErrorCode.NOT_IMPLEMENTED,
-        message=message,
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-    )
-
-
 def no_api_key_error(
     message: str = "No API key configured. Choose a provider and add your API key in Settings → AI Setup.",
 ) -> APIError:
