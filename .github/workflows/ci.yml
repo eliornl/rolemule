@@ -15,7 +15,7 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.13"
-  NODE_VERSION: "22"
+  NODE_VERSION: "26"
   DATABASE_URL: sqlite+aiosqlite:///./data/test.db
   ROLEMULE_DATA_DIR: ./data
   TESTING: "true"
@@ -86,6 +86,8 @@ jobs:
       - run: ruff check .
       - name: Check rules docs drift
         run: python scripts/check_rules.py
+      - name: Check release version consistency
+        run: python scripts/release_version.py check
 
   python-tests:
     name: Python tests (coverage)
@@ -96,18 +98,10 @@ jobs:
       - uses: ./.github/actions/setup-python-ci
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      # Explicit in-process suites + root unit files. NOT `pytest tests/`:
-      # collecting the tests/ package makes pytest load test_cli/conftest.py
-      # (imports typer, absent from server-only requirements.txt) even when
-      # ignored. Live-server root files excluded — see unit-testing.mdc.
-      # Keep release.yml in sync; new root in-process files must be added here.
+      # Canonical coverage run: scripts/ci_python_tests.sh (also used by
+      # release.yml). New root in-process files go there — see unit-testing.mdc.
       - name: Run tests with coverage
-        run: |
-          pytest tests/test_agents/ tests/test_api/ tests/test_utils/ tests/test_workflows/ \
-            tests/test_cv_html_normalize.py tests/test_cv_docx_export.py tests/test_cv_odt_export.py \
-            tests/test_gemini_api_key_format.py tests/test_security.py tests/test_db_migrations.py \
-            -q --cov=. --cov-report=term-missing --cov-report=xml:coverage.xml \
-            --cov-config=.coveragerc --cov-fail-under=97 --override-ini="addopts="
+        run: bash scripts/ci_python_tests.sh
 
   frontend-build:
     name: Frontend build
@@ -115,13 +109,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup-frontend
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - run: npm ci --no-audit --no-fund
-        working-directory: ui
       - run: npm run typecheck
         working-directory: ui
       - run: npm run test

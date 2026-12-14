@@ -1,6 +1,6 @@
 name: E2E Nightly (full Chromium)
 
-# The PR gate (ci.yml e2e-smoke) runs only the 34 @smoke tests. This nightly
+# The PR gate (ci.yml e2e-smoke) runs only the 33 @smoke tests. This nightly
 # job runs the full Chromium suite (live mode, ~1.3k tests) plus the extension
 # project so non-smoke rot cannot accumulate unnoticed again.
 
@@ -14,7 +14,7 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.13"
-  NODE_VERSION: "22"
+  NODE_VERSION: "26"
   DATABASE_URL: sqlite+aiosqlite:///./data/test.db
   ROLEMULE_DATA_DIR: ./data
   TESTING: "true"

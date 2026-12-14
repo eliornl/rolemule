@@ -13,7 +13,7 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.13"
-  NODE_VERSION: "22"
+  NODE_VERSION: "26"
   DATABASE_URL: sqlite+aiosqlite:///./data/test.db
   ROLEMULE_DATA_DIR: ./data
   TESTING: "true"

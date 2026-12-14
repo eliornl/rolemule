@@ -1,15 +1,25 @@
-name: Release image
+name: Release
+
+# Tag-driven release: push an annotated vX.Y.Z tag (see RELEASING.md).
+# The `version` job fails fast unless tag == pyproject version == every
+# mirrored version site, with a CHANGELOG section. Publish jobs then run
+# only after the full CI gate (python, frontend, e2e, docker smoke) passes.
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*.*.*"]
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 # Same test env as ci.yml — keep in sync.
 env:
   PYTHON_VERSION: "3.13"
+  NODE_VERSION: "26"
   DATABASE_URL: sqlite+aiosqlite:///./data/test.db
   ROLEMULE_DATA_DIR: ./data
   TESTING: "true"
@@ -20,8 +30,17 @@ env:
   ALLOWED_HOSTS: localhost,127.0.0.1
 
 jobs:
+  version:
+    name: Version consistency (tag == pyproject + all sites)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: python3 scripts/release_version.py check --tag "${{ github.ref_name }}"
+
   test:
     name: Python tests (release gate)
+    needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -29,14 +48,9 @@ jobs:
       - uses: ./.github/actions/setup-python-ci
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      # Must match the python-tests job in ci.yml exactly.
+      # Canonical coverage run: scripts/ci_python_tests.sh (same as ci.yml).
       - name: Run tests with coverage
-        run: |
-          pytest tests/test_agents/ tests/test_api/ tests/test_utils/ tests/test_workflows/ \
-            tests/test_cv_html_normalize.py tests/test_cv_docx_export.py tests/test_cv_odt_export.py \
-            tests/test_gemini_api_key_format.py tests/test_security.py tests/test_db_migrations.py \
-            -q --cov=. --cov-report=term-missing \
-            --cov-config=.coveragerc --cov-fail-under=97 --override-ini="addopts="
+        run: bash scripts/ci_python_tests.sh
       # Parity with the ci.yml lint / security-grep / cli-tests jobs: a tag
       # cut from a red main must not publish.
       - name: Lint + rules drift check
@@ -55,17 +69,14 @@ jobs:
 
   frontend:
     name: Frontend typecheck + tests (release gate)
+    needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup-frontend
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - run: npm ci --no-audit --no-fund
-        working-directory: ui
+          node-version: ${{ env.NODE_VERSION }}
       - run: npm run typecheck
         working-directory: ui
       - run: npm run test
@@ -73,9 +84,49 @@ jobs:
       - run: npm run build
         working-directory: ui
 
+  e2e:
+    name: E2E smoke (release gate)
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup-python-ci
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          dev: "false"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            ui/package-lock.json
+            e2e/package-lock.json
+      - name: Build frontend assets
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+        working-directory: ui
+      - name: Install Playwright
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Run Playwright smoke gate
+        working-directory: e2e
+        # Single canonical entrypoint: test:smoke:ci pins SMOKE=1 CI=1
+        # DEBUG='' and --workers=4 (same as ci.yml).
+        run: npm run test:smoke:ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-results
+          path: e2e/test-results/
+          retention-days: 7
+
   docker-smoke:
     name: Docker self-host smoke (release gate)
-    needs: test
+    needs: [version, test]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -94,8 +145,8 @@ jobs:
       - run: bash scripts/selfhost_smoke.sh rolemule:ci
 
   publish:
-    name: Build and publish GHCR image
-    needs: [test, frontend, docker-smoke]
+    name: Build and publish GHCR image + GitHub Release
+    needs: [test, frontend, e2e, docker-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -134,22 +185,33 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
 
-      - name: Attach compose file to the release
+      - name: Package extension
+        run: cd extension && zip -qr "../rolemule-extension-${{ github.ref_name }}.zip" . -x "*.DS_Store"
+
+      - name: Extract release notes from CHANGELOG
+        run: python3 scripts/release_version.py notes "${{ github.ref_name }}" > release-notes.md
+
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          files: docker-compose.yml
+          body_path: release-notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            docker-compose.yml
+            rolemule-extension-${{ github.ref_name }}.zip
 
   # PyPI publish via trusted publishing (OIDC, no stored token). One-time
-  # setup: on PyPI, add this repo/workflow as a trusted publisher for the
-  # `rolemule` project, then set the repo variable PYPI_ENABLED=true
-  # (Settings -> Secrets and variables -> Actions -> Variables). Until
-  # then this job is skipped and `make package` + manual upload remains
-  # the path.
+  # setup (see RELEASING.md): add this repo/workflow as a trusted publisher
+  # for the `rolemule` project on PyPI, then set the repo variable
+  # PYPI_ENABLED=true. Until then this job is skipped. Prerelease tags
+  # never publish to PyPI.
   pypi:
     name: Build and publish wheel to PyPI
-    needs: [test, frontend]
-    if: ${{ vars.PYPI_ENABLED == 'true' }}
+    needs: [test, frontend, e2e, docker-smoke]
+    if: ${{ vars.PYPI_ENABLED == 'true' && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -159,17 +221,20 @@ jobs:
       - uses: ./.github/actions/setup-python-ci
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup-frontend
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
+          node-version: ${{ env.NODE_VERSION }}
       - name: Build frontend assets (shipped prebuilt in the wheel)
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
+        run: npm run build
         working-directory: ui
       - name: Build wheel and sdist
         run: python -m build
+      - name: Smoke-test built distributions
+        run: |
+          python -m venv /tmp/smoke
+          /tmp/smoke/bin/pip install -q dist/*.whl
+          /tmp/smoke/bin/rolemule --help >/dev/null
+          /tmp/smoke/bin/python -c "import zipfile, glob; names = zipfile.ZipFile(glob.glob('dist/*.whl')[0]).namelist(); assert any(n.startswith('ui/static/dist/') for n in names), 'frontend assets missing from wheel'; print('wheel OK:', len(names), 'files')"
+          tar -tzf dist/*.tar.gz | grep -q 'ui/static/dist/' && echo "sdist OK"
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

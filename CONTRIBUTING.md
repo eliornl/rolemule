@@ -460,6 +460,7 @@ Workflows under [`.github/workflows/`](.github/workflows/):
 |----------|----------------|
 | `ci.yml` | **Ruff lint** (`ruff check .`), agent unit tests, API integration tests (SQLite + in-process LocalKV), frontend build, security grep, E2E smoke tests |
 | `codeql.yml` | **CodeQL** static analysis for Python and JavaScript (`security-and-quality` pack; config [`.github/codeql/codeql-config.yml`](.github/codeql/codeql-config.yml)) |
+| `release.yml` | On a `vX.Y.Z` tag: version-consistency check, full test gate, then GHCR image + GitHub Release (+ PyPI when enabled) — process in [RELEASING.md](RELEASING.md) |
 
 **Repository security features** (Settings → Code security): Dependabot alerts + security updates, secret scanning + push protection, private vulnerability reporting, Code scanning.
 

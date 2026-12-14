@@ -9,12 +9,15 @@
 # Native development:
 #   make setup && make start-local
 
-.PHONY: start start-image start-local stop-local setup dev test cli-test lint check-rules clean clean-frontend \
+.PHONY: start start-image start-local stop-local setup dev test cli-test lint check-rules release-check clean clean-frontend \
         build-frontend package migrate migrate-status backup db-reset \
         docker-build docker-up docker-up-d docker-down docker-logs docker-reset \
         _ensure_docker
 
 VENV := venv
+# Interpreter used to create the venv; pyproject requires >=3.11.
+# Override when the default python3 is older: make setup PYTHON3=python3.13
+PYTHON3 ?= python3
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 COMPOSE_BUILD := docker compose -f docker-compose.yml -f docker-compose.build.yml
@@ -74,9 +77,11 @@ docker-reset:
 # =============================================================================
 
 setup:
-	python3 -m venv $(VENV)
+	@$(PYTHON3) -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" || { echo "ERROR: Python >= 3.11 is required (pyproject requires-python); found $$($(PYTHON3) --version 2>&1). Retry with: make setup PYTHON3=python3.13"; exit 1; }
+	$(PYTHON3) -m venv $(VENV)
 	$(PYTHON) -m pip install --upgrade pip
 	$(PYTHON) -m pip install -r requirements.txt
+	$(PYTHON) -m pip install -r requirements-dev.txt
 	$(PIP) install -e ".[cli]" -q
 	@if [ -f "ui/package.json" ]; then cd ui && npm install; fi
 	@$(MAKE) build-frontend
@@ -110,8 +115,12 @@ package:
 	$(PYTHON) -m build --outdir dist
 	@echo "Packages written to dist/"
 
+# Canonical in-process suite + CI coverage gate (single source:
+# scripts/ci_python_tests.sh). NOT `pytest tests/`: root live-server tests
+# need a server on localhost:8000 and are excluded by omission there;
+# CLI tests have their own target below. See .claude/rules/unit-testing.mdc.
 test:
-	$(PYTHON) -m pytest tests/ -v
+	bash scripts/ci_python_tests.sh
 
 cli-test:
 	$(PIP) install -e ".[cli]" -q
@@ -122,6 +131,10 @@ lint:
 
 check-rules:
 	$(PYTHON) scripts/check_rules.py
+
+# Verify every version mirror matches pyproject.toml (see RELEASING.md).
+release-check:
+	$(PYTHON) scripts/release_version.py check
 
 # Copy the data directory (SQLite, secrets, resumes) to a tarball.
 backup:
