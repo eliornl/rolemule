@@ -16,7 +16,7 @@ alwaysApply: false
 ## Secrets & data dir
 - `ENCRYPTION_KEY` is **auto-generated** into `<data>/secrets.json` (chmod 0600) when unset/placeholder — not "(REQUIRED)". Back up `secrets.json` **with the DB**; losing it destroys all BYOK keys. Rotate `JWT_SECRET` only with `ENCRYPTION_KEY` safely in place (key derivation: `misc-utils.mdc`).
 - `ROLEMULE_DATA_DIR` (not a Settings field — `utils/runtime_secrets.py`) drives DB/secrets/logs/resumes location; env takes precedence over `secrets.json`.
-- `SMTP_PASSWORD` is declared `SecretStr` in `config/settings.py`; the `.get_secret_value()` unwrap happens in `utils/email_service.py` (`__init__`). JWT secret rules (min length, char-class, weak-pattern rejection) are enforced by validators there — read, don't restate.
+- JWT secret rules (min length, char-class, weak-pattern rejection) are enforced by validators in `config/settings.py` — read, don't restate.
 - SQLite only: postgres URLs are rejected/normalized by validators (`config/settings.py`) — "Existing PostgreSQL installs are not supported by this build."
 
 ## Fields people get wrong (verify in `config/settings.py` before use)
