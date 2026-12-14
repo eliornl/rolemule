@@ -284,7 +284,6 @@ class TestResumeAdvisorAdditional:
         self, mock_gemini_client, workflow_state_complete
     ):
         agent = ResumeAdvisorAgent(gemini_client=mock_gemini_client)
-        agent._current_user_api_key = None
         with patch("agents.resume_advisor.asyncio.wait_for", side_effect=asyncio.TimeoutError()):
             with pytest.raises(asyncio.TimeoutError):
                 await agent._generate_recommendations(

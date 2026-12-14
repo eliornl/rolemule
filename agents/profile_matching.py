@@ -19,7 +19,6 @@ from utils.decision_client import (
     get_choice,
     get_noul,
 )
-from utils.llm.constants import DEFAULT_MAX_TOKENS
 from utils.location_match import compute_location_fit
 from utils.salary_match import salary_fit as compute_salary_fit
 from utils.text_processing import item_text
@@ -32,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 # LLM Configuration
 LLM_TEMPERATURE: float = 0.2  # Low temperature for consistent, analytical responses
-LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS  # Unified agent output cap
+LLM_MAX_TOKENS: int = 8192
 
 # =============================================================================
 # PROMPTS
@@ -364,11 +363,6 @@ class ProfileMatchingAgent:
     def __init__(self) -> None:
         """Initialize Profile Matching Agent."""
         self.gemini_client = None
-        self._current_user_api_key: Optional[str] = None
-        self._current_user_model: Optional[str] = None
-        self._current_llm_provider: Optional[str] = None
-        self._location_fit: Optional[Dict[str, Any]] = None
-        self._deterministic_facts: Optional[Dict[str, Any]] = None
 
     async def process(
         self, state: WorkflowState, ctx: Optional[WorkflowContext] = None
@@ -394,12 +388,8 @@ class ProfileMatchingAgent:
         logger.info('Starting AI profile matching for session %s', sanitize_log_value(session_id))
         start_time: datetime = datetime.now(timezone.utc)
 
-        # Store user API key / preferred model for LLM calls (BYOK mode)
-        (
-            self._current_user_api_key,
-            self._current_llm_provider,
-            self._current_user_model,
-        ) = resolve_llm_context(state, ctx)
+        # Resolve BYOK credentials/model once; threaded as locals.
+        user_api_key, llm_provider, user_model = resolve_llm_context(state, ctx)
 
         try:
             # Validate required data
@@ -414,10 +404,21 @@ class ProfileMatchingAgent:
             # Initialize Gemini client
             self.gemini_client = await get_gemini_client()
 
+            # Deterministic facts computed once here (also injected into
+            # the LLM prompt by _analyze_match) and enforced below.
+            location_fit = await self._compute_location_fit(user_profile, job_analysis)
+            deterministic_facts = self._compute_deterministic_facts(user_profile, job_analysis)
+
             # Perform AI-powered matching analysis
             matching_result: Dict[str, Any] = await self._analyze_match(
-            user_profile, job_analysis
-        )
+                user_profile,
+                job_analysis,
+                user_api_key=user_api_key,
+                llm_provider=llm_provider,
+                user_model=user_model,
+                location_fit=location_fit,
+                deterministic_facts=deterministic_facts,
+            )
 
             # Add metadata. Degraded fallbacks keep their own analysis_method
             # (FILTERED_FALLBACK / PARSE_ERROR_FALLBACK) instead of being
@@ -427,7 +428,7 @@ class ProfileMatchingAgent:
             ).total_seconds()
             if not (matching_result.get("filtered") or matching_result.get("parse_error")):
                 matching_result["analysis_method"] = "AI_POWERED"
-            matching_result["model_used"] = self._current_llm_provider or "gemini"
+            matching_result["model_used"] = llm_provider or "gemini"
 
             # Extract scores for backward compatibility. LLM JSON may carry
             # strings/None/non-dict here; coerce so gate comparisons are safe.
@@ -456,7 +457,7 @@ class ProfileMatchingAgent:
             # Enforce the deterministic location fit over the LLM's location
             # sub-score (exact/metro/remote facts are not LLM decisions).
             # Degraded fallbacks keep their honest UNKNOWN/0.0 shape untouched.
-            det_fit = getattr(self, "_location_fit", None)
+            det_fit = location_fit
             if det_fit and not (
                 matching_result.get("filtered") or matching_result.get("parse_error")
             ):
@@ -479,7 +480,7 @@ class ProfileMatchingAgent:
                     matching_result["deal_breaker_analysis"] = deal_breakers
 
             # Enforce deterministic salary/arrangement/deal-breaker facts.
-            det_facts = getattr(self, "_deterministic_facts", None)
+            det_facts = deterministic_facts
             if det_facts and not (
                 matching_result.get("filtered") or matching_result.get("parse_error")
             ):
@@ -750,7 +751,14 @@ class ProfileMatchingAgent:
         return refined
 
     async def _analyze_match(
-        self, user_profile: Dict[str, Any], job_analysis: Dict[str, Any]
+        self,
+        user_profile: Dict[str, Any],
+        job_analysis: Dict[str, Any],
+        user_api_key: Optional[str] = None,
+        llm_provider: Optional[str] = None,
+        user_model: Optional[str] = None,
+        location_fit: Optional[Dict[str, Any]] = None,
+        deterministic_facts: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Execute comprehensive AI-powered matching analysis.
@@ -779,9 +787,10 @@ class ProfileMatchingAgent:
         # Deterministic location fit (alias/metro/remote facts the LLM must
         # not re-decide), refined by the advisory decision model only for
         # ambiguous same-state/same-country cases when active.
-        self._location_fit = await self._compute_location_fit(user_profile, job_analysis)
-        if self._location_fit["level"] != "unknown":
-            fit = self._location_fit
+        if location_fit is None:
+            location_fit = await self._compute_location_fit(user_profile, job_analysis)
+        if location_fit["level"] != "unknown":
+            fit = location_fit
             prompt += (
                 "\n\nDETERMINISTIC LOCATION FIT (computed from candidate and job "
                 "locations - authoritative, do not override):\n"
@@ -794,8 +803,9 @@ class ProfileMatchingAgent:
 
         # Deterministic salary/arrangement/deal-breaker facts (same rule:
         # computed facts are authoritative, LLM judgement fills the rest).
-        self._deterministic_facts = self._compute_deterministic_facts(user_profile, job_analysis)
-        facts = self._deterministic_facts
+        if deterministic_facts is None:
+            deterministic_facts = self._compute_deterministic_facts(user_profile, job_analysis)
+        facts = deterministic_facts
         fact_lines = []
         if facts["salary_fit"]:
             sf = facts["salary_fit"]
@@ -829,9 +839,12 @@ class ProfileMatchingAgent:
             system=SYSTEM_CONTEXT,
             temperature=LLM_TEMPERATURE,
             max_tokens=LLM_MAX_TOKENS,
-            user_api_key=self._current_user_api_key,
-            model=self._current_user_model,
-            provider=self._current_llm_provider,
+            user_api_key=user_api_key,
+            model=user_model,
+            provider=llm_provider,
+            tier="lite",
+            json_mode=True,
+            validate=lambda text: bool(parse_json_from_llm_response(text)),
         )
 
         # Handle safety filter

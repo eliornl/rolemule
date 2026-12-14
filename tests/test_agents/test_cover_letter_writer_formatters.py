@@ -12,10 +12,6 @@ from agents.cover_letter_writer import CoverLetterWriterAgent
 
 def _agent(client=None) -> CoverLetterWriterAgent:
     agent = CoverLetterWriterAgent(gemini_client=client or MagicMock())
-    # process() sets these per-run attrs; direct _generate_cover_letter
-    # callers must set them too (mirrors the production entry point).
-    agent._current_user_api_key = None
-    agent._current_llm_provider = None
     return agent
 
 

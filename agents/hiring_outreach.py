@@ -291,9 +291,6 @@ class HiringOutreachAgent:
     def __init__(self) -> None:
         """Initialize HiringOutreachAgent."""
         self.gemini_client = None
-        self._current_user_api_key: Optional[str] = None
-        self._current_llm_provider: Optional[str] = None
-        self._current_user_model: Optional[str] = None
 
     async def generate(
         self,
@@ -326,9 +323,6 @@ class HiringOutreachAgent:
         structured_logger.log_agent_start("hiring_outreach", None)
         start_time = datetime.now(timezone.utc)
 
-        self._current_user_api_key = user_api_key
-        self._current_llm_provider = llm_provider
-        self._current_user_model = model
         self.gemini_client = await get_gemini_client()
 
         job_analysis = job_analysis if isinstance(job_analysis, dict) else {}
@@ -358,11 +352,15 @@ class HiringOutreachAgent:
                 profile_matching=profile_matching,
                 user_profile=user_profile,
                 use_grounding=use_grounding,
+                llm_provider=llm_provider,
             )
 
             response, grounding_used = await self._generate_with_grounding_failover(
                 prompt=prompt,
                 use_grounding=use_grounding,
+                user_api_key=user_api_key,
+                model=model,
+                llm_provider=llm_provider,
             )
 
             if response.get("filtered"):
@@ -441,6 +439,9 @@ class HiringOutreachAgent:
         *,
         prompt: str,
         use_grounding: bool,
+        user_api_key: Optional[str] = None,
+        model: Optional[str] = None,
+        llm_provider: Optional[str] = None,
     ) -> tuple[Dict[str, Any], bool]:
         """
         Call the LLM; retry once without grounding if grounded call fails.
@@ -458,9 +459,9 @@ class HiringOutreachAgent:
                 system=SYSTEM_CONTEXT,
                 temperature=LLM_TEMPERATURE,
                 max_tokens=LLM_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
-                provider=self._current_llm_provider,
+                user_api_key=user_api_key,
+                model=model,
+                provider=llm_provider,
                 use_google_search_grounding=use_grounding,
                 json_mode=True,
             )
@@ -478,9 +479,9 @@ class HiringOutreachAgent:
                 system=SYSTEM_CONTEXT,
                 temperature=LLM_TEMPERATURE,
                 max_tokens=LLM_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
-                provider=self._current_llm_provider,
+                user_api_key=user_api_key,
+                model=model,
+                provider=llm_provider,
                 use_google_search_grounding=False,
                 json_mode=True,
             )
@@ -494,6 +495,7 @@ class HiringOutreachAgent:
         profile_matching: Dict[str, Any],
         user_profile: Dict[str, Any],
         use_grounding: bool,
+        llm_provider: Optional[str] = None,
     ) -> str:
         """Assemble the full LLM prompt with optional grounding hint."""
         body = HIRING_OUTREACH_PROMPT.format(
@@ -504,7 +506,7 @@ class HiringOutreachAgent:
             profile_summary=self._format_profile_summary(user_profile),
         )
         if use_grounding:
-            hint = _grounding_hint_for_provider(self._current_llm_provider)
+            hint = _grounding_hint_for_provider(llm_provider)
             body = hint + "\n" + body
         return body
 

@@ -122,9 +122,9 @@ class TestInterviewPrepAgentInit:
         assert agent.gemini_client is None
 
     def test_init_starts_with_none_api_key(self):
-        """Agent starts with no user API key."""
+        """BYOK credentials travel as call params, never instance state."""
         agent = InterviewPrepAgent()
-        assert agent._current_user_api_key is None
+        assert not hasattr(agent, "_current_user_api_key")
 
 
 # =============================================================================

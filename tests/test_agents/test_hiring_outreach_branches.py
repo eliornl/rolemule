@@ -114,9 +114,6 @@ class TestFormatProfileSummary:
 def _agent_with_client(client) -> HiringOutreachAgent:
     agent = HiringOutreachAgent()
     agent.gemini_client = client
-    agent._current_user_api_key = "key"
-    agent._current_user_model = None
-    agent._current_llm_provider = "gemini"
     return agent
 
 

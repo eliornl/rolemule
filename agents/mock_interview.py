@@ -16,13 +16,12 @@ from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.logging_config import sanitize_log_value
 from utils.text_processing import join_strs
-from utils.llm.constants import DEFAULT_MAX_TOKENS
 
 logger = logging.getLogger(__name__)
 
-LLM_TEMPERATURE: float = 0.55
-LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS  # debrief (long per-answer reviews)
-TURN_MAX_TOKENS: int = 4096  # open/next_turn: short spoken line + scores/plan
+LLM_TEMPERATURE: float = 0.7
+LLM_MAX_TOKENS: int = 8192  # debrief (long per-answer reviews)
+TURN_MAX_TOKENS: int = 2048  # open/next_turn: short spoken line + scores/plan
 
 SpeakDeltaCallback = Callable[[str], Awaitable[None]]
 
@@ -417,7 +416,6 @@ class MockInterviewAgent:
 
     def __init__(self) -> None:
         self.gemini_client = None
-        self._current_user_api_key: Optional[str] = None
 
     async def _generate_json(
         self,
@@ -437,6 +435,7 @@ class MockInterviewAgent:
             user_api_key=user_api_key,
             provider=llm_provider,
             model=model,
+            json_mode=True,
         )
         if response.get("filtered"):
             return {
@@ -497,6 +496,7 @@ class MockInterviewAgent:
                 user_api_key=user_api_key,
                 provider=llm_provider,
                 model=model,
+                json_mode=True,
             ):
                 if not chunk:
                     continue
@@ -659,7 +659,9 @@ class MockInterviewAgent:
             seconds_remaining = 0
         plan_norm = _normalize_plan(plan)
         covered = list(covered_plan_ids or [])
-        if seconds_remaining <= 0:
+        # ≤30s left: skip the turn LLM call entirely and wrap up now; the
+        # caller chains the debrief, which scores the submitted answers.
+        if seconds_remaining <= 30:
             return {
                 "speak": "We're out of time. Thanks for practicing — I'll share feedback next.",
                 "act": "wrap_up",

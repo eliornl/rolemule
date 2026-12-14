@@ -21,7 +21,6 @@ from agents.hiring_manager import HiringManagerAgent, HiringManagerEvaluation
 from utils.llm_client import get_gemini_client, is_llm_quota_or_rate_limit_exception  # noqa: F401  # test-patch alias
 from utils.logging_config import get_structured_logger
 from utils.logging_config import sanitize_log_value
-from utils.llm.constants import DEFAULT_MAX_TOKENS
 
 logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
@@ -30,11 +29,11 @@ structured_logger = get_structured_logger(__name__)
 # CONSTANTS AND CONFIGURATION
 # =============================================================================
 
-CV_OPTIMIZER_TEMPERATURE: float = 0.4
-CV_OPTIMIZER_MAX_TOKENS: int = DEFAULT_MAX_TOKENS
+CV_OPTIMIZER_TEMPERATURE: float = 0.7
+CV_OPTIMIZER_MAX_TOKENS: int = 8192
 
-COVER_LETTER_TEMPERATURE: float = 0.5
-COVER_LETTER_MAX_TOKENS: int = DEFAULT_MAX_TOKENS
+COVER_LETTER_TEMPERATURE: float = 0.8
+COVER_LETTER_MAX_TOKENS: int = 2048
 
 # Convergence constants (fixed — not user-configurable)
 SCORE_DECREASE_TOLERANCE: float = 0.5   # stop if current < best - this value
@@ -144,7 +143,7 @@ Return only the cover letter text — no JSON, no commentary.
 class OptimizationConfig:
     """User-configurable parameters for the optimization loop."""
 
-    max_iterations: int = 5      # 2–7 (1 evaluates only, never revises)
+    max_iterations: int = 3      # 2–7 (1 evaluates only, never revises)
     score_threshold: float = 8.5  # 7.0–9.5
 
 
@@ -432,7 +431,6 @@ class CVOptimizerAgent:
         Returns:
             Revised CV as markdown text. Falls back to the original on error or invalid revision.
         """
-        self._current_llm_provider = llm_provider
         self.gemini_client = await get_gemini_client()
         user_profile = user_profile or {}
 
@@ -460,7 +458,7 @@ class CVOptimizerAgent:
             max_tokens=CV_OPTIMIZER_MAX_TOKENS,
             user_api_key=user_api_key,
             model=model,
-            provider=getattr(self, "_current_llm_provider", None),
+            provider=llm_provider,
         )
 
         _dur_ms = (perf_counter() - _t0) * 1000
@@ -526,7 +524,6 @@ class CoverLetterFinalizer:
         Returns:
             Cover letter as plain text. Returns empty string on failure.
         """
-        self._current_llm_provider = llm_provider
         self.gemini_client = await get_gemini_client()
 
         job_title = job_analysis.get("job_title") or "the advertised position"
@@ -581,7 +578,7 @@ class CoverLetterFinalizer:
             max_tokens=COVER_LETTER_MAX_TOKENS,
             user_api_key=user_api_key,
             model=model,
-            provider=getattr(self, "_current_llm_provider", None),
+            provider=llm_provider,
         )
 
         _dur_ms = (perf_counter() - _t0) * 1000
@@ -688,6 +685,19 @@ class CVOptimizationOrchestrator:
                     logger.warning('CVOptimizationOrchestrator: API rate limit at evaluate iteration %d session=%s — returning partial result (%d iterations)', iteration, sanitize_log_value(session_id), len(iteration_history))
                     break
                 raise
+
+            # Unparseable evaluation: revising from a neutral fallback score
+            # only burns paid calls — stop here and fall through to the final
+            # cover letter from the current best CV (partial-result path).
+            _parse_error = (
+                evaluation.get("parse_error")
+                if isinstance(evaluation, dict)
+                else getattr(evaluation, "parse_error", False)
+            )
+            if _parse_error:
+                stop_reason = "parse_error"
+                logger.warning('CVOptimizationOrchestrator: evaluation parse error at iteration %d session=%s — returning partial result (%d iterations)', iteration, sanitize_log_value(session_id), len(iteration_history))
+                break
 
             processing_time_ms = (perf_counter() - iter_start) * 1000
 
@@ -815,7 +825,7 @@ class CVOptimizationOrchestrator:
         logger.info('CVOptimizationOrchestrator: done session=%s best_score=%.1f stop=%s iterations=%d', sanitize_log_value(session_id), best_score, sanitize_log_value(stop_reason), len(iteration_history))
 
         return OptimizationResult(
-            status="partial" if stop_reason == "api_rate_limit" else "completed",
+            status="partial" if stop_reason in ("api_rate_limit", "parse_error") else "completed",
             started_at=started_at,
             completed_at=completed_at,
             stop_reason=stop_reason,

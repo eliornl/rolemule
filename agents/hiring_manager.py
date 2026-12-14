@@ -166,7 +166,6 @@ class HiringManagerAgent:
         Raises:
             Exception: On LLM failure after retries
         """
-        self._current_llm_provider = llm_provider
         self.gemini_client = await get_gemini_client()
 
         requirements_summary = self._format_requirements(job_analysis)
@@ -190,7 +189,7 @@ class HiringManagerAgent:
             max_tokens=LLM_MAX_TOKENS,
             user_api_key=user_api_key,
             model=model,
-            provider=getattr(self, "_current_llm_provider", None),
+            provider=llm_provider,
             tier="lite",
             json_mode=True,
             validate=lambda text: bool(parse_json_from_llm_response(text)),

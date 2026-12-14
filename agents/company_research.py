@@ -439,9 +439,6 @@ class CompanyResearchAgent:
             raise TypeError("gemini_client cannot be None")
 
         self.gemini_client: Any = gemini_client
-        self._current_user_api_key: Optional[str] = None
-        self._current_user_model: Optional[str] = None
-        self._current_llm_provider: Optional[str] = None
         logger.info("Company Research Agent initialized (Gemini-powered)")
 
     async def process(
@@ -459,11 +456,7 @@ class CompanyResearchAgent:
             Partial update ``{"company_research": {...}}``
         """
         logger.info("Starting company research process")
-        (
-            self._current_user_api_key,
-            self._current_llm_provider,
-            self._current_user_model,
-        ) = resolve_llm_context(state, ctx)
+        user_api_key, llm_provider, user_model = resolve_llm_context(state, ctx)
 
         try:
             job_analysis: Optional[Dict[str, Any]] = state.get("job_analysis")
@@ -492,6 +485,9 @@ class CompanyResearchAgent:
                         job_analysis=job_analysis,
                         job_input_data=job_input_data,
                         unnamed=True,
+                        user_api_key=user_api_key,
+                        llm_provider=llm_provider,
+                        user_model=user_model,
                     )
                     return {"company_research": research_result.to_dict()}
             else:
@@ -508,7 +504,7 @@ class CompanyResearchAgent:
                 cached_result = await get_cached_company_research(
                     company_name,
                     disambiguators=disambiguators,
-                    provider=self._current_llm_provider,
+                    provider=llm_provider,
                 )
             if cached_result:
                 logger.info("Using cached research for %s", sanitize_log_value(company_name))
@@ -517,7 +513,7 @@ class CompanyResearchAgent:
             cache_key = _get_company_research_cache_key(
                 company_name,
                 disambiguators=disambiguators,
-                provider=self._current_llm_provider,
+                provider=llm_provider,
             )
             lock_claimed = await acquire_compute_lock(cache_key)
 
@@ -533,7 +529,7 @@ class CompanyResearchAgent:
                     return await get_cached_company_research(
                         company_name,
                         disambiguators=disambiguators,
-                        provider=self._current_llm_provider,
+                        provider=llm_provider,
                     )
 
                 cached_result = await wait_for_computed_cache(cache_key, _poll_cache)
@@ -551,6 +547,9 @@ class CompanyResearchAgent:
                     job_input_data=job_input_data,
                     unnamed=False,
                     posting_agency_mode=posting_agency_mode,
+                    user_api_key=user_api_key,
+                    llm_provider=llm_provider,
+                    user_model=user_model,
                 )
                 result_dict = research_result.to_dict()
                 # Never cache degraded fallbacks: a transient filter/outage
@@ -560,7 +559,7 @@ class CompanyResearchAgent:
                         company_name,
                         result_dict,
                         disambiguators=disambiguators,
-                        provider=self._current_llm_provider,
+                        provider=llm_provider,
                     )
             finally:
                 if lock_claimed:
@@ -670,6 +669,10 @@ class CompanyResearchAgent:
         company_name: str,
         job_analysis: Dict[str, Any],
         job_input_data: Dict[str, Any],
+        *,
+        user_api_key: Optional[str] = None,
+        llm_provider: Optional[str] = None,
+        user_model: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Run lightweight employer disambiguation before full research.
@@ -711,9 +714,9 @@ class CompanyResearchAgent:
                 system=SYSTEM_CONTEXT,
                 temperature=0.1,
                 max_tokens=512,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
-                provider=self._current_llm_provider,
+                user_api_key=user_api_key,
+                model=user_model,
+                provider=llm_provider,
                 tier="lite",
                 json_mode=True,
                 validate=lambda text: bool(parse_json_from_llm_response(text)),
@@ -751,6 +754,7 @@ class CompanyResearchAgent:
         disambiguation: Optional[Dict[str, Any]] = None,
         use_grounding: bool = False,
         posting_agency_mode: bool = False,
+        llm_provider: Optional[str] = None,
     ) -> str:
         """Assemble the full research prompt with context and optional disambiguation."""
         job_context = _format_job_context_for_research(job_analysis, job_input_data)
@@ -803,7 +807,7 @@ class CompanyResearchAgent:
         body = COMPANY_RESEARCH_PROMPT.format(company_name=company_name)
         if use_grounding:
             body = (
-                _grounding_hint_for_provider(getattr(self, "_current_llm_provider", None))
+                _grounding_hint_for_provider(llm_provider)
                 + "\n"
                 + body
             )
@@ -817,6 +821,9 @@ class CompanyResearchAgent:
         job_input_data: Optional[Dict[str, Any]] = None,
         unnamed: bool = False,
         posting_agency_mode: bool = False,
+        user_api_key: Optional[str] = None,
+        llm_provider: Optional[str] = None,
+        user_model: Optional[str] = None,
     ) -> tuple[CompanyResearchResult, bool]:
         """
         Research company using Gemini LLM with optional disambiguation and grounding.
@@ -850,7 +857,12 @@ class CompanyResearchAgent:
             )
             if not should_skip_disambiguation_step(company_name, job_analysis, disambiguators):
                 disambiguation = await self._run_disambiguation_step(
-                    company_name, job_analysis, job_input_data
+                    company_name,
+                    job_analysis,
+                    job_input_data,
+                    user_api_key=user_api_key,
+                    llm_provider=llm_provider,
+                    user_model=user_model,
                 )
                 if disambiguation:
                     disambiguation_confidence = disambiguation.get("confidence")
@@ -859,7 +871,7 @@ class CompanyResearchAgent:
             company_name=company_name,
             job_analysis=job_analysis,
             disambiguation_confidence=disambiguation_confidence,
-            llm_provider=self._current_llm_provider,
+            llm_provider=llm_provider,
         )
 
         try:
@@ -871,11 +883,15 @@ class CompanyResearchAgent:
                 disambiguation=disambiguation,
                 use_grounding=use_grounding,
                 posting_agency_mode=posting_agency_mode,
+                llm_provider=llm_provider,
             )
 
             response = await self._generate_research(
                 prompt=prompt,
                 use_google_search_grounding=use_grounding,
+                user_api_key=user_api_key,
+                user_model=user_model,
+                llm_provider=llm_provider,
             )
 
             if response.get("filtered"):
@@ -949,6 +965,9 @@ class CompanyResearchAgent:
         prompt: str,
         *,
         use_google_search_grounding: bool,
+        user_api_key: Optional[str] = None,
+        user_model: Optional[str] = None,
+        llm_provider: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Call Gemini for research; retry without grounding if grounding fails.
@@ -966,10 +985,10 @@ class CompanyResearchAgent:
                 system=SYSTEM_CONTEXT,
                 temperature=0.4,
                 max_tokens=LLM_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
+                user_api_key=user_api_key,
+                model=user_model,
                 use_google_search_grounding=use_google_search_grounding,
-                provider=self._current_llm_provider,
+                provider=llm_provider,
                 tier="lite",
                 json_mode=True,
             )
@@ -988,10 +1007,10 @@ class CompanyResearchAgent:
                 system=SYSTEM_CONTEXT,
                 temperature=0.4,
                 max_tokens=LLM_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
+                user_api_key=user_api_key,
+                model=user_model,
                 use_google_search_grounding=False,
-                provider=self._current_llm_provider,
+                provider=llm_provider,
                 tier="lite",
                 json_mode=True,
             )

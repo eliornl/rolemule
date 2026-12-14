@@ -215,7 +215,6 @@ class TestCoverLetterFormatters:
     @pytest.mark.asyncio
     async def test_generate_letter_timeout(self, mock_gemini_client):
         agent = CoverLetterWriterAgent(gemini_client=mock_gemini_client)
-        agent._current_user_api_key = None
         slow = AsyncMock()
 
         async def _slow(**kwargs):
@@ -237,7 +236,6 @@ class TestCoverLetterFormatters:
     @pytest.mark.asyncio
     async def test_generate_letter_empty_response_raises(self, mock_gemini_client):
         agent = CoverLetterWriterAgent(gemini_client=mock_gemini_client)
-        agent._current_user_api_key = None
         mock_gemini_client.generate.return_value = {"response": "  ", "filtered": False}
         with pytest.raises(Exception, match="Empty response"):
             await agent._generate_cover_letter(
@@ -259,7 +257,6 @@ class TestResumeAdvisorFormatters:
         """Timeouts hard-fail (workflow error path), unlike filtered/parse
         responses which return labeled degraded fallbacks."""
         agent = ResumeAdvisorAgent(gemini_client=mock_gemini_client)
-        agent._current_user_api_key = None
         with patch(
             "agents.resume_advisor.asyncio.wait_for",
             side_effect=asyncio.TimeoutError(),
@@ -272,7 +269,6 @@ class TestResumeAdvisorFormatters:
     @pytest.mark.asyncio
     async def test_generate_recommendations_exception_raises(self, mock_gemini_client):
         agent = ResumeAdvisorAgent(gemini_client=mock_gemini_client)
-        agent._current_user_api_key = None
         mock_gemini_client.generate.side_effect = RuntimeError("LLM unavailable")
         with pytest.raises(RuntimeError, match="LLM unavailable"):
             await agent._generate_recommendations(
@@ -477,7 +473,6 @@ class TestJobAnalyzerHelpers:
         client = AsyncMock()
         client.generate.return_value = {"response": "{bad", "filtered": False}
         agent = JobAnalyzerAgent(gemini_client=client)
-        agent._current_user_api_key = None
         with patch(
             "agents.job_analyzer.parse_json_from_llm_response",
             side_effect=__import__("json").JSONDecodeError("bad", "", 0),

@@ -22,7 +22,6 @@ from utils.cache import (
     wait_for_computed_cache,
     _get_job_cache_key,
 )
-from utils.llm.constants import DEFAULT_MAX_TOKENS
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -150,7 +149,7 @@ MAX_CONTENT_LENGTH_FOR_AI: int = 50000  # Align with extension cap / cache key n
 
 # AI processing parameters
 AI_TEMPERATURE: float = 0.1  # Low temperature for consistent extraction
-AI_MAX_TOKENS: int = DEFAULT_MAX_TOKENS  # Aligned with unified agent output cap
+AI_MAX_TOKENS: int = 8192
 
 # =============================================================================
 # PROMPTS
@@ -353,9 +352,6 @@ class JobAnalyzerAgent:
             raise TypeError("Gemini client is required")
 
         self.gemini_client = gemini_client
-        self._current_user_api_key: Optional[str] = None
-        self._current_user_model: Optional[str] = None
-        self._current_llm_provider: Optional[str] = None
 
     async def process(
         self, state: WorkflowState, ctx: Optional[WorkflowContext] = None
@@ -384,12 +380,9 @@ class JobAnalyzerAgent:
         logger.info('Starting job analysis for session %s', sanitize_log_value(session_id))
         start_time: datetime = datetime.now(timezone.utc)
 
-        # Store user API key / preferred model for LLM calls (BYOK mode)
-        (
-            self._current_user_api_key,
-            self._current_llm_provider,
-            self._current_user_model,
-        ) = resolve_llm_context(state, ctx)
+        # Resolve BYOK credentials/model once; threaded as locals (never
+        # instance state — one agent instance must be concurrency-safe).
+        user_api_key, llm_provider, user_model = resolve_llm_context(state, ctx)
 
         analysis_dict: Dict[str, Any] = {}
         try:
@@ -448,6 +441,9 @@ class JobAnalyzerAgent:
                         source_type,
                         detected_title=job_input_data.get("detected_title"),
                         detected_company=job_input_data.get("detected_company"),
+                        user_api_key=user_api_key,
+                        llm_provider=llm_provider,
+                        user_model=user_model,
                     )
                 else:
                     raise ValueError(f"Unknown job input method: {input_method}")
@@ -489,6 +485,9 @@ class JobAnalyzerAgent:
         source_type: str = "manual",
         detected_title: Optional[str] = None,
         detected_company: Optional[str] = None,
+        user_api_key: Optional[str] = None,
+        llm_provider: Optional[str] = None,
+        user_model: Optional[str] = None,
     ) -> JobAnalysisResult:
         """
         Process manually entered or extension-extracted job posting text.
@@ -517,6 +516,9 @@ class JobAnalyzerAgent:
             source_type,
             detected_title=detected_title,
             detected_company=detected_company,
+            user_api_key=user_api_key,
+            llm_provider=llm_provider,
+            user_model=user_model,
         )
         return analysis_result
 
@@ -526,6 +528,9 @@ class JobAnalyzerAgent:
         source: str,
         detected_title: Optional[str] = None,
         detected_company: Optional[str] = None,
+        user_api_key: Optional[str] = None,
+        llm_provider: Optional[str] = None,
+        user_model: Optional[str] = None,
     ) -> JobAnalysisResult:
         """
         Parse job content using AI to extract structured information.
@@ -560,9 +565,12 @@ class JobAnalyzerAgent:
                 system=AI_SYSTEM_CONTEXT,
                 temperature=AI_TEMPERATURE,
                 max_tokens=AI_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
-                model=self._current_user_model,
-                provider=self._current_llm_provider,
+                user_api_key=user_api_key,
+                model=user_model,
+                provider=llm_provider,
+                tier="lite",
+                json_mode=True,
+                validate=lambda text: bool(parse_json_from_llm_response(text)),
             )
 
             # Use our shared utility function to parse JSON from LLM response

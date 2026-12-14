@@ -322,7 +322,6 @@ class TestLLMResponseParsing:
     async def test_parse_valid_json_response(self, mock_gemini_client, sample_job_text):
         """Test parsing valid JSON from LLM response."""
         agent = JobAnalyzerAgent(gemini_client=mock_gemini_client)
-        agent._current_user_api_key = None  # Initialize the attribute
         
         result = await agent._parse_generic_job_content(sample_job_text, "manual")
         
@@ -340,7 +339,6 @@ class TestLLMResponseParsing:
         }
         
         agent = JobAnalyzerAgent(gemini_client=client)
-        agent._current_user_api_key = None
         
         # Should handle gracefully or raise specific error
         with pytest.raises(Exception):
@@ -485,7 +483,6 @@ class TestAnalyzeEmployerTypeAndConfidence:
             "filtered": False,
         }
         agent = JobAnalyzerAgent(gemini_client=mock_gemini_client)
-        agent._current_user_api_key = None
         result = await agent._parse_generic_job_content(sample_job_text, "manual")
         assert result.employer_type == "direct"
         assert result.company_name_confidence == "HIGH"
@@ -504,7 +501,6 @@ class TestAnalyzeEmployerTypeAndConfidence:
             "filtered": False,
         }
         agent = JobAnalyzerAgent(gemini_client=mock_gemini_client)
-        agent._current_user_api_key = None
         result = await agent._parse_generic_job_content(sample_job_text, "manual")
         assert result.employer_type is None
         assert result.company_name_confidence is None
@@ -528,6 +524,5 @@ class TestPreferJobTitleEdge:
             "filtered": False,
         }
         agent = JobAnalyzerAgent(gemini_client=mock_gemini_client)
-        agent._current_user_api_key = None
         result = await agent._parse_generic_job_content(sample_job_text, "manual")
         assert result.job_title == ""

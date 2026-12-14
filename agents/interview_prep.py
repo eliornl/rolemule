@@ -15,7 +15,6 @@ from utils.llm_client import get_gemini_client  # noqa: F401  # test-patch alias
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.logging_config import get_structured_logger
 from utils.text_processing import as_dict, join_strs
-from utils.llm.constants import DEFAULT_MAX_TOKENS
 
 logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
@@ -25,8 +24,8 @@ structured_logger = get_structured_logger(__name__)
 # =============================================================================
 
 # LLM Configuration
-LLM_TEMPERATURE: float = 0.4  # Slightly creative for question generation
-LLM_MAX_TOKENS: int = DEFAULT_MAX_TOKENS  # Unified agent output cap
+LLM_TEMPERATURE: float = 0.7
+LLM_MAX_TOKENS: int = 8192
 
 # =============================================================================
 # PROMPTS
@@ -297,7 +296,6 @@ class InterviewPrepAgent:
     def __init__(self) -> None:
         """Initialize Interview Prep Agent."""
         self.gemini_client = None
-        self._current_user_api_key: Optional[str] = None
 
     async def generate(
         self,
@@ -330,8 +328,6 @@ class InterviewPrepAgent:
         structured_logger.log_agent_start("interview_prep", None)
         start_time = datetime.now(timezone.utc)
         
-        self._current_user_api_key = user_api_key
-        self._current_llm_provider = llm_provider
         self.gemini_client = await get_gemini_client()
         
         try:
@@ -349,9 +345,10 @@ class InterviewPrepAgent:
                 system=SYSTEM_CONTEXT,
                 temperature=LLM_TEMPERATURE,
                 max_tokens=LLM_MAX_TOKENS,
-                user_api_key=self._current_user_api_key,
+                user_api_key=user_api_key,
                 model=model,
-                provider=getattr(self, "_current_llm_provider", None),
+                provider=llm_provider,
+                json_mode=True,
             )
             
             # Handle filtered response

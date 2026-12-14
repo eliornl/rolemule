@@ -190,8 +190,6 @@ class CoverLetterWriterAgent:
             raise TypeError("gemini_client cannot be None")
 
         self.gemini_client = gemini_client
-        self._current_user_api_key: Optional[str] = None
-        self._current_llm_provider: Optional[str] = None
         logger.info("Cover Letter Writer Agent initialized")
 
     async def process(
@@ -218,11 +216,7 @@ class CoverLetterWriterAgent:
 
         # Store user API key for use in LLM calls (BYOK mode), and resolve
         # the preferred model once here (passed down as a parameter).
-        (
-            self._current_user_api_key,
-            self._current_llm_provider,
-            user_model,
-        ) = resolve_llm_context(state, ctx)
+        user_api_key, llm_provider, user_model = resolve_llm_context(state, ctx)
 
         try:
             # Extract required data
@@ -244,6 +238,8 @@ class CoverLetterWriterAgent:
                 user_profile, job_analysis, profile_matching, company_research,
                 user_tone=user_tone,
                 user_model=user_model,
+                user_api_key=user_api_key,
+                llm_provider=llm_provider,
             )
 
             # Calculate processing time
@@ -273,6 +269,8 @@ class CoverLetterWriterAgent:
         company_research: Optional[Dict[str, Any]],
         user_tone: str = "professional",
         user_model: Optional[str] = None,
+        user_api_key: Optional[str] = None,
+        llm_provider: Optional[str] = None,
     ) -> str:
         """
         Generate personalized cover letter using expert LLM consultation.
@@ -346,9 +344,9 @@ class CoverLetterWriterAgent:
                     system=SYSTEM_CONTEXT,
                     temperature=LLM_TEMPERATURE,
                     max_tokens=LLM_MAX_TOKENS,
-                    user_api_key=self._current_user_api_key,
+                    user_api_key=user_api_key,
                     model=user_model,
-                    provider=self._current_llm_provider,
+                    provider=llm_provider,
                 ),
                 timeout=LLM_TIMEOUT,
             )

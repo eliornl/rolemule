@@ -197,8 +197,6 @@ class ResumeAdvisorAgent:
         if gemini_client is None:
             raise TypeError("gemini_client cannot be None")
         self.gemini_client: Any = gemini_client
-        self._current_user_api_key: Optional[str] = None
-        self._current_llm_provider: Optional[str] = None
         logger.info("Resume Advisor Agent initialized")
 
     async def process(
@@ -223,13 +221,8 @@ class ResumeAdvisorAgent:
         logger.info('Starting resume advisory for session %s', sanitize_log_value(session_id))
         start_time = datetime.now(timezone.utc)
 
-        # Store user API key for use in LLM calls (BYOK mode), and resolve
-        # the preferred model once here (passed down as a parameter).
-        (
-            self._current_user_api_key,
-            self._current_llm_provider,
-            user_model,
-        ) = resolve_llm_context(state, ctx)
+        # Resolve BYOK credentials/model once; threaded as locals.
+        user_api_key, llm_provider, user_model = resolve_llm_context(state, ctx)
 
         try:
             # Extract and validate required data
@@ -250,6 +243,8 @@ class ResumeAdvisorAgent:
                 user_profile, job_analysis, profile_matching, company_research,
                 resume_length=resume_length,
                 user_model=user_model,
+                user_api_key=user_api_key,
+                llm_provider=llm_provider,
             )
 
             # Add processing metadata
@@ -286,6 +281,8 @@ class ResumeAdvisorAgent:
         company_research: Optional[Dict[str, Any]],
         resume_length: str = "concise",
         user_model: Optional[str] = None,
+        user_api_key: Optional[str] = None,
+        llm_provider: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Generate expert resume recommendations using LLM.
@@ -335,9 +332,9 @@ class ResumeAdvisorAgent:
                     system=SYSTEM_CONTEXT,
                     temperature=LLM_TEMPERATURE,
                     max_tokens=LLM_MAX_TOKENS,
-                    user_api_key=self._current_user_api_key,
+                    user_api_key=user_api_key,
                     model=user_model,
-                    provider=self._current_llm_provider,
+                    provider=llm_provider,
                     json_mode=True,
                 ),
                 timeout=LLM_TIMEOUT,

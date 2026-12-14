@@ -83,9 +83,6 @@ class TestConfidenceHelpers:
 
 def _agent(client=None) -> CompanyResearchAgent:
     agent = CompanyResearchAgent(gemini_client=client or MagicMock())
-    agent._current_user_api_key = None
-    agent._current_user_model = None
-    agent._current_llm_provider = None
     return agent
 
 
@@ -427,13 +424,13 @@ class TestRemainingBranches:
 
     def test_build_research_prompt_with_grounding_hint(self) -> None:
         agent = _agent()
-        agent._current_llm_provider = "gemini"
         prompt = agent._build_research_prompt(
             "Acme",
             {"job_title": "Engineer"},
             {},
             unnamed=False,
             use_grounding=True,
+            llm_provider="gemini",
         )
         assert "EMPLOYER NAME" in prompt
         assert prompt.strip() != ""
