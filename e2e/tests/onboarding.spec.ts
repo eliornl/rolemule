@@ -23,10 +23,6 @@ async function setupNewUser(page: any) {
   await page.addInitScript((t: string) => {
     localStorage.setItem('access_token', t);
     localStorage.setItem('authToken', t);
-    localStorage.setItem('cookie_consent', JSON.stringify({
-      essential: true, functional: true, analytics: false,
-      version: '1.0', timestamp: new Date().toISOString(),
-    }));
     // Explicitly NOT setting onboarding_completed
   }, token);
 }
@@ -38,10 +34,6 @@ async function setupReturningUser(page: any) {
   await page.addInitScript((args: { token: string; key: string }) => {
     localStorage.setItem('access_token', args.token);
     localStorage.setItem('authToken', args.token);
-    localStorage.setItem('cookie_consent', JSON.stringify({
-      essential: true, functional: true, analytics: false,
-      version: '1.0', timestamp: new Date().toISOString(),
-    }));
     localStorage.setItem(args.key, JSON.stringify({ version: '2.0', completedAt: new Date().toISOString() }));
   }, { token, key: ONBOARDING_KEY });
 }
@@ -74,7 +66,7 @@ async function mockDashboardApis(page: any) {
   }));
   await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
     status: 200, contentType: 'application/json',
-    body: JSON.stringify({ has_user_key: false, server_has_key: false, use_vertex_ai: false }),
+    body: JSON.stringify({ has_user_key: false }),
   }));
 }
 
@@ -102,10 +94,6 @@ test.describe('A. Auto-Show Behaviour', () => {
     await page.evaluate(({ token, key }: { token: string; key: string }) => {
       localStorage.setItem('access_token', token);
       localStorage.setItem('authToken', token);
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
       localStorage.setItem(key, JSON.stringify({ version: '2.0', completedAt: new Date().toISOString() }));
     }, { token, key: ONBOARDING_KEY });
     await page.goto('/dashboard');
@@ -367,7 +355,7 @@ test.describe('G. Complete Flow', () => {
     await mockDashboardApis(page);
     await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ has_user_key: true, server_has_key: false, use_vertex_ai: false }),
+      body: JSON.stringify({ has_user_key: true }),
     }));
     await page.goto('/dashboard');
     await waitForOverlay(page);
@@ -499,7 +487,7 @@ test.describe('H. window.Onboarding API', () => {
   test('window.Onboarding.reset() clears localStorage key', async ({ page }) => {
     await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ has_user_key: false, server_has_key: false, use_vertex_ai: false }),
+      body: JSON.stringify({ has_user_key: false }),
     }));
     await page.evaluate(async () => {
       document.querySelectorAll('#onboarding-overlay').forEach((el) => el.remove());
@@ -522,7 +510,7 @@ test.describe('I. API Key Step — Conditional', () => {
     await mockDashboardApis(page);
     await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ has_user_key: false, server_has_key: false, use_vertex_ai: false }),
+      body: JSON.stringify({ has_user_key: false }),
     }));
     await page.goto('/dashboard');
     await waitForOverlay(page);
@@ -545,7 +533,7 @@ test.describe('I. API Key Step — Conditional', () => {
     await mockDashboardApis(page);
     await page.route('**/api/v1/profile/api-key/status', (route: any) => route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ has_user_key: true, server_has_key: false, use_vertex_ai: false }),
+      body: JSON.stringify({ has_user_key: true }),
     }));
     await page.goto('/dashboard');
     await waitForOverlay(page);

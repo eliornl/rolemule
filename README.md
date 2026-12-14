@@ -67,7 +67,7 @@ Four more agents run **on demand** from the application detail page (after the w
 | Agent | What it produces |
 |-------|-----------------|
 | **Interview Prep** | Role-specific questions, model answers, STAR frameworks, and process tips (static guide on the Interview tab) |
-| **CV Optimizer** | Iterative evaluate→revise loop: AI hiring manager scores your CV, AI applicant rewrites it, repeats until score threshold or max iterations. Outputs an optimized CV, cover letter, and **Download CV** (`.odt` via the built-in HTML→ODT export, else `.docx`; see [USER_GUIDE.md](USER_GUIDE.md#cv-optimization)). |
+| **CV Optimizer** | Iterative evaluate→revise loop: AI hiring manager scores your CV, AI applicant rewrites it, repeats until score threshold or max iterations. Outputs an optimized CV, cover letter, and **Download CV** (`.odt` — LibreOffice when `soffice` is present, else the built-in exporter — falling back to `.docx`; see [USER_GUIDE.md](USER_GUIDE.md#cv-optimization)). |
 | **Mock Session** | Timed conversational mock session (HR / Pro / Manager; 10/15/20 min) with browser voice or typed answers and a scored debrief — see [USER_GUIDE.md](USER_GUIDE.md#mock-session) |
 | **Hiring Outreach** | Public web contact suggestions and copy-ready outreach drafts on the Outreach tab (you send them yourself — no send integration) — see [USER_GUIDE.md](USER_GUIDE.md#hiring-outreach) |
 
@@ -86,7 +86,7 @@ Standalone tools you can use any time — no job application needed:
 
 ## Quick Start
 
-One process. Data is a SQLite file in `./data`. No PostgreSQL, Redis, or PostHog.
+One process. Data is a SQLite file in `./data`. No PostgreSQL or Redis.
 
 **Docker** (any OS — needs [Docker Desktop](https://www.docker.com/products/docker-desktop/)). No clone, no `.env`:
 
@@ -179,11 +179,9 @@ Each user **must** pick an AI provider in **Settings → AI Setup** (`gemini`, `
 3. Paste your API key (Gemini / OpenAI / Anthropic / DeepSeek / GLM / Meta / Kimi / Hugging Face) — or choose Ollama for local inference
 4. Optionally pick a preferred model
 
-**Vertex AI (self-hosted admins):** set `USE_VERTEX_AI=true` so users do not need a personal key (Gemini path).
+**`LLM_PROVIDER` / server API keys** are for health checks and admin fallback only — they are **not** used as a substitute for user BYOK on generate paths.
 
-**`LLM_PROVIDER` / server API keys** are for health checks and admin fallback only — they are **not** used as a substitute for user BYOK on generate paths (except Vertex).
-
-See [`.env.local.example`](.env.local.example) and `.cursor/rules/llm-integration.mdc`.
+See [`.env.local.example`](.env.local.example) and `.claude/rules/llm-integration.mdc`.
 
 ---
 
@@ -202,12 +200,12 @@ The extension appears in your Chrome toolbar. Browse jobs naturally. When you fi
 
 ## Highlights
 
-- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Google OAuth / SMTP / PostHog are optional.
+- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Google OAuth / SMTP are optional.
 - **Full profile system** — work experience, education, skills, career preferences (plus work authorization / resume for extension autofill); agents use your profile in every output.
-- **BYOK AI keys** — each user picks a provider and adds their own key via Settings (or uses Ollama / Vertex admin mode).
+- **BYOK AI keys** — each user picks a provider and adds their own key via Settings (or uses Ollama).
 - **Google OAuth** — optional "Continue with Google" alongside standard email/password.
 - **Multi-user ready** — JWT auth, personal access tokens for the CLI, encrypted key storage, rate limiting per user, soft delete.
-- **No analytics by default** — PostHog is disabled unless you explicitly enable it in `.env`.
+- **No analytics** — none built in; nothing leaves your machine except calls to the AI provider you pick.
 - **Data ownership** — everything lives in `./data/rolemule.db`. Delete that file and it's gone.
 
 ---
@@ -241,31 +239,6 @@ GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-client-secret
 ```
 
-### Analytics (PostHog)
-
-Disabled by default. To enable:
-
-1. Create a free project at [posthog.com](https://posthog.com)
-2. Add to `.env`:
-
-```bash
-POSTHOG_ENABLED=true
-POSTHOG_API_KEY=phc_your-api-key
-POSTHOG_HOST=https://us.i.posthog.com   # or your self-hosted instance
-```
-
-### Vertex AI (server admins)
-
-Use this if you have a Google Cloud project and want to use Vertex AI instead of per-user BYOK. End users skip personal keys when Vertex is enabled — otherwise they pick a provider and add their own key in **Settings → AI Setup**.
-
-```bash
-USE_VERTEX_AI=true
-VERTEX_AI_PROJECT=your-gcp-project-id
-VERTEX_AI_LOCATION=global   # required for gemini-3-* models (code default is us-central1)
-```
-
-Requires [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials) (`gcloud auth application-default login`) or a service account in the environment.
-
 ---
 
 ## Developer Setup
@@ -291,13 +264,13 @@ make build-frontend    # rebuilds dist/ and updates manifest.json
 |---------|-------------|
 | `make start-local` | No Docker: setup + SQLite schema + start app |
 | `make stop-local` | Reminder only — stop the app with Ctrl+C |
-| `make start` / `just start` | Docker: generate `.env` + start all services (foreground) |
-| `make start-d` / `just start-d` | Docker: generate `.env` + start all services (background) |
+| `make start` / `just start` | Docker: build this checkout + start the app (background) |
+| `make start-image` / `just start-image` | Docker: pull the published image + start the app (background) |
 | `make docker-down` / `just docker-down` | Stop Docker services, keep data |
 | `make docker-reset` / `just docker-reset` | Stop Docker services, wipe data volumes |
 | `make docker-logs` / `just docker-logs` | Tail the Docker app log |
 | `make setup` / `just setup` | Dev setup: venv + Python/Node deps + **CLI** + frontend build |
-| `make dev` / `just dev` | Start FastAPI dev server with auto-reload (services must be running) |
+| `make dev` / `just dev` | Start FastAPI dev server with auto-reload (SQLite in `./data`) |
 | `make migrate` / `just migrate` | Create/upgrade the SQLite schema (`scripts/init_db.py`) |
 | `make build-frontend` / `just build-frontend` | Compile and content-hash JS/CSS assets |
 | `make test` / `just test` | Run the test suite |
@@ -317,7 +290,7 @@ No `.env` file is required: secrets are auto-generated into `<data>/secrets.json
 | `ENCRYPTION_KEY` | Auto-generated | Encrypts stored API keys |
 | `ROLEMULE_DATA_DIR` | `./data` (`/app/data` in Docker) | Where the SQLite DB, secrets, resumes, and backups live |
 | `ROLEMULE_MODE` | `local` | `local` (loopback HTTP) or `server` (behind an HTTPS proxy) |
-| `LLM_PROVIDER` | `gemini` | Health/admin fallback provider only (`gemini` \| `openai` \| `anthropic` \| `ollama`) — users pick via **Settings → AI Setup** |
+| `LLM_PROVIDER` | `gemini` | Health/admin fallback provider only (`gemini` \| `openai` \| `anthropic` \| `ollama` \| `deepseek` \| `glm` \| `meta` \| `kimi` \| `huggingface`) — users pick via **Settings → AI Setup** |
 | `GEMINI_API_KEY` | _(empty)_ | Server Gemini key for health/admin; users add BYOK in Settings |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | Default Gemini model (overridable per user when BYOK) |
 | `OPENAI_API_KEY` | _(empty)_ | Server OpenAI key for health/admin; users add BYOK in Settings |
@@ -336,7 +309,6 @@ No `.env` file is required: secrets are auto-generated into `<data>/secrets.json
 | `GOOGLE_CLIENT_ID` | _(empty)_ | Enables "Continue with Google" |
 | `SMTP_HOST` | _(empty)_ | Enables password-reset emails |
 | `DEBUG` | `false` | Set `true` only for local development |
-| `USE_VERTEX_AI` | `false` | Server-admin: use Google Cloud Vertex AI instead of a direct API key |
 
 Full reference with comments: [`.env.local.example`](.env.local.example)
 
@@ -406,7 +378,7 @@ rolemule/                   # GitHub: eliornl/rolemule (local folder may still b
 │   ├── test_cli/           # CLI tests (CliRunner, mocked HTTP)
 │   └── test_cli_integration/  # CLI against ASGITransport
 ├── e2e/                    # Playwright end-to-end tests
-├── docs/                   # Demo GIF, logo, CLI reference, rebrand plan
+├── docs/                   # Demo GIF, logo, CLI reference, self-hosting guide
 ├── docker-compose.yml      # Single app container + ./data volume (SQLite)
 ├── Dockerfile              # Multi-stage build: Node (frontend) → Python 3.13
 ├── Makefile                # Dev workflow shortcuts (macOS / Linux)

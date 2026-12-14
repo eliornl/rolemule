@@ -77,8 +77,7 @@
     <script nonce="{{ request.state.csp_nonce | default('') }}">
         window.APP_CONFIG = {
             apiBase: '/api/v1',
-            loginUrl: '/auth/login',
-            posthogEnabled: {{ posthog_enabled | tojson }}
+            loginUrl: '/auth/login'
         };
     </script>
 
@@ -95,18 +94,6 @@
 
     <!-- Cross-page analysis completion badge -->
     <script src="{{ asset_url('js/navbar-notifications.js') }}"></script>
-
-    <!-- Cookie Consent Banner -->
-    <script src="{{ asset_url('js/cookie-consent.js') }}"></script>
-
-    <!-- Analytics (PostHog) — only loads if user accepts analytics cookies -->
-    <script nonce="{{ request.state.csp_nonce | default('') }}">
-        window.POSTHOG_CONFIG = {
-            apiKey: {{ (posthog_api_key or "") | tojson }},
-            apiHost: {{ (posthog_host or "https://us.i.posthog.com") | tojson }}
-        };
-    </script>
-    <script src="{{ asset_url('js/analytics.js') }}"></script>
 
     {% block extra_scripts %}{% endblock %}
 </body>

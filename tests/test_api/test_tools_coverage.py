@@ -77,7 +77,7 @@ class TestToolsHelpers:
             assert await _check_api_key_available(mock_db, uuid.uuid4()) is True
 
     @pytest.mark.asyncio
-    async def test_check_api_key_available_server_vertex(self) -> None:
+    async def test_check_api_key_available_ready_without_user_key(self) -> None:
         from utils.llm.availability import UserLLMContext
 
         mock_db = AsyncMock()

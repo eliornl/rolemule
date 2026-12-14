@@ -51,7 +51,8 @@ def test_serve_defaults(invoke, fake_server) -> None:
     assert "ROLEMULE_DATA_DIR" not in os.environ
 
 
-def test_serve_overrides(invoke, fake_server, tmp_path: Path) -> None:
+def test_serve_overrides(invoke, fake_server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     data_dir = tmp_path / "data"
     result = invoke("serve", "--host", "0.0.0.0", "--port", "18000", "--data-dir", str(data_dir))
     assert result.exit_code == 0, result.output
@@ -59,6 +60,20 @@ def test_serve_overrides(invoke, fake_server, tmp_path: Path) -> None:
     assert kwargs["host"] == "0.0.0.0"
     assert kwargs["port"] == 18000
     assert os.environ["ROLEMULE_DATA_DIR"] == str(data_dir)
+    # --data-dir must isolate the DB even when a .env pins DATABASE_URL:
+    # run_server exports a process-env DATABASE_URL under the data dir.
+    assert os.environ["DATABASE_URL"] == f"sqlite+aiosqlite:///{(data_dir.resolve() / 'rolemule.db').as_posix()}"
+    os.environ.pop("ROLEMULE_DATA_DIR", None)
+    os.environ.pop("DATABASE_URL", None)
+
+
+def test_serve_data_dir_respects_explicit_database_url(
+    invoke, fake_server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///./data/rolemule.db")
+    result = invoke("serve", "--data-dir", str(tmp_path / "data"))
+    assert result.exit_code == 0, result.output
+    assert os.environ["DATABASE_URL"] == "sqlite+aiosqlite:///./data/rolemule.db"
     os.environ.pop("ROLEMULE_DATA_DIR", None)
 
 

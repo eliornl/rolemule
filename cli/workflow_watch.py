@@ -6,11 +6,14 @@ from __future__ import annotations
 
 import json
 from typing import Any, Callable, Dict, Optional
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import typer
 
-PAT_PREFIX = "rm_pat_"
+from rolemule_client.constants import PAT_PREFIX
+from rolemule_client.errors import ExitCode
+
+__all__ = ["PAT_PREFIX", "format_watch_event", "watch_workflow_session"]
 
 
 # =============================================================================
@@ -65,7 +68,8 @@ def _http_to_ws_url(base_url: str, path: str) -> str:
     parsed = urlparse(base_url.rstrip("/"))
     scheme = "wss" if parsed.scheme == "https" else "ws"
     host = parsed.netloc or parsed.path
-    return f"{scheme}://{host}{path}"
+    prefix = parsed.path if parsed.netloc else ""
+    return f"{scheme}://{host}{prefix}{path}"
 
 
 def watch_workflow_session(
@@ -91,11 +95,11 @@ def watch_workflow_session(
             fg="red",
             err=True,
         )
-        raise typer.Exit(code=1) from exc
+        raise typer.Exit(code=int(ExitCode.ERROR)) from exc
 
     ws_url = _http_to_ws_url(
         base_url,
-        f"/api/v1/ws/workflow/{session_id}?token={access_token}",
+        f"/api/v1/ws/workflow/{quote(session_id, safe='')}?token={quote(access_token, safe='')}",
     )
 
     terminal_types = frozenset(

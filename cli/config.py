@@ -110,20 +110,23 @@ def load_config() -> CliConfig:
     if not path.is_file() or tomllib is None:
         return CliConfig()
 
-    with path.open("rb") as fh:
-        data = tomllib.load(fh)
-
-    server = data.get("server") or {}
-    output = data.get("output") or {}
-    cli = data.get("cli") or {}
-
-    return CliConfig(
-        base_url=str(server.get("base_url") or DEFAULT_BASE_URL).rstrip("/"),
-        default_format=str(output.get("default_format") or "human"),
-        color=bool(output.get("color", True)),
-        poll_interval_seconds=int(cli.get("poll_interval_seconds") or DEFAULT_POLL_INTERVAL),
-        poll_timeout_seconds=int(cli.get("poll_timeout_seconds") or DEFAULT_POLL_TIMEOUT),
-    )
+    # A hand-edited/corrupt config must never crash every command — fall
+    # back to defaults (base_url can still be overridden with --base-url).
+    try:
+        with path.open("rb") as fh:
+            data = tomllib.load(fh)
+        server = data.get("server") or {}
+        output = data.get("output") or {}
+        cli = data.get("cli") or {}
+        return CliConfig(
+            base_url=str(server.get("base_url") or DEFAULT_BASE_URL).rstrip("/"),
+            default_format=str(output.get("default_format") or "human"),
+            color=bool(output.get("color", True)),
+            poll_interval_seconds=int(cli.get("poll_interval_seconds") or DEFAULT_POLL_INTERVAL),
+            poll_timeout_seconds=int(cli.get("poll_timeout_seconds") or DEFAULT_POLL_TIMEOUT),
+        )
+    except (ValueError, TypeError, AttributeError):
+        return CliConfig()
 
 
 def save_config(cfg: CliConfig) -> None:
@@ -148,23 +151,32 @@ def save_config(cfg: CliConfig) -> None:
 
 
 def load_credentials() -> Optional[Credentials]:
-    """Load credentials.json if present."""
+    """Load credentials.json if present; corrupt/missing token -> None (logged out).
+
+    Corrupt credentials must not crash every command (including recovery
+    paths like ``auth token set``/``version``) — treat as logged out so the
+    user can simply log in again, which overwrites the file.
+    """
     path = credentials_path()
     if not path.is_file():
         return None
-    with path.open(encoding="utf-8") as fh:
-        data = json.load(fh)
-    return Credentials.from_dict(data)
+    try:
+        with path.open(encoding="utf-8") as fh:
+            data = json.load(fh)
+        return Credentials.from_dict(data)
+    except (ValueError, TypeError, AttributeError):
+        return None
 
 
 def save_credentials(creds: Credentials) -> None:
-    """Write credentials.json with mode 0600."""
+    """Write credentials.json with mode 0600 (never world-readable, even briefly)."""
     ensure_config_dir()
     path = credentials_path()
-    with path.open("w", encoding="utf-8") as fh:
-        json.dump(creds.to_dict(), fh, indent=2)
-        fh.write("\n")
-    path.chmod(0o600)
+    payload = json.dumps(creds.to_dict(), indent=2) + "\n"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(payload)
+    path.chmod(0o600)  # covers a pre-existing file created with wider modes
 
 
 def clear_credentials() -> None:

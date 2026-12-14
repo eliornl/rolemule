@@ -327,7 +327,6 @@ test.describe('Journey 4 — Profile Update', () => {
   test('Next button navigates to step 2', async ({ page }) => {
     const profilePage = new ProfileSetupPage(page);
     await page.goto('/profile/setup');
-    await profilePage.handleCookieConsent();
     await profilePage.skipResumeUpload();
     await profilePage.fillBasicInfo({
       city: 'Boston',
@@ -351,11 +350,7 @@ test.describe('Journey 5 — Auth Redirect', () => {
     await page.addInitScript(() => {
       localStorage.removeItem('access_token');
       localStorage.removeItem('authToken');
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
     await page.goto('/dashboard');
     await page.waitForTimeout(3000);
     await expect(page).toHaveURL(/login|auth/i);
@@ -378,11 +373,7 @@ test.describe('Journey 5 — Auth Redirect', () => {
 
   test('successful login redirects to dashboard', async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
     await page.route('**/api/v1/auth/login', (route: any) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({
@@ -421,11 +412,7 @@ test.describe('Journey 5 — Auth Redirect', () => {
 
   test('invalid credentials shows error message', async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cookie_consent', JSON.stringify({
-        essential: true, functional: true, analytics: false,
-        version: '1.0', timestamp: new Date().toISOString(),
-      }));
-    });
+      });
     await page.route('**/api/v1/auth/login', (route: any) => route.fulfill({
       status: 401, contentType: 'application/json',
       body: JSON.stringify({ detail: 'Invalid email or password' }),
@@ -478,11 +465,7 @@ test.describe('Journey 6 — Dashboard Application List', () => {
     await expect(heading).toBeAttached();
   });
 
-  test('/dashboard/history returns 404 (route removed)', async ({ page }) => {
-    const response = await page.goto('/dashboard/history');
-    await page.waitForLoadState('domcontentloaded');
-    expect(response?.status() === 404 || !page.url().endsWith('/dashboard/history')).toBeTruthy();
-  });
+  // '/dashboard/history returns 404' canonical copy lives in dashboard-pages.spec.ts
 
   test('dashboard does not redirect authenticated users to login', async ({ page }) => {
     await page.goto('/dashboard');

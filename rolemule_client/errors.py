@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 
 
 class ExitCode(IntEnum):
-    """CLI process exit codes (see docs/cli-implementation-plan.md)."""
+    """CLI process exit codes (see docs/cli-reference.md)."""
 
     SUCCESS = 0
     ERROR = 1

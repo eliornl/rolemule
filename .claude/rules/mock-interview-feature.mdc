@@ -9,16 +9,16 @@ alwaysApply: false
 Tab 9 on application detail. Shared mechanics: BYOK/streaming → `llm-integration.mdc`; WS transport → `websocket-patterns.mdc`; JSON writes → `database-patterns.mdc`. Frontend micro-UX lives in `ui/src/mock-interview/` — this file keeps server invariants only.
 
 ## Configuration & limits (`api/mock_interview.py`, `agents/mock_interview.py`)
-Styles `hr|pro|manager`; durations 10/15/20 (default 15). `star_coach` request field exists but is **ignored** — hardcoded `True` server-side. Limits: start 10/hr, turn 40/hr, finish 10/hr; transcript 5–4000 chars. Token caps: turn 4096 / debrief 16k; prompt capped at `MAX_PROMPT_TURNS=6` turns; history cap 5. Server owns `ends_at` countdown; force-wrap ≤30s before expiry. `_safe_score` clamps 1–10 (junk → 5); `answer_reviews` capped at 6, debrief builds fallback review shells when the LLM omits reviews.
+Styles `hr|pro|manager`; durations 10/15/20 (default 15). `star_coach` request field exists but is **ignored** — hardcoded `True` server-side. Limits: start 10/hr, turn 40/hr, finish 10/hr; transcript 5–4000 chars. Token caps: turn 4096 / debrief 16k; `MAX_PROMPT_TURNS=6` caps the **turn** prompt only (debrief uses 40 turns / 8000 chars); history cap 5. Server owns `ends_at` countdown; force-wrap ≤30s before expiry. `_safe_score` clamps 1–10 (junk → 5); `answer_reviews` capped at 6, debrief builds fallback review shells when the LLM omits reviews.
 
 ## Guard order (all endpoints except abort)
-**Rate-limit → ownership → `job_analysis` prerequisite (start only) → CFG → thinking lock.** Abort has no rate-limit and no CFG gate, and **never clears another session's lock**.
+**Rate-limit → ownership → `job_analysis` prerequisite (start only) → [turn/finish: thinking-check 409] → CFG → claim thinking lock.** Abort has no rate-limit and no CFG gate, and **never clears another session's lock**.
 Thinking lock: stale recovery → 409 when a live turn holds it. Start rejects `error`/`act=wrap_up` openings.
 Storage: request-scoped via `_save_store` + `flag_modified(ws, "mock_interview")`; **no `get_session()` background path exists**. Turn works on a shallow copy (`dict(active)`), not a deepcopy.
 
 ## Failure semantics — asymmetric (preserve exactly)
 - Turn `error` ⇒ HTTP 500, **nothing saved**.
-- Debrief failure on wrap-up/time-up ⇒ **swallowed**: session saved as `complete` with `debrief=None`. Do not "fix" this into a 500.
+- Debrief failure on turn wrap-up/time-up ⇒ **swallowed**: session saved as `complete` with `debrief=None`. But `/finish` debrief exceptions **propagate to 500 with nothing saved** — the swallow scope is wrap-up only; don't widen or narrow it.
 
 ## WS / streaming
 Events `mock_interview_started/thinking/speak_delta/utterance/turn_scored/complete/error` (payloads: `websocket-patterns.mdc`); `run_id` rides on speak_delta/utterance/turn_scored/complete — clients filter by session (`isMockInterviewMessageForSession`, `ui/src/mock-interview/ws-guard.ts`). `mock_interview_turn_scored` may carry optional `tip`. TTS starts from final HTTP speak path only, never deltas. Streaming mechanics (`generate_stream`/`SpeakFieldStreamer`): `llm-integration.mdc`. Browser STT/TTS + `Permissions-Policy: microphone=(self)` (`main.py`).

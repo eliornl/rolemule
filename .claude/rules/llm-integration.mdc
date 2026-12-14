@@ -6,10 +6,10 @@ alwaysApply: false
 
 # LLM Integration (canonical for BYOK/streaming/grounding/tokens)
 
-Architecture (`utils/llm/`): `client.py` router + `registry.py`, `providers/` (gemini, openai_compatible, …), `models.py` (allowlists — **single source of truth, never restate IDs in rules**), `constants.py`, `errors.py`, `availability.py`. `utils/llm_client.py` is a facade re-exporting from `utils.llm` (e.g. `user_facing_message_from_llm_exception` is defined in `utils/llm/errors.py`). `google-generativeai` is removed — `google-genai` only, both paths.
+Architecture (`utils/llm/`): `client.py` router + `registry.py`, `providers/` (gemini, openai_compatible, …), `models.py` (allowlists — **single source of truth, never restate IDs in rules**), `constants.py`, `errors.py`, `availability.py`. `utils/llm_client.py` is a facade re-exporting from `utils.llm` (e.g. `user_facing_message_from_llm_exception` is defined in `utils/llm/errors.py`). `google-generativeai` is removed — `google-genai` only.
 
 ## Providers & readiness
-**9 providers**: `gemini, openai, anthropic, ollama, deepseek, glm, meta, kimi, huggingface` (`VALID_LLM_PROVIDERS`, `utils/llm/constants.py`). User gate: `resolve_user_llm_context` requires `preferred_provider`; **no legacy-Gemini-key fallback in the resolver** (legacy paths live elsewhere: `effective_user_api_key` and `llm_credentials_available` in `availability.py`, `preferred_model_for_byok` in `llm_preferences.py`). `USE_VERTEX_AI=true` forces Gemini/no-key in that resolver regardless of `preferred_provider` (server-only; users can never configure it) — but the standalone `load_preferred_model` path does **not** null the model under Vertex (callers force `has_credentials=True`), so a stored model can still be honored there. Ollama needs no key but **honors `preferred_model`**.
+**9 providers**: `gemini, openai, anthropic, ollama, deepseek, glm, meta, kimi, huggingface` (`VALID_LLM_PROVIDERS`, `utils/llm/constants.py`). User gate: `resolve_user_llm_context` requires `preferred_provider`; **no legacy-Gemini-key fallback in the resolver** (legacy paths live elsewhere: `effective_user_api_key` and `llm_credentials_available` in `availability.py`, `preferred_model_for_byok` in `llm_preferences.py`). Ollama needs no key but **honors `preferred_model`**.
 Gate for endpoints: `require_user_llm_context(db, user_id)` → raises `CFG_6001` (`no_api_key_error()`, never `validation_error()` — `rolemule-core.mdc`).
 
 ## Canonical agent call path (all workflow agents)

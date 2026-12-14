@@ -22,13 +22,21 @@ from cli.context import CliContext
 
 
 def emit(ctx: CliContext, data: Any, *, human: Optional[str] = None) -> None:
-    """Print JSON or human-readable output."""
+    """Print JSON or human-readable output.
+
+    Human mode without an explicit ``human`` string falls back to a pretty
+    JSON dump, so no successful command ever exits silently.
+    """
     if ctx.output_format == "json":
         typer.echo(json.dumps(data, indent=2, default=str))
-    elif human is not None:
+    else:
         from cli.pager import maybe_page
 
-        maybe_page(human, no_pager=ctx.no_pager, quiet=ctx.quiet)
+        maybe_page(
+            human if human is not None else json.dumps(data, indent=2, default=str),
+            no_pager=ctx.no_pager,
+            quiet=ctx.quiet,
+        )
 
 
 def emit_error(ctx: CliContext, exc: ApiClientError) -> None:
@@ -137,7 +145,8 @@ def emit_workflow_error(ctx: CliContext, exc: ApiClientError) -> None:
     if exc.error_code == "CFG_6001":
         hint = (
             "Configure AI: rolemule profile api-key set --provider gemini "
-            "(or openai/anthropic), or set preferred_provider=ollama / USE_VERTEX_AI"
+            "(or openai/anthropic/deepseek/glm/meta/kimi/huggingface), "
+            "or set preferred_provider=ollama"
         )
         if ctx.output_format == "json":
             payload = {

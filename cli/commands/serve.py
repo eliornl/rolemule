@@ -21,6 +21,11 @@ def run_server(
     """Start the web server. Single worker; data defaults to ./data."""
     if data_dir is not None:
         os.environ["ROLEMULE_DATA_DIR"] = str(data_dir)
+        # A repo .env DATABASE_URL would otherwise silently pin the DB to
+        # ./data, defeating --data-dir. An explicit process-env DATABASE_URL
+        # still wins (setdefault); the dotenv file loses to process env.
+        db_path = (data_dir.resolve() / "rolemule.db").as_posix()
+        os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{db_path}")
 
     import main as server_main
     import uvicorn

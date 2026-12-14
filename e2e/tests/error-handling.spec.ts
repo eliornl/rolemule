@@ -1,16 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { RegisterPage, LoginPage } from '../pages';
 import { generateTestEmail } from '../fixtures/test-data';
-import { setupAuth, setupAllMocks, buildMockGetProfileResponse, setupWebSocketMock, MOCK_JWT, setupCookieConsent, getE2EAuthToken, isMockedE2E } from '../utils/api-mocks';
+import { setupAuth, setupAllMocks, buildMockGetProfileResponse, setupWebSocketMock, MOCK_JWT, getE2EAuthToken, isMockedE2E } from '../utils/api-mocks';
 
 // Pre-accept cookie consent so the banner never intercepts pointer events
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('cookie_consent', JSON.stringify({
-      essential: true, functional: true, analytics: false,
-      version: '1.0', timestamp: new Date().toISOString(),
-    }));
-  });
+    });
 });
 
 /**
@@ -94,11 +90,7 @@ test.describe('Error Handling', () => {
       await page.addInitScript(() => {
         localStorage.setItem('access_token', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MiIsImV4cCI6OTk5OTk5OTk5OX0.fake');
         localStorage.setItem('authToken', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MiIsImV4cCI6OTk5OTk5OTk5OX0.fake');
-        localStorage.setItem('cookie_consent', JSON.stringify({
-          essential: true, functional: true, analytics: false,
-          version: '1.0', timestamp: new Date().toISOString(),
-        }));
-      });
+        });
       const unauthorized = {
         status: 401,
         contentType: 'application/json',
@@ -112,21 +104,12 @@ test.describe('Error Handling', () => {
       await expect(page).toHaveURL(/login/, { timeout: 10000 });
     });
     
-    test('should handle 403 forbidden', async ({ page }) => {
-      // Mock 403 response
-      await page.route('**/api/v1/admin/**', async route => {
-        await route.fulfill({
-          status: 403,
-          contentType: 'application/json',
-          body: JSON.stringify({ detail: 'Forbidden' }),
-        });
-      });
-      
-      // Try to access admin route
-      await page.goto('/admin');
-      
-      // Should show error or redirect
-      await page.waitForTimeout(2000);
+    test('admin API rejects unauthenticated requests', async ({ page }) => {
+      // Admin is API-only (no /admin page exists). Unauthenticated access
+      // to an admin endpoint must be rejected (401) or forbidden (403).
+      await page.goto('/');
+      const res = await page.request.get('/api/v1/admin/metrics');
+      expect([401, 403]).toContain(res.status());
     });
     
     test('should handle 429 rate limit', async ({ page }) => {
@@ -262,7 +245,6 @@ test.describe('Error Handling', () => {
   test.describe('Session Handling', () => {
     
     test('should handle expired session', async ({ page }) => {
-      await setupCookieConsent(page);
       if (isMockedE2E) {
         await setupWebSocketMock(page);
         await page.route('**/api/v1/profile**', async route => route.fulfill({
@@ -285,10 +267,8 @@ test.describe('Error Handling', () => {
       await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
       await page.waitForURL(/dashboard/, { timeout: 15000 });
       await page.evaluate(() => {
-        const cc = localStorage.getItem('cookie_consent');
         localStorage.removeItem('authToken');
         localStorage.removeItem('access_token');
-        if (cc) localStorage.setItem('cookie_consent', cc);
       });
       await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
       await page.waitForURL(/auth\/login/, { timeout: 15000 });
@@ -509,8 +489,7 @@ test.describe('Error Handling — Mocked', () => {
   test.describe('API Error Responses', () => {
     test('500 error on login shows error alert', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.route('**/api/v1/auth/login', route => route.fulfill({
         status: 500, contentType: 'application/json',
         body: JSON.stringify({ error: { message: 'Internal server error' } }),
@@ -524,8 +503,7 @@ test.describe('Error Handling — Mocked', () => {
 
     test('401 error on login stays on login page', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.route('**/api/v1/auth/login', route => route.fulfill({
         status: 401, contentType: 'application/json',
         body: JSON.stringify({ error: { message: 'Invalid credentials' } }),
@@ -539,8 +517,7 @@ test.describe('Error Handling — Mocked', () => {
 
     test('409 conflict on register shows error alert', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.route('**/api/v1/auth/register', route => route.fulfill({
         status: 409, contentType: 'application/json',
         body: JSON.stringify({ error: { message: 'Email already registered' } }),
@@ -558,8 +535,7 @@ test.describe('Error Handling — Mocked', () => {
 
     test('422 validation error on login shows error', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.route('**/api/v1/auth/login', route => route.fulfill({
         status: 422, contentType: 'application/json',
         body: JSON.stringify({ detail: [{ msg: 'field required', type: 'value_error.missing' }] }),
@@ -576,8 +552,7 @@ test.describe('Error Handling — Mocked', () => {
   test.describe('Mocked API Network Error Handling', () => {
     test('aborted request on login shows error state', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.route('**/api/v1/auth/login', route => route.abort());
       await page.goto('/auth/login');
       await page.locator('#email').fill('test@example.com');
@@ -622,8 +597,7 @@ test.describe('Error Handling — Mocked', () => {
   test.describe('Form Validation — Mocked', () => {
     test('login form keeps submit disabled with empty fields', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.goto('/auth/login');
       // Email is marked required — HTML5 prevents submission
       const emailInput = page.locator('#email');
@@ -634,8 +608,7 @@ test.describe('Error Handling — Mocked', () => {
 
     test('register form password requirement items are shown immediately', async ({ page }) => {
       await page.addInitScript(() => {
-        localStorage.setItem('cookie_consent', JSON.stringify({ essential: true, functional: true, analytics: false, version: '1.0', timestamp: new Date().toISOString() }));
-      });
+        });
       await page.goto('/auth/register');
       const items = page.locator('#password-requirements li');
       await expect(items).toHaveCount(5);

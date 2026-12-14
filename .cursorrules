@@ -1,6 +1,6 @@
 # RoleMule — Cursor Rules Index
 
-**Product name:** RoleMule (repo folder: `rolemule`).
+**Product name:** RoleMule (pip package `rolemule`; repo folder: `applypilot`).
 
 All rules live in `.cursor/rules/` (symlink → `.claude/rules/`). **This file is only a pointer** — the single source of truth is `CLAUDE.md` (repo root):
 

@@ -244,10 +244,9 @@
                             <li><strong>Anthropic</strong> — governed by <a href="https://www.anthropic.com/privacy" target="_blank" rel="noopener noreferrer">Anthropic's Privacy Policy</a></li>
                             <li><strong>Ollama (local)</strong> — requests stay on the machine or network where Ollama is running; no cloud API key is used</li>
                         </ul>
-                        The instance may use an operator-managed key (for example Gemini / Vertex AI) and/or your own encrypted BYOK keys.
+                        Your own encrypted BYOK keys are used for AI providers.
                     </li>
                     <li><strong>Google OAuth:</strong> If Google sign-in is enabled on this instance, authentication is handled by Google's OAuth service. Only your email address and name are stored locally.</li>
-                    <li><strong>Analytics (optional):</strong> If PostHog analytics are enabled by the instance operator, usage events are sent to PostHog only with your explicit consent via cookie preferences. This is disabled by default in the self-hosted configuration.</li>
                 </ul>
 
                 <h2 id="your-rights">5. Your Rights</h2>
@@ -269,8 +268,6 @@
                 <p>This application uses browser storage for the following purposes:</p>
                 <ul>
                     <li><strong>Authentication:</strong> Your login token is stored in localStorage to keep you signed in. Required for the application to function.</li>
-                    <li><strong>Cookie Consent:</strong> Your cookie preferences are stored in localStorage so the consent banner does not reappear on every visit.</li>
-                    <li><strong>Analytics (if enabled):</strong> PostHog uses localStorage to track feature usage — only with your explicit consent. You can withdraw consent at any time via the cookie settings banner.</li>
                 </ul>
                 <p>No advertising, retargeting, or third-party tracking cookies are used. Clearing browser cookies alone will not log you out — you must use the logout button to clear your session token from localStorage.</p>
 
