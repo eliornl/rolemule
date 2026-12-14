@@ -7,7 +7,8 @@ you need to install.
 > the self-hosted build** (removed, not just disabled). There is one
 > SQLite database file and an in-process cache. The only optional outbound
 > connection is the AI provider you pick in **Settings → AI Setup** (one of
-> nine cloud providers, or a local Ollama — Ollama needs no account and no key).
+> eight cloud providers, or a local Ollama — nine providers in total;
+> Ollama needs no account and no key).
 > Accounts are local email+password only: multiple people can each create
 > an account from the same machine/install, with no email verification,
 > no OAuth, and no admin roles.
@@ -39,6 +40,12 @@ Then open <http://localhost:8000>, register an account, complete your
 profile, and add an AI provider key in **Settings → AI Setup** — or select
 **Ollama** for a fully local setup.
 
+With Compose, Ollama can run as the optional bundled service:
+`docker compose --profile ollama up -d`, then set
+`OLLAMA_BASE_URL=http://ollama:11434` in the `rolemule` container
+environment (the default `127.0.0.1:11434` points inside the RoleMule
+container, not at a host Ollama — see `docker-compose.yml`).
+
 On first start RoleMule creates, inside the data volume:
 
 - `rolemule.db` — the SQLite database
@@ -46,7 +53,7 @@ On first start RoleMule creates, inside the data volume:
 - `user_resumes/`, `backups/`, `logs/` (logs only if file logging is enabled)
 
 There is nothing to configure in a file. Optional overrides (LAN host,
-server mode, provider keys) are documented in [`.env.local.example`](../.env.local.example).
+provider keys) are documented in [`.env.local.example`](../.env.local.example).
 
 ## Install with Python (pipx / uvx)
 

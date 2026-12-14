@@ -559,9 +559,11 @@ test.describe('Mocked Smoke Tests', { tag: '@smoke' }, () => {
       await page.goto('/dashboard/new-application');
       await page.waitForLoadState('domcontentloaded');
       await page.locator('#jobDescription').fill(SMOKE_JOB_DESCRIPTION);
-      // Retry-click: a click landing before page delegation is wired is a no-op
+      // Retry-click: a click landing before page delegation is wired is a no-op.
+      // Short-circuit once started: a successful start navigates to /dashboard,
+      // so re-clicking would wait on a missing locator forever (Firefox race).
       await expect(async () => {
-        await page.locator('[data-action="process-application"]').click();
+        if (!workflowStarted) await page.locator('[data-action="process-application"]').click();
         expect(workflowStarted).toBe(true);
       }).toPass({ timeout: 30000 });
     });

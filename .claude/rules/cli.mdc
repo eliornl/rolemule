@@ -11,12 +11,12 @@ Canonical command inventory: `docs/cli-reference.md` + `cli/main.py` — read th
 ## Structure & helpers
 Top-level: `version, serve, doctor, config, auth, profile, workflow, apps, interview, cv, tools, extension`, `admin` (`cli/main.py`; hidden from help **unless `ROLEMULE_ADMIN=1`**). Notable: profile `set/resume/api-key/workflow-preferences`, workflow `regenerate`, tools `schema`, extension `autofill map`, admin `maintenance`. Global flags: `--base-url, --format, -q/--quiet, -v/--verbose, --no-color, --no-pager` (+ completion via `add_completion=True`).
 - Authenticated commands: `require_client(ctx)` (`cli/output.py`) then `emit`/`emit_error`/`emit_workflow_error`.
-- **Exceptions:** auth commands use `make_client(cli_ctx)` exclusively (pre-auth flow, `cli/commands/auth.py`); `doctor` constructs `RoleMuleClient(...)` directly, bypassing both helpers (even for authenticated `verify_token`/`list_pats`). ("Auth-only" holds only for direct command call sites — `require_client` itself delegates to `make_client`.) Auth also imports a private `_now_iso` — known wart, don't copy the pattern elsewhere.
+- **Exceptions:** auth commands use `make_client(cli_ctx)` exclusively (pre-auth flow, `cli/commands/auth.py`); `doctor` uses `make_client(cli_ctx)` (so a refreshed token persists; authenticated `verify_token`/`list_pats` go through it). ("Auth-only" holds only for direct command call sites — `require_client` itself delegates to `make_client`.) Auth also imports a private `_now_iso` — known wart, don't copy the pattern elsewhere.
 - Shared utils: `require_confirm` (`cli/util.py`), `payload_from_file`, `maybe_page` (`cli/pager.py`), `parse_error_response` (`rolemule_client/errors.py`).
 - **`serve` exception:** `rolemule serve` (`cli/commands/serve.py`) runs the bundled server locally — no HTTP/client. Server imports (`main`, `uvicorn`) lazy inside `run_server()`; `--data-dir` sets `ROLEMULE_DATA_DIR` before import; single worker. Packaging owned by `pyproject.toml` (+ `MANIFEST.in` mirror for `ui` assets); `make package` = frontend build → wheel/sdist in `dist/` (unpublished until release). Server asset paths from `Path(__file__).parent` (`_UI_DIR`, `main.py`), never cwd-relative.
 
 ## Auth & credentials (invariants)
-- Credentials file `0600`. Register saves the returned JWT (local accounts are login-ready immediately — `auth-patterns.mdc`).
+- Credentials file `0600`. Register does **not** save the returned JWT — run `auth login` afterwards (canonical: `docs/cli-reference.md`). Login/change-password/refresh persist the fresh JWT and never echo `access_token` to stdout.
 - PAT: shown once, `--save` to persist (`rm_pat_` — `auth-patterns.mdc` canonical).
 - Admin visibility: hidden from `--help` unless `ROLEMULE_ADMIN=1` (`cli/admin_visibility.py`) — don't surface it by default.
 
@@ -24,4 +24,4 @@ Top-level: `version, serve, doctor, config, auth, profile, workflow, apps, inter
 `rolemule_client` resources (9 properties, `rolemule_client/client.py`) have **no** `mock_interview`/`hiring_outreach` resource or CLI command. Adding either is a feature decision, not an oversight to silently patch around.
 
 ## Tests & docs
-`tests/test_cli/` (47 `.py` files: 45 `test_*.py` + `helpers.py` + `conftest.py`): command tests + `*_formatters`, `*_polling`, `*_extended`, `test_error_matrix`, `test_completion`, `test_smoke`, `test_doctor_extended`, `test_auth_security`, shared `helpers.py`/`conftest.py`. ASGI integration: `tests/test_cli_integration/` (`unit-testing.mdc`). Docs: `docs/cli-reference.md` (canonical), `USER_GUIDE.md` CLI section — keep pointers, not copies.
+`tests/test_cli/` (48 `.py` files: 46 `test_*.py` + `helpers.py` + `conftest.py`): command tests + `*_formatters`, `*_polling`, `*_extended`, `test_error_matrix`, `test_completion`, `test_smoke`, `test_doctor_extended`, `test_auth_security`, shared `helpers.py`/`conftest.py`. ASGI integration: `tests/test_cli_integration/` (`unit-testing.mdc`). Docs: `docs/cli-reference.md` (canonical), `USER_GUIDE.md` CLI section — keep pointers, not copies.

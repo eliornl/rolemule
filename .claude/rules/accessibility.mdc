@@ -17,12 +17,12 @@ Honesty clause: there is **no Lighthouse in CI or `package.json`** and no automa
 - Decorative Font Awesome `<i>` inside labelled buttons: `aria-hidden="true"` (pervasive).
 - Icon-only buttons: `aria-label` required.
 - Toasts: `role="alert"`/`status` + `aria-live` on the `shared/notify.ts` fallback, application-detail toast fallback, and cv-optimizer fallback (window.app landing path still has no role — `frontend-js-strict.mdc`). Save indicators: provider/model/prefs indicators carry `aria-live="polite"`.
-- Tabs: `role="tablist/tab"` + `aria-selected` + roving tabindex with Arrow/Home/End keys (landing showcase, application detail).
+- Tabs: `role="tablist/tab"` + `aria-selected` + roving tabindex with Arrow/Home/End keys (application detail only — the landing showcase has role/`aria-selected` and click-only activation in `landing.ts`, with no roving tabindex or arrow-key handling).
 - Loading states: `visually-hidden` text (interview-prep).
 - `[role=button][data-action]` elements need keyboard activation (Enter/Space handler pattern in `dashboard-settings/listeners.ts`).
 - ⚠️ **Ban: focusable content inside `aria-hidden="true"`** — landing `.section-arrow` wrappers now label the link instead of hiding it; mock-popup buttons became non-focusable `<span aria-hidden>` illustrations. Keep it that way.
 - Onboarding overlay is a real dialog: `role="dialog"` + `aria-modal`, Escape-to-skip, Tab trap, initial focus on Next.
-- Known gaps (don't imply coverage): `--text-muted` contrast (below); standalone interview-prep main landmark; heading order outside dashboard/settings unverified. Fixed previously: verify-email input labels, `prefers-reduced-motion` blocks in `app.css`/`landing.css`.
+- Known gaps (don't imply coverage): `--text-muted` contrast (below); standalone interview-prep main landmark; heading order outside dashboard/settings unverified. Fixed previously: `prefers-reduced-motion` blocks in `app.css`/`landing.css`.
 
 ## Forms & text
 - Every input: `<label for>` or `aria-label` (no placeholder-only labels).

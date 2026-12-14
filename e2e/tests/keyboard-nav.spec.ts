@@ -363,7 +363,12 @@ test.describe('G. Focus Trap & Modal Behaviour', () => {
   test('settings page input is focusable via keyboard', async ({ page }) => {
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('domcontentloaded');
-    await page.locator('[data-section="apiKeys"]').click();
+    // Retry-click: a click landing before settings delegation is wired is a
+    // no-op, leaving the section hidden forever (same race as clickTab).
+    await expect(async () => {
+      await page.locator('[data-section="apiKeys"]').click();
+      await expect(page.locator('#preferredProviderSelect')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
     await page.selectOption('#preferredProviderSelect', 'gemini');
     const apiKeyInput = page.locator('#geminiApiKey');
     await expect(apiKeyInput).toBeVisible({ timeout: 5000 });

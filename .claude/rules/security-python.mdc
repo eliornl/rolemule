@@ -30,4 +30,4 @@ There is **no** `_validate_job_url`/private-IP blocker anywhere in the tree — 
 - Ownership checks on every id-addressed endpoint (IDOR): load → verify `user_id` → then act.
 - `ENCRYPTION_KEY` ≠ `JWT_SECRET` (`settings-and-env.mdc`); never `random` for tokens/codes/state — `secrets` only (`auth-patterns.mdc`).
 - Public helper name is `sanitize_log_value` (`utils/logging_config.py`); `_sanitize_log_value` in `utils/request_middleware.py` is a private alias — use the public name in new code.
-- External HTTP calls must set explicit `httpx.Timeout` (OAuth uses 10s both calls).
+- External HTTP calls must set explicit `httpx.Timeout`.

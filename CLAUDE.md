@@ -55,9 +55,9 @@ All detailed rules live in `.claude/rules/` (Cursor: `.cursor/rules/` symlink �
 5. **Logging: `%s` + `sanitize_log_value()`**, never f-strings with dynamic data, never wrap `%d/%f` args; `logger.error` in `except` ⇒ `exc_info=True` (`logging-patterns.mdc`).
 6. **`secrets`, never `random`, for tokens/codes/state** (`auth-patterns.mdc`).
 7. **Never a JWT in a redirect URL**; WS `?token=` is the only URL-token exception (`websocket-patterns.mdc`).
-8. **No user-existence hints** from unauthenticated endpoints — identical generic responses (`auth-patterns.mdc`).
+8. **No user-existence hints** from unauthenticated endpoints — identical generic responses (`auth-patterns.mdc`); sole accepted exception: register's "already exists" on a local multi-account install.
 9. **`check_account_lockout()` returns a tuple — always unpack** (`auth-patterns.mdc`).
-10. **`ENCRYPTION_KEY`/`secrets.json` backed up with DB**; rotate `JWT_SECRET` only with it safe (`settings-and-env.mdc`).
+10. **`ENCRYPTION_KEY`/`secrets.json` backed up with DB**; rotate `JWT_SECRET` only with `ENCRYPTION_KEY` safe (`settings-and-env.mdc`).
 11. **`DEBUG=false` in any shared environment** (`settings-and-env.mdc`).
 12. **Templates: `asset_url()`, never hardcoded `/static/js|css`** (`frontend-build-pipeline.mdc`).
 13. **No `style="..."`, nonce on every inline `<script>/<style>`, no JS-injected `<style>`** (CSP — `security-middleware.mdc`).

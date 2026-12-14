@@ -9,13 +9,13 @@ alwaysApply: false
 Canonical: `ui/package.json` scripts + `ui/vite.entries.json` + `Dockerfile`. (There is **no macOS-quarantine stripping** in any Makefile/Justfile target — older rule text claiming `make setup`/`build-frontend` handles Gatekeeper was false; `Makefile` build target is a bare `cd ui && npm run build`.)
 
 ## Pipeline
-`scripts/build-all.mjs`: legacy CSS via esbuild → Vite IIFE per entry in `vite.entries.json` (23 entries, all TS) → Vite manifest wins on merge. Built bundles: `ui/static/dist/js/<name>.<hash>.js` (hashed — never reference by bare name in templates; source pages are `ui/src/pages/<name>.ts`). `sourcemap: 'hidden'`.
+`scripts/build-all.mjs`: legacy CSS via esbuild → Vite IIFE per entry in `vite.entries.json` (21 entries, all TS) → Vite manifest wins on merge. Built bundles: `ui/static/dist/js/<name>.<hash>.js` (hashed — never reference by bare name in templates; source pages are `ui/src/pages/<name>.ts`). `sourcemap: 'hidden'`.
 
 ## Commands (`ui/package.json`)
 - `npm run build` — full dual pipeline. `make build-frontend` is the repo-level wrapper.
 - `npm run build:watch` — **CSS only** (esbuild watch). No Vite watch exists; TS changes need a rebuild.
 - `npm run typecheck` (CI) uses **`tsconfig.ci.json`, which enumerates every page + feature dir explicitly** — a new entry/dir not added there is silently un-typechecked in CI. `typecheck:all` (full `tsconfig.json`) is a local-only superset — **CI runs only `npm run typecheck`** (ci config), so anything not in `tsconfig.ci.json` is never typechecked anywhere in CI.
-- Tests: Vitest co-located `*.test.ts` (7 files: in `shared/`, `ui/src/toolchain.test.ts`, `ui/src/mock-interview/ws-filter.test.ts`).
+- Tests: Vitest co-located `*.test.ts` (10 files: 6 in `shared/`, plus `ui/src/toolchain.test.ts`, `ui/src/mock-interview/ws-filter.test.ts`, `ui/src/application-detail/tabs.test.ts`, `ui/src/cv-optimizer/labels.test.ts`).
 
 ## Adding a page
 1. Entry in `ui/vite.entries.json` (thin wrapper over a feature dir — see `frontend-js-strict.mdc`).

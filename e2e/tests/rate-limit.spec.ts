@@ -149,12 +149,17 @@ test.describe('C. Career Tools Rate Limiting', () => {
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('/dashboard/tools');
     await expect(page.locator('#thankYouSubmit')).toBeVisible({ timeout: 10000 });
-    await page.locator('#interviewerName').fill('Jane Smith');
-    await page.locator('#companyName').fill('TechCorp Inc');
-    await page.locator('#jobTitle').fill('Senior Engineer');
-    await page.locator('#interviewType').selectOption({ index: 1 });
-    await page.locator('#thankYouSubmit').click();
-    await expect(page.locator('#alertContainer .alert-warning').first()).toBeVisible({ timeout: 10000 });
+    // Retry-click with refill: the submit handler is wired only after the
+    // async profile sync; an early click natively submits (reload/clears
+    // the form) and required-field validation then blocks every retry.
+    await expect(async () => {
+      await page.locator('#interviewerName').fill('Jane Smith');
+      await page.locator('#companyName').fill('TechCorp Inc');
+      await page.locator('#jobTitle').fill('Senior Engineer');
+      await page.locator('#interviewType').selectOption({ index: 1 });
+      await page.locator('#thankYouSubmit').click();
+      await expect(page.locator('#alertContainer .alert-warning').first()).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 
@@ -249,11 +254,15 @@ test.describe('D. Workflow Rate Limiting', () => {
     await page.goto('/dashboard/new-application');
     await page.waitForLoadState('domcontentloaded');
     const jobText = 'Senior Software Engineer role with Python, FastAPI, and distributed systems. '.repeat(3);
-    await page.locator('#jobDescription').fill(jobText);
-    await page.locator('[data-action="process-application"]').click();
-    await expect.poll(async () =>
-      page.locator('.alert-danger, #alertContainer .alert, .toast').first().isVisible().catch(() => false),
-    { timeout: 10000 }).toBe(true);
+    // Retry-click with refill: a click before page delegation is wired is a
+    // no-op, so no 429 alert ever appears (same race as clickTab).
+    await expect(async () => {
+      await page.locator('#jobDescription').fill(jobText);
+      await page.locator('[data-action="process-application"]').click();
+      await expect(
+        page.locator('.alert-danger, #alertContainer .alert, .toast').first(),
+      ).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
     expect(errors.length).toBe(0);
   });
 

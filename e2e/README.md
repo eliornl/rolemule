@@ -2,7 +2,7 @@
 
 End-to-end browser tests using [Playwright](https://playwright.dev/).
 
-**1,335 tests (chromium project, incl. setup) · 29 spec files + `global.setup.ts` · all projects: 6,673** — counts rot; truth is always `npx playwright test --list`.
+**1,259 tests (chromium project, incl. setup) · 29 spec files + `global.setup.ts` · all projects: 6,293** — counts rot; truth is always `npx playwright test --list`.
 
 ---
 
@@ -13,7 +13,7 @@ cd e2e
 npm install
 npx playwright install chromium   # first time only
 
-# PR smoke gate (what CI runs — 34 @smoke tests, ~15 s)
+# PR smoke gate (what CI runs — 33 @smoke tests, ~15 s)
 npm run test:smoke:ci
 
 # Full chromium suite, live mode (webServer auto-starts the app on the
@@ -39,7 +39,7 @@ Server notes:
 
 | Gate | Command | Where |
 |------|---------|-------|
-| PR smoke | `tests/smoke.spec.ts --grep @smoke --project=chromium` (34 tests) | `.github/workflows/ci.yml` (`npm run test:smoke:ci`) |
+| PR smoke | `tests/smoke.spec.ts --grep @smoke --project=chromium` (33 tests) | `.github/workflows/ci.yml` (`npm run test:smoke:ci`) |
 | Nightly full | all chromium + extension project | `.github/workflows/e2e-nightly.yml` (daily 03:17) |
 | Weekly browsers | `@smoke` on firefox/webkit/mobile-chrome/mobile-safari | `.github/workflows/e2e-weekly-browsers.yml` (Mon 04:23) |
 

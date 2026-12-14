@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Dashboard Home (`/dashboard`)
 
-Files: `ui/dashboard/index.html` + ES module `ui/src/pages/dashboard-home.ts` (no IIFE). `/dashboard/history` was permanently removed — specs assert its 404; never re-add. CSS is split and partly duplicated — read both, don't restate: active header/filter-bar markup (`.dash-section-header`/`.dash-filter-bar`) is styled in `ui/static/css/app.css` (incl. scoped search/filter-select), while cards/skeleton/bulk styles live in the nonce inline block in `index.html`, which also carries global `.search-input`/`.filter-select-auto` rules alongside the `app.css` ones. Inline `.section-header`/`.filter-bar` classes are unused by current markup — don't style against them.
+Files: `ui/dashboard/index.html` + ES module `ui/src/pages/dashboard-home.ts` (no IIFE). `/dashboard/history` was permanently removed — specs assert its 404; never re-add. CSS is split and partly duplicated — read both, don't restate: active header/filter-bar markup (`.dash-section-header`/`.dash-filter-bar`) is styled in `ui/static/css/app.css` (incl. scoped search/filter-select), while cards/skeleton/bulk styles live in `ui/static/css/dashboard-home.css` (linked via `asset_url('css/dashboard-home.css')`), which also carries global `.search-input`/`.filter-select-auto` rules alongside the `app.css` ones. The `.section-header`/`.filter-bar` classes in `dashboard-home.css` are unused by current markup — don't style against them.
 
 ## List API & visibility (canonical: `api/applications.py`)
 - Page size is **10** everywhere (`DEFAULT_PAGE_SIZE` backend = `PER_PAGE` frontend; old "20" figures were wrong).
@@ -26,7 +26,7 @@ Files: `ui/dashboard/index.html` + ES module `ui/src/pages/dashboard-home.ts` (n
 - `RES_3002` on new-application submit: fixed warning-style `notify(...)` from manual fetch/parse in `dashboard-new-application.ts` (not `shared/api.ts`); the RES_3002 branch extracts no session id and has no deep-link. Session tracking happens on **success**: `trackWorkflowSession` calls `addTrackedSession` (feeds navbar polling/badge, `navbar-notifications.ts`) and sets `new_application_session_id` in sessionStorage; dashboard-home seeds toast dedupe from it on the success-redirect path (`_submittedToastShownForSession`). Backend invariant: `rolemule-core.mdc`.
 
 ## WS, polling, toasts
-- Persistent user socket `connectUserWs`: reconnect max **8**, exponential backoff, **no-retry** codes `[1000, 1008, 4001]` (`websocket-patterns.mdc`). 5s processing poll (`pollProcessingApps`, `/workflow/status/{session_id}`) catches missed completions — refresh not required for drops.
+- Persistent user socket `connectUserWs`: reconnect max **8**, exponential backoff, **no-retry** codes `[1000, 1008, 4001, 4429]` (4429 = WS rate-limited) (`websocket-patterns.mdc`). 5s processing poll (`pollProcessingApps`, `/workflow/status/{session_id}`) catches missed completions — refresh not required for drops.
 - `notifyReady` entry guard with dedupe keys `c:{session_id}` (complete) / `f:{session_id}` (failed) in `rolemule_notified_analyses`, **marked before DOM update**; `_submittedToastShownForSession` dedupes the submitted toast. Duplicate-application headline copy: read the handler in code.
 - Navbar socket (`navbar-notifications.ts`, max 5 reconnects) owns the `rolemule:ws` bus other features subscribe to.
 
@@ -34,4 +34,4 @@ Files: `ui/dashboard/index.html` + ES module `ui/src/pages/dashboard-home.ts` (n
 `checkAuthentication()` = `isAuthenticated()` only (no `localStorage.profile_completed` check there); incomplete profile hard-redirects to **`/profile/setup?edit=true`**. `requireLogin`/`getLoginUrl` from `shared/auth.ts` (`frontend-js-strict.mdc`).
 
 ## Non-negotiables (compressed)
-1. EXISTS visibility, page size 10, `id` tie-breaker. 2. Single-flight loads. 3. `notifyReady` mark-before-DOM with `c:`/`f:` keys. 4. Skeleton for processing, `Analyzing` badge. 5. Placeholder company → Unknown (shared helper). 6. Toggle-off ⇒ completed + "Stage cleared." 7. No `/dashboard/history`. 8. CSS in `index.html` inline block or `app.css` — never `style=`/JS-injected styles (`security-middleware.mdc`).
+1. EXISTS visibility, page size 10, `id` tie-breaker. 2. Single-flight loads. 3. `notifyReady` mark-before-DOM with `c:`/`f:` keys. 4. Skeleton for processing, `Analyzing` badge. 5. Placeholder company → Unknown (shared helper). 6. Toggle-off ⇒ completed + "Stage cleared." 7. No `/dashboard/history`. 8. CSS in `dashboard-home.css` or `app.css` — never `style=`/JS-injected styles (`security-middleware.mdc`).

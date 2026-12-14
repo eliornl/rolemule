@@ -34,7 +34,7 @@
 
 Separate tools, separate tabs, separate sites — none of them talking to each other. Generic output. Over an hour per application.
 
-Paste a job description, upload a PDF / TXT / DOCX, or pull the posting from any job site with the Chrome extension — and five AI agents run an orchestrated pipeline in under 30 seconds: analyzing the role, scoring your fit, researching the company, writing a targeted cover letter, and producing resume tips for the role. Sequential where it needs to be, parallel where it can be, each agent's output feeding the next.
+Paste a job description, upload a PDF / TXT / DOCX, or pull the posting from any job site with the Chrome extension — and five AI agents run an orchestrated pipeline in under 30 seconds: analyzing the role, scoring your fit, researching the company, writing a targeted cover letter, and producing resume tips for the role. Sequential where it needs to be, parallel where it can be, each stage's output feeding the next.
 
 Also includes a dashboard to track every application. And tools for everything around it: interview prep, timed mock sessions, hiring outreach drafts, salary negotiation, job comparison, follow-ups, thank you notes, and references.
 
@@ -86,7 +86,7 @@ Standalone tools you can use any time — no job application needed:
 
 ## Quick Start
 
-One process. Data is a SQLite file in `./data`. No PostgreSQL or Redis.
+One process. Data lives in `./data` (SQLite). No PostgreSQL or Redis.
 
 **Docker** (any OS — needs [Docker Desktop](https://www.docker.com/products/docker-desktop/)). No clone, no `.env`:
 
@@ -96,7 +96,7 @@ docker run -d --name rolemule -p 127.0.0.1:8000:8000 \
 # …or, from a checkout: docker compose up -d
 ```
 
-See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for updates, backups, and LAN/server access.
+See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for updates, backups, and LAN access.
 
 **Python** (no Docker, no Node — needs [Python 3.11+](https://www.python.org/downloads/)):
 
@@ -111,7 +111,7 @@ Same zero-config start (data in `./data`, **http://localhost:8000**). The Chrome
 ```bash
 git clone https://github.com/eliornl/rolemule.git
 cd rolemule
-make start-local    # Windows: just setup && just migrate && just dev
+make setup && make start-local    # Windows: just setup && just migrate && just dev
 ```
 
 First start auto-generates secrets into the data directory (`secrets.json`, mode `0600`), creates the SQLite database, and serves **http://localhost:8000** — no `.env` file needed.
@@ -132,7 +132,7 @@ Terminal client for the same API — useful for scripting, AI assistants (Cursor
 
 **Server too:** with the pip package, `rolemule serve` starts the bundled web server — see [Quick Start](#quick-start).
 
-**Installed automatically** by `make setup`, `make start-local`, and `just setup`. The command lives in the venv:
+**Installed automatically** by `make setup` and `just setup`. The command lives in the venv:
 
 ```bash
 source venv/bin/activate    # macOS/Linux
@@ -148,7 +148,7 @@ Or without activating: `venv/bin/rolemule doctor` (Windows: `venv\Scripts\rolemu
 ```bash
 rolemule auth login              # or: rolemule auth token set  (paste a browser JWT)
 rolemule profile status          # complete profile if needed
-rolemule workflow analyze job.txt --wait --format json
+rolemule --format json workflow analyze job.txt --wait
 rolemule apps list
 rolemule apps show APP_ID        # summary + workflow session link
 ```
@@ -179,7 +179,7 @@ Each user **must** pick an AI provider in **Settings → AI Setup** (`gemini`, `
 3. Paste your API key (Gemini / OpenAI / Anthropic / DeepSeek / GLM / Meta / Kimi / Hugging Face) — or choose Ollama for local inference
 4. Optionally pick a preferred model
 
-**`LLM_PROVIDER` / server API keys** are for health checks and admin fallback only — they are **not** used as a substitute for user BYOK on generate paths.
+**`LLM_PROVIDER` / server API keys** are for health checks and server fallback only — they are **not** used as a substitute for user BYOK on generate paths.
 
 See [`.env.local.example`](.env.local.example) and `.claude/rules/llm-integration.mdc`.
 
@@ -200,7 +200,7 @@ The extension appears in your Chrome toolbar. Browse jobs naturally. When you fi
 
 ## Highlights
 
-- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Local accounts only — no email, no OAuth, no admin roles.
+- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Local email+password accounts only — no email verification, no OAuth, no admin roles.
 - **Full profile system** — work experience, education, skills, career preferences (plus work authorization / resume for extension autofill); agents use your profile in every output.
 - **BYOK AI keys** — each user picks a provider and adds their own key via Settings (or uses Ollama).
 - **Multiple local users** — everyone on the same machine creates their own account in the browser; JWT auth, personal access tokens for the CLI, encrypted key storage, rate limiting per user, soft delete.

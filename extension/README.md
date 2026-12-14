@@ -80,7 +80,7 @@ Both `popup.js` and `service-worker.js` expose a toggle at the top of the file:
 ```javascript
 const IS_DEV = true;                     // ← change to false for production
 const DEV_URL = 'http://localhost:8000';
-const PRODUCTION_URL = 'https://your-server.example.com';  // ← fill in your server URL
+const PRODUCTION_URL = 'https://YOUR_CLOUD_RUN_URL.a.run.app';  // ← fill in your server URL
 ```
 
 You can also override the API URL at runtime without reloading the extension (useful for testing):
@@ -120,7 +120,7 @@ extension/
 
 The popup is pixel-matched to the main app:
 - Font: **Outfit** (self-hosted in `popup/vendor/fonts/`)
-- Icons: **Font Awesome 6** (self-hosted in `popup/vendor/fontawesome/`) — no emoji anywhere
+- Icons: **Font Awesome 7.2.0** (self-hosted in `popup/vendor/fontawesome/`) — no emoji anywhere
 - Colors and CSS variables match `app.css` (e.g. `--accent-gradient`, `--bg-primary`)
 - Header logo: mule icon + `Role<span class="brand-accent">Mule</span>` wordmark
 - Footer: version number only

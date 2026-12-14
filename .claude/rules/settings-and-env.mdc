@@ -21,8 +21,8 @@ alwaysApply: false
 
 ## Fields people get wrong (verify in `config/settings.py` before use)
 - **9 providers**, not 4: `gemini, openai, anthropic, ollama, deepseek, glm, meta, kimi, huggingface` (`utils/llm/constants.py:VALID_LLM_PROVIDERS`; server keys incl. `MOONSHOT_API_KEY`, `HF_TOKEN` aliases in settings). Empty `LLM_PROVIDER` normalizes to `gemini`.
-- `DISABLE_EMAIL_VERIFICATION` **defaults `True`** (`auth-patterns.mdc` for the flow consequences).
-- `BASE_URL` enforcement is server-mode-only (loopback substring test + trailing-slash strip).
+- `DISABLE_EMAIL_VERIFICATION` is **deleted** (no Settings field — stray env is swallowed by `extra: ignore`; there is no verification gate, see `auth-patterns.mdc`).
+- `BASE_URL` validator only strips the trailing slash (no loopback/HTTPS enforcement in local mode).
 - Defaults that differ from older docs: `LOG_FORMAT` default `text`, `LOG_FILE_ENABLED` default `False`, `LOG_DIR` default `<data>/logs`. Also present (grep settings): `DECISION_MODEL_*`, grounding flags, `LOG_MAX_BYTES/BACKUP_COUNT/REDACT_SENSITIVE`, `SLOW_REQUEST_THRESHOLD_MS`, `USER_RESUME_STORAGE_DIR`, `JWT_ALGORITHM`, `TESTING` (disables global rate limit — `security-middleware.mdc`), `CORS_CREDENTIALS`, `HOST/PORT`.
 - Dependency pins: direct deps in `requirements.in` only (currently pins e.g. `google-genai==3.9.0`); `requirements.txt` is the frozen lock — never hand-edit pins there. (No `pip freeze` automation exists in Makefile/CI — don't claim one.)
 

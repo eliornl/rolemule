@@ -6,7 +6,7 @@ alwaysApply: false
 
 # E2E Testing (Playwright)
 
-Suite: `@playwright/test ^1.66.0` (`e2e/package.json`). **No frozen counts** — truth: `npx playwright test --list` (all projects: 6,673 tests at last audit; `--project=chromium` only: 1,335 incl. setup; chromium smoke tests = 34). Spec inventory: `ls e2e/tests/` (29 specs). Old "~46 smoke" and tier-table inventories were wrong/rotting — deleted.
+Suite: `@playwright/test ^1.66.0` (`e2e/package.json`). **No frozen counts** — truth: `npx playwright test --list` (all projects: 6,293 tests at last audit; `--project=chromium` only: 1,259 incl. setup; chromium smoke tests = 33). Spec inventory: `ls e2e/tests/` (29 specs). Old "~46 smoke" and tier-table inventories were wrong/rotting — deleted.
 Projects (`playwright.config.ts`): `setup` (storageState, file consumed manually by `readLiveAuthToken` — no project declares `storageState`), `chromium`, `firefox`, `webkit`, `mobile-chrome/safari`, `extension` (`testIgnore`'d in generic projects; real Chromium load + popup tests only). Page objects `e2e/pages/` (only instantiated ones remain — Tools/InterviewPrep/ResetPassword/VerifyEmail deleted), fixtures `e2e/fixtures/`, mocks `e2e/utils/api-mocks.ts` (incl. `setupOnDemandMocks` for CV Optimizer/Mock Session/Hiring Outreach, shapes mirror `api/*.py` models). Gating: PR smoke via `npm run test:smoke:ci` (`ci.yml`) + nightly full chromium (`e2e-nightly.yml`) + weekly other-browser smoke (`e2e-weekly-browsers.yml`).
 
 ## How to run
@@ -16,14 +16,14 @@ Projects (`playwright.config.ts`): `setup` (storageState, file consumed manually
 - Live mode needs a real seeded server/account (see below); full suite also runs nightly in CI (above). `webServer` defaults to `data/test.db` and the repo venv's uvicorn when present (`../venv/bin/uvicorn`) — a bare PATH uvicorn may be a Python without app deps. `extension.spec.ts` runs only in the `extension` project.
 
 ## Auth & mock setup (`e2e/utils/api-mocks.ts` — canonical)
-- **Auth before `goto`, routes before `goto`** — always. Mocked mode: `MOCK_JWT` must be a valid **3-part JWT** (`header.payload.sig`; clients check `split('.').length === 3`); cookie-consent init script must include `version: '1.0'` or the banner overlays and eats clicks.
+- **Auth before `goto`, routes before `goto`** — always. Mocked mode: `MOCK_JWT` must be a valid **3-part JWT** (`header.payload.sig`; clients check `split('.').length === 3`). (No consent banner exists in the current UI — `ui/src` has no consent code; legacy empty init scripts in some specs are harmless leftovers, don't copy them.)
 - **Live mode branches:** `isMockedE2E` false ⇒ `setupAuth` injects the **real** token from storageState, and `setupAllMocks` mocks only workflow/tools endpoints. "`setupAuth` always uses MOCK_JWT" is mocked-mode only.
 - Mocked mode only: `setupAuth` also installs WebSocket/profile/minimal-dashboard mocks, and `setupAllMocks` registers a LIFO `**/api/v1/**` 404 guard — **never `route.continue()`** past it; unmocked API calls must 404 loudly. (Live mode: `setupAuth` returns early after the real token; `setupAllMocks` mocks only workflow/tools and registers **no** 404 guard.)
-- Typing: `page.route` contextual typing satisfies strict TS — `(route: any)` is used inconsistently in-tree (157× in `e2e/tests/` vs 69 bare `(route) =>` handlers tree-wide: 43 in `api-mocks.ts` + 26 in tests); neither is mandated. `count() > 0` attached checks are house style (isAttached has 0 usages at Playwright 1.66).
+- Typing: `page.route` contextual typing satisfies strict TS — bare `(route) =>` handlers dominate tree-wide (230: 41 in `api-mocks.ts` + 189 in tests); `(route: any)` survives only in two `json` helper definitions (`api-mocks.ts` on-demand mocks, `on-demand-tabs.spec.ts`); neither is mandated. `count() > 0` attached checks are house style (isAttached has 0 usages at Playwright 1.66).
 - Mock payloads: array-typed fields (`what_to_bring`, `pre_interview_checklist`, `confidence_boosters`, `virtual_interview_tips`, `three_key_selling_points`, …) must be real arrays — a string/stringified object throws inside render `try/catch` → `showError()` → content permanently hidden.
 
 ## Core patterns
-- SPA waits: prefer visibility waits (`waitForMainContent` is a **file-local** helper in `interview-prep.spec.ts` only; `e2e/pages/BasePage.ts` offers different helpers). Fixed sleeps exist widely in-tree (257 `waitForTimeout` calls) — descriptive "never" is false; don't add new ones without reason. Redirect chains: assert flexibly (any of the valid landings). Async URL+content races: `Promise.all([waitForURL.catch(…), …])` pattern.
+- SPA waits: prefer visibility waits (`waitForMainContent` is a **file-local** helper in `interview-prep.spec.ts` only; `e2e/pages/BasePage.ts` offers different helpers). Fixed sleeps exist in-tree (1 `waitForTimeout` call: `on-demand-tabs.spec.ts`) — descriptive "never" is false; don't add new ones without reason. Redirect chains: assert flexibly (any of the valid landings). Async URL+content races: `Promise.all([waitForURL.catch(…), …])` pattern.
 - Multi-step forms (profile setup): fill **all** steps before Next (validate-all-first UX — `frontend-js-strict.mdc`); section prefixes in describe names — profile-setup specs run A–M only; the full A–P run is in `interview-prep.spec.ts`.
 - `/dashboard/history` specs assert 404/removal — keep asserting absence, never resurrect the route in tests.
 
@@ -33,7 +33,7 @@ Suppression key/shape is the contract: stored record `{version: '2.0', completed
 ## Pitfalls (merged)
 | Symptom | Cause / fix |
 |---|---|
-| Banner blocks clicks | consent mock missing `version:'1.0'` |
+| Banner blocks clicks | pre-3.0 only — the consent banner was removed from the UI; `version:'1.0'` init scripts are legacy no-ops |
 | Instant redirect to login | token not 3-part JWT (mocked mode) |
 | Content hidden, error toast | mock array field sent as string |
 | Silent real-API hit in mocked run | route registered after the 404 guard (LIFO) — register mocks before `setupAllMocks` guard or accept 404 |

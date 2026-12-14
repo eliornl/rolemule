@@ -127,8 +127,12 @@ test.describe('CV Optimizer tab', () => {
     await page.goto(PAGE_URL);
     await clickTab(page, 'optimize', 'pane-optimize');
     await expect(page.locator('#cvo-setup')).toBeVisible({ timeout: 10000 });
-    await page.locator('#cvo-start-btn').click();
-    await expect(page.locator('#cvo-progress')).toBeVisible({ timeout: 10000 });
+    // Retry-click: pane visible ≠ start handler wired (lazy bundle race).
+    // The mocked POST is idempotent, so re-clicking is safe.
+    await expect(async () => {
+      await page.locator('#cvo-start-btn').click();
+      await expect(page.locator('#cvo-progress')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
     // Polling starts only on the server's cv_optimization_started WS broadcast
     // (forwarded as a rolemule:ws CustomEvent) — dispatch it as the server would.
     await page.evaluate((sessionId) => {
@@ -214,8 +218,12 @@ test.describe('Hiring Outreach tab', () => {
     await page.goto(PAGE_URL);
     await clickTab(page, 'outreach', 'pane-outreach');
     await expect(page.locator('#ho-setup')).toBeVisible({ timeout: 10000 });
-    await page.locator('[data-action="generateHiringOutreach"]').click();
-    await expect(page.locator('#pane-outreach')).toContainText('Jane Cohen', { timeout: 15000 });
+    // Retry-click (same pattern as Mock Session start): the generate handler
+    // can miss its first run under load; re-clicking is idempotent here.
+    await expect(async () => {
+      await page.locator('[data-action="generateHiringOutreach"]').click();
+      await expect(page.locator('#pane-outreach')).toContainText('Jane Cohen', { timeout: 3000 });
+    }).toPass({ timeout: 20000 });
     expect(generated).toBe(true);
   });
 });

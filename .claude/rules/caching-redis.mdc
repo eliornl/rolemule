@@ -17,7 +17,7 @@ Store is **in-process `LocalKV`** only (`utils/local_kv.py`) — no Redis. Count
 | Job analysis | 24h | `v1:job_analysis:{hash}` — hash of URL if present, **else** normalized content (first 50,000 chars, `_MAX_JOB_CONTENT_FOR_CACHE_KEY` must match `MAX_TEXT_LENGTH` in `api/workflow.py`). URL takes precedence: same URL/different body collides |
 | Company research | 7d | `v1:company_research:{hash}:{name[:30]}` — hash includes provider + disambiguators (url_domain/industry/primary_location); never share across providers |
 | User profile | 5m | `v1:user_profile:{uuid}` |
-| Workflow state | 2s | `v1:workflow_state:{session_id}` |
+| Workflow state | 10s | `v1:workflow_state:{session_id}` |
 | LLM response | 1h | `v1:llm_response:{user_id}:{hash}` (personal) / `v1:llm_response:{hash}` (shared) — hash includes provider + system prompt. Personal prompts (resume, cover letter) **must** pass `user_id`; shared prompts (job text only) may omit it |
 | Interview prep | 7d | `v1:interview_prep:{session_id}` (+ generating lock 10m, below) |
 | Hiring outreach | 7d | `v1:hiring_outreach:{session_id}` (+ generating lock 10m) |
@@ -67,6 +67,7 @@ result = await check_rate_limit_with_headers(...)   # preferred for user-facing 
 if not result.allowed: raise rate_limit_error(retry_after=result.reset_seconds)
 response.headers.update(result.get_headers())       # X-RateLimit-* — do not hand-build
 ```
+- Both helpers are atomic **incr-first** (`utils/cache.py`: the increment decides admission) — no separate increment helper exists; do not reintroduce get-then-incr.
 - Identifier families are **not uniform**: workflow/feature keys are `{user_id}:{feature}` (some legacy ones carry a `:{limit}ph` suffix), while profile/auth keys reverse it (`parse_resume:{user_id}`, `api_key_validate:{user_id}`, `delete_account:{user_id}`, `clear_data:{user_id}`). Match the existing call site; don't invent new shapes.
 - Post-success pattern (count only on success) is gone: data-export now pre-checks with `check_rate_limit` (5/hr, `api/profile.py`).
 - No KV client / KV error → rate-limit checks fail open (not enforced). The in-process `LocalKV` singleton cannot be unavailable in production, so this is a defensive path only.
@@ -75,10 +76,10 @@ response.headers.update(result.get_headers())       # X-RateLimit-* — do not h
 Index of limits (code is truth — verify in the endpoint file): workflow start 30/hr, generate-documents **5/hr** (`api/workflow.py`), continue 20/hr, regenerate letter/resume 5/hr ea., career tools 10/hr (salary coach 5/hr), interview prep 5/hr, hiring outreach 5/hr, CV start/download 10/hr ea., mock start/finish 10/hr, mock turn 40/hr, BYOK validate 10/hr, parse-resume 10/hr, delete-account 3/hr, clear-data **1/hr** (`api/profile.py`), extension autofill map 15/hr (200/hr in DEBUG).
 
 ## Cache stats
-`GET /api/v1/cache/stats` (admin-gated): `status, used_memory, used_memory_peak, key_counts` (only 8 prefixes — excludes cv/hiring/mock/interview-generating), `total_versioned_keys, cache_evicted_keys, cache_hit_rate, hit_miss_metrics, cache_version`. No `redis_*` fields exist.
+`GET /api/v1/cache/stats` (auth-gated): `status, used_memory, used_memory_peak, key_counts` (only 8 prefixes — excludes cv/hiring/mock/interview-generating), `total_versioned_keys, cache_evicted_keys, cache_hit_rate, hit_miss_metrics, cache_version, llm_usage`. No `redis_*` fields exist.
 
 ## Maintenance mode
-Middleware + bypass list: `security-middleware.mdc` (canonical). Bypass is an exact-path/prefix list in `utils/maintenance.py` — not a blanket `/api/v1/admin/` prefix.
+Middleware + bypass list: `security-middleware.mdc` (canonical). Bypass is a `startswith` list in `utils/maintenance.py` — not a blanket `/api/v1/admin/` prefix.
 
 ## BYOK cache invalidation
 `invalidate_user_llm_cache(user_id)` after key set/delete **and** account deletion. Details: `llm-integration.mdc`.

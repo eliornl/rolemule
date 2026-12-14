@@ -169,15 +169,23 @@ test.describe('Journey 2 — Thank You Note', () => {
 
     await page.goto('/dashboard/tools');
     await page.waitForLoadState('domcontentloaded');
-    await page.locator('#interviewerName').fill('Jane Smith');
-    await page.locator('#companyName').fill('Acme Corp');
-    await page.locator('#jobTitle').fill('Senior Engineer');
-    await page.locator('#interviewType').selectOption('video');
 
     const submitBtn = page.locator('#thankYouSubmit').first();
     await expect(submitBtn).toBeVisible({ timeout: 5000 });
-    await submitBtn.click();
-    await expect.poll(() => apiCalled, { timeout: 10000 }).toBe(true);
+    // Retry-click with refill: the submit handler is wired only after an
+    // async profile sync, so an early click natively submits (reload,
+    // fields cleared) or is blocked by required-field validation on the
+    // cleared form. Refilling per attempt converges once wired.
+    await expect(async () => {
+      if (!apiCalled) {
+        await page.locator('#interviewerName').fill('Jane Smith');
+        await page.locator('#companyName').fill('Acme Corp');
+        await page.locator('#jobTitle').fill('Senior Engineer');
+        await page.locator('#interviewType').selectOption('video');
+        await submitBtn.click();
+      }
+      expect(apiCalled).toBe(true);
+    }).toPass({ timeout: 10000 });
   });
 
   test('thank you output section renders after API response', async ({ page }) => {
@@ -191,15 +199,19 @@ test.describe('Journey 2 — Thank You Note', () => {
 
     await page.goto('/dashboard/tools');
     await page.waitForLoadState('domcontentloaded');
-    await page.locator('#interviewerName').fill('Jane Smith');
-    await page.locator('#companyName').fill('Acme Corp');
-    await page.locator('#jobTitle').fill('Senior Engineer');
-    await page.locator('#interviewType').selectOption('video');
 
     const submitBtn = page.locator('#thankYouSubmit').first();
     await expect(submitBtn).toBeVisible({ timeout: 5000 });
-    await submitBtn.click();
-    await expect(page.locator('#thankYouOutput')).toBeVisible({ timeout: 10000 });
+    // Retry-click with refill until the output renders (handler is wired
+    // after an async profile sync; an early click reloads/clears the form).
+    await expect(async () => {
+      await page.locator('#interviewerName').fill('Jane Smith');
+      await page.locator('#companyName').fill('Acme Corp');
+      await page.locator('#jobTitle').fill('Senior Engineer');
+      await page.locator('#interviewType').selectOption('video');
+      await submitBtn.click();
+      await expect(page.locator('#thankYouOutput')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
   });
 });
 
@@ -212,8 +224,12 @@ test.describe('Journey 3 — Settings AI Setup', () => {
     await setupAllMocks(page);
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('domcontentloaded');
-    await page.locator('[data-section="apiKeys"]').click();
-    await expect(page.locator('#preferredProviderSelect')).toBeVisible({ timeout: 10000 });
+    // Retry-click: a click landing before settings delegation is wired is a
+    // no-op, leaving the section hidden forever (same race as clickTab).
+    await expect(async () => {
+      await page.locator('[data-section="apiKeys"]').click();
+      await expect(page.locator('#preferredProviderSelect')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
   });
 
   test('provider select offers all 9 BYOK providers', async ({ page }) => {

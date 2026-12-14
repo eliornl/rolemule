@@ -6,10 +6,10 @@ alwaysApply: false
 
 # Mobile Responsive
 
-Architecture reality: **every dashboard template carries its own `<style nonce>` `@media` blocks** — there is no single responsive stylesheet to fix centrally. Per-page blocks (plus `app.css` globals and `landing.css`) are canonical; this file is the map, exact CSS lives in the templates. (No quarantine/build tricks here — see `frontend-build-pipeline.mdc`.)
+Architecture reality: **dashboard templates carry no inline `@media` blocks** (only the auth login/register templates keep nonce `<style>` blocks) — per-page stylesheets in `ui/static/css/` (`dashboard-home.css`, `dashboard-settings.css`, `dashboard-tools.css`, `application-detail.css`, `profile-setup.css`, …) plus `app.css` globals and `landing.css` are canonical; this file is the map, exact CSS lives in those sheets. (No quarantine/build tricks here — see `frontend-build-pipeline.mdc`.)
 
 ## Breakpoint ladder in use
-`1199` (landing nav stack) · `992` (grids, app-detail tab labels) · `991`/`991.98` (one-offs in dashboard index / profile setup) · `768` (primary mobile) · `600` (tools/application bits) · `576` (small) · `480` · `400` (auth pages) · `min-width:992` (features centering) · `@media print` blocks exist. Rebuild (`make build-frontend`) only matters for `ui/static/css/**` (esbuild) — per-template inline `<style>` CSS is served unbuilt.
+`1199` (landing nav stack) · `992` (grids, app-detail tab labels) · `991`/`991.98` (one-offs in `dashboard-home.css` / `profile-setup.css`) · `768` (primary mobile) · `600` (tools/application bits) · `576` (small) · `480` · `400` (auth pages) · `min-width:992` (features centering) · `@media print` blocks exist. All `ui/static/css/**` (incl. per-page sheets) goes through esbuild (`make build-frontend`); only the auth templates' nonce inline `<style>` is served unbuilt.
 
 ## Navbars (3 variants — `ui/partials/`)
 | Partial | Expand | Toggler | Notes |
@@ -32,9 +32,9 @@ New-application input tabs: container is `.input-method-tabs` (`.method-tabs` in
 - `.alert-container`: fixed **top-right** toast stack → moves to **bottom, full-width** on mobile (toast row too).
 - `#alertContainer`: separate **inline** alert div (`notify.ts`) — mobile bottom-move does **not** apply to it. Don't merge the two.
 - `.table-responsive-mobile` (`app.css`): use for wide tables on mobile.
-- Dashboard filter bar is `.dash-filter-bar` styled in `app.css` (no `overflow-x:auto` there); the `.filter-bar` styles in `dashboard/index.html` are **dead CSS** (no element uses the class) — don't copy that pattern.
+- Dashboard filter bar is `.dash-filter-bar` styled in `app.css` (no `overflow-x:auto` there); the `.filter-bar` styles in `dashboard-home.css` are **dead CSS** (no element uses the class) — don't copy that pattern.
 - Guard: `body{overflow-x:hidden}` (`base/variables.css`) — fixes stray overflow, doesn't excuse it; find the overflowing element.
 - `.is-hidden` rules: `security-middleware.mdc` / `frontend-js-strict.mdc`.
 
 ## Grids
-Collapse patterns are per-template (canonical media blocks in `application.html`, `landing.css` features centering at `min-width:992px`, tools at 600/768). Read the template's own block before editing its grid — do not apply another page's pattern by analogy.
+Collapse patterns are per-stylesheet (canonical media blocks in `application-detail.css`, `landing.css` features centering at `min-width:992px`, tools at 600/768). Read the page's own stylesheet block before editing its grid — do not apply another page's pattern by analogy.

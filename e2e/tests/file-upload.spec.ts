@@ -237,8 +237,16 @@ test.describe('Upload API Integration (Mocked)', () => {
 
     const fileInput = page.locator('input[type="file"]');
     if (await fileInput.count() > 0 && fs.existsSync(resumeTxtPath)) {
-      await fileInput.first().setInputFiles(resumeTxtPath);
-      await expect.poll(() => parseApiCalled, { timeout: 10000 }).toBe(true);
+      // Re-select per poll: a change event fired before the page wires its
+      // listener (after an async profile load) is lost. Clear the value
+      // first so re-selecting the same file refires `change`.
+      await expect.poll(async () => {
+        if (!parseApiCalled) {
+          await fileInput.first().evaluate((el: HTMLInputElement) => { el.value = ''; });
+          await fileInput.first().setInputFiles(resumeTxtPath);
+        }
+        return parseApiCalled;
+      }, { timeout: 10000 }).toBe(true);
     }
   });
 
@@ -261,8 +269,15 @@ test.describe('Upload API Integration (Mocked)', () => {
     await page.waitForLoadState('domcontentloaded');
     const fileInput = page.locator('input[type="file"]');
     if (await fileInput.count() > 0 && fs.existsSync(resumeTxtPath)) {
-      await fileInput.first().setInputFiles(resumeTxtPath);
-      await expect.poll(() => parseCalled, { timeout: 10000 }).toBe(true);
+      // Re-select per poll (change listener may not be wired on first try);
+      // clear first so the same file refires `change`.
+      await expect.poll(async () => {
+        if (!parseCalled) {
+          await fileInput.first().evaluate((el: HTMLInputElement) => { el.value = ''; });
+          await fileInput.first().setInputFiles(resumeTxtPath);
+        }
+        return parseCalled;
+      }, { timeout: 10000 }).toBe(true);
     }
     expect(errors.length).toBe(0);
   });

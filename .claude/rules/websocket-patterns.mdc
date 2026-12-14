@@ -12,7 +12,7 @@ All handlers/helpers in `api/websocket.py` (signatures + docstrings there are ca
 ```
 WS /api/v1/ws/workflow/{session_id}?token=…   (session-scoped)
 WS /api/v1/ws/user?token=…                   (all user updates)
-GET /api/v1/ws/stats                          (admin only)
+GET /api/v1/ws/stats                          (authenticated only — no admin role)
 ```
 `extract_token_from_request` (`utils/auth.py`) allows query-param tokens only for paths starting `/api/v1/ws/`. WS handlers never call it: they take `?token=` and call async `verify_websocket_token()`, which accepts **JWT or PAT** (`rm_pat_*` via `authenticate_pat`). Query-param token is the **only** URL-token exception in the codebase; HTTP always requires `Authorization: Bearer`.
 - **Session ownership fail-closed:** `/ws/workflow/{session_id}` verifies `_user_owns_session()` before `connect()`; DB error → close 1008. A valid token must never subscribe to another user's session (PII).
@@ -34,8 +34,8 @@ Normal broadcasts: `{type, session_id, data, timestamp}`. Exceptions: initial `c
 | `gate_decision` | workflow | `match_score, recommendation, requires_confirmation` |
 | `workflow_resumed`, `document_generation_started` | `api/workflow.py` | empty |
 | `interview_prep_started/complete/error` | `api/interview_prep.py` | empty / `error` |
-| `cv_optimization_started/iteration/complete/error` | `api/cv_optimizer.py` | — / iteration, score, `strengths/gaps/action_items` / `final_score, stop_reason, iteration_count` / `error` |
-| `mock_interview_started/thinking/speak_delta/utterance/turn_scored/complete/error` | `api/mock_interview.py` | — / — / `delta, run_id` / `speak, turn_idx, run_id` / `turn_idx, scores, tip (null when omitted), run_id` / `debrief, run_id` / `error` |
+| `cv_optimization_started/iteration/complete/error` | `api/cv_optimizer.py` | empty / iteration, score, `strengths/gaps/action_items` / `final_score, stop_reason, iteration_count` / `error` |
+| `mock_interview_started/thinking/speak_delta/utterance/turn_scored/complete/error` | `api/mock_interview.py` | empty / empty / `delta, run_id` / `speak, turn_idx, run_id` / `turn_idx, scores, tip (null when omitted), run_id` / `debrief, run_id` / `error` |
 | `hiring_outreach_started/complete/error` | `api/hiring_outreach.py` | empty / empty / `error` |
 
 Feature semantics (listener filters, TTS timing, tab behavior): `mock-interview-feature.mdc`, `hiring-outreach-feature.mdc`, `cv-optimizer-feature.mdc`, `interview-prep-feature.mdc` (canonical there). Hard rules that live here: mock clients filter by session (`isMockInterviewMessageForSession`, `ui/src/mock-interview/ws-guard.ts`) because the user bus delivers other sessions' events; TTS starts only from the final HTTP speak/utterance path, never from `mock_interview_speak_delta` chunks.
@@ -57,9 +57,9 @@ finally:
 
 ## Frontend reality
 - Shared token: `getAuthToken()` defined in `ui/src/shared/auth.ts` (itself delegating to `window.app.getAuthToken` on landing; dashboard-home delegates too). Persistent user socket lives in the navbar (`ui/src/pages/navbar-notifications.ts`, dispatches `rolemule:ws` bus) and the dashboard (`ui/src/pages/dashboard-home.ts`: `connectUserWs`, `_wsReconnectAttempts`, `pollProcessingApps` 5s fallback polling `/workflow/status/{session_id}`). **Only interview-prep** opens its own `/ws/workflow/…` session socket; other feature pages (mock, CV, hiring, application-detail) listen on the `rolemule:ws` bus — there are exactly three `new WebSocket` sites total.
-- Reconnect caps: dashboard `WS_MAX_RECONNECT=8`, navbar `=5`; **no retry** on close codes `[1000, 1008, 4001]`. A refresh is not needed for connection drops — the app self-heals; recommend refresh only for visibly frozen JS state.
+- Reconnect caps: dashboard `WS_MAX_RECONNECT=8`, navbar `=5`; **no retry** on close codes `[1000, 1008, 4001, 4429]`. A refresh is not needed for connection drops — the app self-heals; recommend refresh only for visibly frozen JS state.
 - Always `encodeURIComponent()` token and session id in WS URLs.
 - Dominant pattern is the already-open navbar `/ws/user` socket — do not teach "open WS, then trigger task" as a universal rule; session-scoped pages either use the bus or (interview-prep only) their own socket before triggering.
 
 ## Stats
-`GET /api/v1/ws/stats` (admin) → `{total_users, total_connections, total_sessions}`.
+`GET /api/v1/ws/stats` (authenticated) → `{total_users, total_connections, total_sessions}`.

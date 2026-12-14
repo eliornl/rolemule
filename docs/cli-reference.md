@@ -1,6 +1,6 @@
 # RoleMule CLI Reference
 
-Command-line client for a running RoleMule server. Full API parity for auth, profile, workflows, applications, interview prep, CV optimization, career tools, extension autofill testing, and admin monitoring.
+Command-line client for a running RoleMule server. Commands covering auth, profile, workflows, applications, interview prep, CV optimization, career tools, extension autofill testing, and admin monitoring.
 
 **Status:** Merged / complete — 82 leaf commands, **386** mocked CLI tests + **6** ASGI integration tests.
 
@@ -8,7 +8,7 @@ Command-line client for a running RoleMule server. Full API parity for auth, pro
 
 ## Install
 
-From the repo root, the CLI is installed automatically when you run **`make setup`**, **`make start-local`**, or **`just setup`** (same venv as the server).
+From the repo root, the CLI is installed automatically when you run **`make setup`** or **`just setup`** (same venv as the server; `make start-local` then runs the server from that venv).
 
 ```bash
 make setup          # or make start-local on macOS
@@ -33,7 +33,7 @@ Entry point: `rolemule` → `cli.main:main`
 | Path | Purpose |
 |------|---------|
 | `~/.rolemule/config.toml` | `base_url`, poll intervals, output defaults |
-| `~/.rolemule/credentials.json` | JWT (`0600` permissions) |
+| `~/.rolemule/credentials.json` | JWT/PAT (`0600` permissions) |
 
 Override server URL per invocation: `rolemule --base-url http://localhost:8000 …`
 
@@ -135,7 +135,7 @@ rolemule config set --base-url https://apply.example.com --format json
 | `auth logout` | `POST /api/v1/auth/logout` + clear local credentials |
 | `auth whoami` | `GET /api/v1/auth/verify` |
 | `auth refresh` | `POST /api/v1/auth/refresh` (PATs cannot refresh — re-login or mint a new PAT) |
-| `auth register` | `POST /api/v1/auth/register` (does **not** save JWT) |
+| `auth register` | `POST /api/v1/auth/register` (does **not** save JWT — run `auth login` afterwards) |
 | `auth change-password` | `PUT /api/v1/auth/change-password` |
 | `auth token set [--token TOKEN] [--from-stdin]` | Local only (paste, getpass, or stdin) |
 | `auth token show` | Local only (masked JWT) |
@@ -161,7 +161,7 @@ Password recovery is operator-run (`scripts/reset_password.py` on the host) — 
 | `profile set skills` | `PUT /api/v1/profile/skills-qualifications` |
 | `profile set preferences` | `PUT /api/v1/profile/career-preferences` |
 | `profile resume upload FILE` | `POST /api/v1/profile/parse-resume` (10 MB max) |
-| `profile resume show` | `GET /api/v1/profile/resume` |
+| `profile resume show [--out FILE]` | `GET /api/v1/profile/resume` |
 | `profile resume delete --confirm` | `DELETE /api/v1/profile/resume` |
 | `profile api-key status` | `GET /api/v1/profile/api-key/status` |
 | `profile api-key set [--provider gemini\|openai\|anthropic\|deepseek\|glm\|meta\|kimi\|huggingface] [--api-key KEY]` (non-TTY) | `POST /api/v1/profile/api-key` |
@@ -197,7 +197,7 @@ JSON sections accept `--file path.json` or `--file -` (stdin).
 | `workflow watch SESSION` | WebSocket `/api/v1/ws/workflow/{id}` (live progress; human lines by default, `--format json` for raw events) |
 | `workflow history` | `GET /api/v1/workflow/history` |
 | `workflow continue SESSION --confirm` | `POST /api/v1/workflow/continue/{id}` |
-| `workflow resume SESSION` | `POST /api/v1/workflow/resume-failed/{id}` (failed sessions only; resumes from last checkpoint, 7-day retention) |
+| `workflow resume SESSION [--confirm]` | `POST /api/v1/workflow/resume-failed/{id}` (failed sessions only; resumes from last checkpoint, 7-day retention) |
 | `workflow generate-documents SESSION` | `POST /api/v1/workflow/generate-documents/{id}` |
 | `workflow regenerate cover-letter SESSION` | `POST .../regenerate-cover-letter/{id}` |
 | `workflow regenerate resume SESSION` | `POST .../regenerate-resume/{id}` |
@@ -258,7 +258,7 @@ Long human output uses `$PAGER` / `$ROLEMULE_PAGER` (disable with `--no-pager`).
 | `cv download SESSION [--out FILE]` | `GET .../download-cv` |
 | `cv clear SESSION --confirm` | `DELETE .../{id}` |
 
-`--max-iter` 2–7 (default 5). `--threshold` 7.0–9.5 (default 8.5).
+`--max-iter` 2–7 (default 3). `--threshold` 7.0–9.5 (default 8.5).
 
 ---
 
@@ -305,12 +305,12 @@ Hidden from `rolemule --help` unless `ROLEMULE_ADMIN=1` is set **before** launch
 | Command | API |
 |---------|-----|
 | `admin maintenance show` | `GET /api/v1/admin/maintenance` |
-| `admin maintenance on --confirm` | `POST /api/v1/admin/maintenance` |
+| `admin maintenance on --confirm [--message MSG] [--estimated-end WHEN]` | `POST /api/v1/admin/maintenance` |
 | `admin maintenance off --confirm` | `DELETE /api/v1/admin/maintenance` |
 | `admin metrics` | `GET /api/v1/admin/metrics` |
 | `admin cache-stats` | `GET /api/v1/cache/stats` |
 
-Requires `is_admin` on your account.
+Requires authentication only (local accounts carry no admin role).
 
 ---
 
