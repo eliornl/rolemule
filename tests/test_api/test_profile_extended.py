@@ -894,6 +894,140 @@ class TestAccountManagement:
             await _delete_user_data(uid)
 
     @pytest.mark.asyncio
+    async def test_export_resume_missing_file_metadata_only(self, tmp_path, monkeypatch):
+        import api.profile as profile_module
+
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        try:
+            monkeypatch.setattr(
+                profile_module.settings, "user_resume_storage_dir", str(tmp_path)
+            )
+            async with _NullSessionLocal() as db:
+                db.add(
+                    UserResumeAsset(
+                        user_id=uid,
+                        storage_relative_path="gone.pdf",
+                        original_filename="gone.pdf",
+                        mime_type="application/pdf",
+                        byte_size=10,
+                    )
+                )
+                await db.commit()
+            resp = await client.get(f"{BASE}/export")
+            assert resp.status_code == 200, resp.text
+            data = resp.json()
+            assert data["resume"]["content_base64"] is None
+            assert data["resume"]["original_filename"] == "gone.pdf"
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
+    async def test_export_includes_paused_checkpoint_state(self):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        sid = str(uuid.uuid4())
+        try:
+            async with _NullSessionLocal() as db:
+                db.add(
+                    WorkflowSession(
+                        session_id=sid,
+                        user_id=uid,
+                        workflow_status="awaiting_confirmation",
+                        job_input_data={},
+                        user_data={},
+                    )
+                )
+                await db.commit()
+            fake_cp = {
+                "checkpoint_id": "cp-1",
+                "timestamp": "2026-01-01T00:00:00Z",
+                "channel_values": {"user_id": str(uid)},
+            }
+            with patch(
+                "workflows.job_application_workflow.get_session_checkpoint",
+                AsyncMock(return_value=fake_cp),
+            ) as mock_cp:
+                resp = await client.get(f"{BASE}/export")
+            assert resp.status_code == 200, resp.text
+            mock_cp.assert_awaited_once_with(sid)
+            data = resp.json()
+            assert data["workflow_checkpoints"] == [{"session_id": sid, **fake_cp}]
+            assert data["statistics"]["workflow_checkpoints"] == 1
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
+    async def test_delete_account_erases_checkpoints(self):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        sid = str(uuid.uuid4())
+        try:
+            async with _NullSessionLocal() as db:
+                db.add(
+                    WorkflowSession(
+                        session_id=sid,
+                        user_id=uid,
+                        workflow_status="awaiting_confirmation",
+                        job_input_data={},
+                        user_data={},
+                    )
+                )
+                await db.commit()
+            with patch(
+                "api.profile.invalidate_all_user_tokens",
+                AsyncMock(return_value=True),
+            ), patch(
+                "workflows.job_application_workflow.delete_session_checkpoints",
+                AsyncMock(return_value=1),
+            ) as mock_del:
+                resp = await client.request(
+                    "DELETE",
+                    f"{BASE}/delete-account",
+                    json={"password": "SecurePass123!"},
+                )
+            assert resp.status_code == 200, resp.text
+            mock_del.assert_awaited_once_with([sid])
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+
+    @pytest.mark.asyncio
+    async def test_clear_data_erases_checkpoints(self):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        sid = str(uuid.uuid4())
+        try:
+            async with _NullSessionLocal() as db:
+                db.add(
+                    WorkflowSession(
+                        session_id=sid,
+                        user_id=uid,
+                        workflow_status="awaiting_confirmation",
+                        job_input_data={},
+                        user_data={},
+                    )
+                )
+                await db.commit()
+            with patch(
+                "workflows.job_application_workflow.delete_session_checkpoints",
+                AsyncMock(return_value=1),
+            ) as mock_del:
+                resp = await client.request(
+                    "DELETE", f"{BASE}/clear-data", json={"confirm": True}
+                )
+            assert resp.status_code == 200, resp.text
+            mock_del.assert_awaited_once_with([sid])
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
     async def test_clear_data_requires_confirm(self):
         uid, email = await _create_user_with_password()
         client = await _client_for(uid, email)

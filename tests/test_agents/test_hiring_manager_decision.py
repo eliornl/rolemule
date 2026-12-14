@@ -112,6 +112,64 @@ async def test_decision_active_below_floor_keeps_llm_score() -> None:
     assert evaluation.decision_score_used is False
 
 
+def test_evaluation_to_dict_parse_error_flag() -> None:
+    from agents.hiring_manager import HiringManagerEvaluation
+
+    ev = HiringManagerEvaluation(
+        score=5.0,
+        strengths=[],
+        gaps=[],
+        action_items=[],
+        reasoning="",
+        parse_error=True,
+    )
+    assert ev.to_dict()["parse_error"] is True
+    assert "decision_score_used" not in ev.to_dict()
+
+
+@pytest.mark.asyncio
+async def test_decision_raises_keeps_llm_score() -> None:
+    agent, client = _agent_with_llm_score()
+    with (
+        patch("utils.decision_client.decision_model_mode", return_value="active"),
+        patch(
+            "utils.decision_client.decide",
+            AsyncMock(side_effect=RuntimeError("kev down")),
+        ),
+    ):
+        evaluation = await _evaluate(agent, client)
+    assert evaluation.score == 5.0
+    assert evaluation.decision_score_used is False
+
+
+@pytest.mark.asyncio
+async def test_decision_missing_score_key_keeps_llm_score() -> None:
+    agent, client = _agent_with_llm_score()
+    decide = AsyncMock(return_value={"other": {"score": 1.0, "confidence": 0.9}})
+    with (
+        patch("utils.decision_client.decision_model_mode", return_value="active"),
+        patch("utils.decision_client.decide", decide),
+    ):
+        evaluation = await _evaluate(agent, client)
+    assert evaluation.score == 5.0
+    assert evaluation.decision_score_used is False
+
+
+@pytest.mark.asyncio
+async def test_decision_index_out_of_range_keeps_llm_score() -> None:
+    agent, client = _agent_with_llm_score()
+    decide = AsyncMock(
+        return_value={"cv_fit_score": {"score": 9.5, "confidence": 0.99}}
+    )
+    with (
+        patch("utils.decision_client.decision_model_mode", return_value="active"),
+        patch("utils.decision_client.decide", decide),
+    ):
+        evaluation = await _evaluate(agent, client)
+    assert evaluation.score == 5.0
+    assert evaluation.decision_score_used is False
+
+
 @pytest.mark.asyncio
 async def test_decision_unavailable_keeps_llm_score() -> None:
     agent, client = _agent_with_llm_score()

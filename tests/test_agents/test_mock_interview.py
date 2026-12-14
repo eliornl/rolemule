@@ -445,3 +445,25 @@ def test_answer_reviews_from_turns_pairs_and_caps() -> None:
         many.append({"role": "interviewer", "text": f"Q{i}"})
         many.append({"role": "candidate", "text": f"Answer {i}"})
     assert len(_answer_reviews_from_turns(many)) == 6
+
+
+@pytest.mark.asyncio
+async def test_next_turn_invalid_act_normalized(agent: MockInterviewAgent) -> None:
+    mock_client = MagicMock()
+    mock_client.generate = AsyncMock(
+        return_value={
+            "response": '{"speak":"Go on.","act":"bogus_act","scores":{"content":7,"structure":7,"clarity":7},"tip":"","covered_plan_ids":[],"running_notes":[]}',
+            "done": True,
+        }
+    )
+    with patch("agents.mock_interview.get_gemini_client", AsyncMock(return_value=mock_client)):
+        result = await agent.next_turn(
+            style="hr",
+            seconds_remaining=600,
+            transcript="An answer.",
+            turns=[],
+            plan=[{"id": "q1", "category": "behavioral", "goal": "intro"}],
+            running_notes=[],
+            user_api_key="k",
+        )
+    assert result["act"] == "next_question"

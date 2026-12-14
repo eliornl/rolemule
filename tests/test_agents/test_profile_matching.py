@@ -366,3 +366,23 @@ class TestProfileMatchingAdditional:
         # Agents return partial updates and never mutate state on failure —
         # the workflow node wrapper owns failure bookkeeping.
         assert workflow_state.get("profile_matching") is None
+
+
+@pytest.mark.asyncio
+async def test_analyze_match_computes_deterministic_facts_when_not_supplied():
+    """Direct _analyze_match callers (no precomputed facts) still work:
+    location fit + deterministic facts are computed inside the helper."""
+    agent = ProfileMatchingAgent()
+    mock_client = AsyncMock()
+    mock_client.generate = AsyncMock(
+        return_value={
+            "response": '{"overall_match_score": 80}',
+            "filtered": False,
+        }
+    )
+    agent.gemini_client = mock_client
+    result = await agent._analyze_match(
+        {"full_name": "Jane Doe", "skills": ["Python"]},
+        {"job_title": "Backend Engineer", "required_skills": ["Python"]},
+    )
+    assert result["overall_match_score"] == 80

@@ -136,3 +136,60 @@ def test_restore_main_requires_force(_env, monkeypatch, capsys) -> None:
     )
     with pytest.raises(SystemExit):
         restore.main()
+
+
+def test_restore_missing_tarball_raises(_env, tmp_path) -> None:
+    _, data_dir = _env
+    with pytest.raises(FileNotFoundError, match="Backup not found"):
+        restore.restore_backup(tmp_path / "nope.tar.gz", data_dir, force=True)
+
+
+def test_restore_unreadable_manifest_refused(_env, tmp_path) -> None:
+    _, data_dir = _env
+    bad = tmp_path / "bad-manifest.tar.gz"
+    _write_tar(bad, {"backup-manifest.json": b"not json", "secrets.json": b"{}"})
+    with pytest.raises(ValueError, match="manifest is unreadable"):
+        restore.restore_backup(bad, data_dir, force=True)
+    assert (data_dir / "secrets.json").exists()
+
+
+def test_restore_external_entry_warns_and_lands_under_data_dir(_env, tmp_path) -> None:
+    _, data_dir = _env
+    tar = tmp_path / "external.tar.gz"
+    _write_tar(
+        tar,
+        {
+            "__external__/my_resumes/cv.pdf": b"%PDF-ext",
+            "secrets.json": b'{"JWT_SECRET": "restored"}',
+        },
+    )
+    summary = restore.restore_backup(tar, data_dir, force=True)
+    assert (data_dir / "my_resumes" / "cv.pdf").read_bytes() == b"%PDF-ext"
+    assert any("__external__" in w for w in summary["warnings"])
+
+
+def test_restore_main_success_via_runpy_without_root_on_path(_env, monkeypatch, capsys, tmp_path) -> None:
+    """Exercise __main__ guard + sys.path bootstrap + main() success prints."""
+    import runpy
+    import sys
+    from pathlib import Path as _P
+
+    _, data_dir = _env
+    tarball = backup.create_backup()
+    # Mutate live data so restore observably replaces it.
+    (data_dir / "secrets.json").write_text('{"JWT_SECRET": "changed"}')
+    root = str(_P(__file__).resolve().parent.parent.parent)
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if p != root])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["restore_backup.py", str(tarball), "--force", "--data-dir", str(data_dir)],
+    )
+    runpy.run_path(
+        str(_P(__file__).resolve().parent.parent.parent / "scripts" / "restore_backup.py"),
+        run_name="__main__",
+    )
+    out = capsys.readouterr().out
+    assert "Restored" in out
+    assert "Safety copy" in out
+    assert json.loads((data_dir / "secrets.json").read_text())["JWT_SECRET"] == _JWT_SECRET

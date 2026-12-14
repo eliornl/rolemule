@@ -175,3 +175,28 @@ def test_backup_includes_external_resume_dir(_env, monkeypatch) -> None:
 
     with tarfile.open(target) as archive:
         assert "__external__/my_resumes/cv.pdf" in archive.getnames()
+
+
+def test_backup_external_dir_with_subdirectory(_env, monkeypatch) -> None:
+    tmp_path, _ = _env
+    external = tmp_path / "my_resumes"
+    (external / "nested").mkdir(parents=True)
+    (external / "nested" / "cv2.pdf").write_bytes(b"%PDF-two")
+    monkeypatch.setenv("USER_RESUME_STORAGE_DIR", str(external))
+    clear_settings_cache()
+
+    target = backup.create_backup()
+
+    with tarfile.open(target) as archive:
+        assert "__external__/my_resumes/nested/cv2.pdf" in archive.getnames()
+
+
+def test_external_dirs_skips_unresolvable_candidate(_env, monkeypatch) -> None:
+    _, data_dir = _env
+    backup.get_settings()  # cache first: factory itself uses expanduser
+
+    def _boom(self):
+        raise RuntimeError("cannot resolve")
+
+    monkeypatch.setattr(backup.Path, "expanduser", _boom)
+    assert backup._external_dirs(data_dir) == []
