@@ -710,9 +710,9 @@ class ProfileMatchingAgent:
         if mode == "shadow":
             logger.info(
                 "Decision shadow location level=%s decision_feasible=%s agree=%s conf=%.2f",
-                fit["level"],
-                feasible,
-                feasible == bool(fit["viable"]),
+                sanitize_log_value(str(fit["level"])),
+                sanitize_log_value(str(feasible)),
+                sanitize_log_value(str(feasible == bool(fit["viable"]))),
                 confidence,
             )
             return fit

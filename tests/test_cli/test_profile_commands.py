@@ -137,6 +137,11 @@ def test_delete_account_prompts_password(invoke, write_credentials) -> None:
                 result = invoke("profile", "delete-account", "--confirm")
     assert result.exit_code == 0
     mock_client.profile.delete_account.assert_called_once_with("secret")
+    # Dead local credential is cleared so later commands don't fail auth
+    # against a token the server revoked on deletion.
+    from cli.config import load_credentials
+
+    assert load_credentials() is None
 
 
 def test_work_experience_stdin(invoke, write_credentials) -> None:

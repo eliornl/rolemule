@@ -1977,8 +1977,11 @@ async def validate_api_key_endpoint(
 
             client = google_genai.Client(api_key=key)
             try:
-                # Sync SDK network call — keep it off the event loop.
-                models = await asyncio.to_thread(lambda: list(client.models.list()))
+                # Sync SDK network call — keep it off the event loop, bounded
+                # like the sibling httpx branches (15s).
+                models = await asyncio.wait_for(
+                    asyncio.to_thread(lambda: list(client.models.list())), timeout=15
+                )
                 if not models:
                     raise validation_error(
                         "API key appears valid but returned no models"

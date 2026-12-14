@@ -171,6 +171,12 @@ async def delete_session_checkpoints(session_ids) -> int:
     try:
         async with _open_checkpoint_saver() as saver:
             for sid in ids:
+                # Count only threads that actually existed — callers use
+                # the count to decide whether to log progress, and the
+                # paused sweep re-selects already-swept rows every cycle.
+                tup = await saver.aget_tuple({"configurable": {"thread_id": sid}})
+                if tup is None:
+                    continue
                 await saver.adelete_thread(sid)
                 deleted += 1
     except Exception as exc:
@@ -225,6 +231,14 @@ async def sweep_stale_paused_checkpoints(max_age_days: int = 90, limit: int = 10
 
     Best-effort for the periodic cleanup loop: never raises; returns the
     number of threads deleted before any failure.
+
+    ``limit`` caps actual deletions per call. Rows are deliberately left
+    untouched, so already-swept ids would be re-selected forever and
+    starve newer stale rows behind the oldest ``limit``: batches exclude
+    attempted ids and keep scanning until ``limit`` threads are deleted
+    or no stale rows remain. Each batch is revalidated (still paused,
+    still stale) immediately before deletion so a concurrent resume is
+    not deleted from under a running ``ainvoke``.
     """
     deleted = 0
     try:
@@ -232,30 +246,50 @@ async def sweep_stale_paused_checkpoints(max_age_days: int = 90, limit: int = 10
         # module otherwise avoids at import time.
         from utils.database import get_session
 
+        paused_statuses = [
+            WorkflowStatus.AWAITING_CONFIRMATION.value,
+            WorkflowStatus.ANALYSIS_COMPLETE.value,
+        ]
         cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
-        async with get_session() as db:
-            result = await db.execute(
-                select(WorkflowSessionModel.session_id)
-                .where(
-                    WorkflowSessionModel.workflow_status.in_(
-                        [
-                            WorkflowStatus.AWAITING_CONFIRMATION.value,
-                            WorkflowStatus.ANALYSIS_COMPLETE.value,
-                        ]
-                    ),
-                    WorkflowSessionModel.updated_at < cutoff,
+        attempted: list[str] = []
+        while deleted < limit and len(attempted) < 5000:
+            async with get_session() as db:
+                query = (
+                    select(WorkflowSessionModel.session_id)
+                    .where(
+                        WorkflowSessionModel.workflow_status.in_(paused_statuses),
+                        WorkflowSessionModel.updated_at < cutoff,
+                    )
+                    .order_by(WorkflowSessionModel.updated_at.asc())
+                    .limit(limit)
                 )
-                .order_by(WorkflowSessionModel.updated_at.asc())
-                .limit(limit)
+                if attempted:
+                    query = query.where(
+                        WorkflowSessionModel.session_id.not_in(attempted)
+                    )
+                result = await db.execute(query)
+                batch = [str(row[0]) for row in result.all()]
+                if not batch:
+                    break
+                # Revalidate immediately before deletion (TOCTOU guard
+                # against a resume racing this sweep).
+                recheck = await db.execute(
+                    select(WorkflowSessionModel.session_id).where(
+                        WorkflowSessionModel.session_id.in_(batch),
+                        WorkflowSessionModel.workflow_status.in_(paused_statuses),
+                        WorkflowSessionModel.updated_at < cutoff,
+                    )
+                )
+                live_ids = {str(row[0]) for row in recheck.all()}
+            attempted.extend(batch)
+            stale_ids = [sid for sid in batch if sid in live_ids]
+            if stale_ids:
+                deleted += await delete_session_checkpoints(stale_ids)
+        if deleted:
+            logger.info(
+                'Swept %s stale paused checkpoint thread(s)',
+                sanitize_log_value(deleted),
             )
-            stale_ids = [str(row[0]) for row in result.all()]
-        if stale_ids:
-            deleted = await delete_session_checkpoints(stale_ids)
-            if deleted:
-                logger.info(
-                    'Swept %s stale paused checkpoint thread(s)',
-                    sanitize_log_value(deleted),
-                )
     except Exception as exc:
         logger.warning(
             'Stale paused checkpoint sweep skipped: %s',

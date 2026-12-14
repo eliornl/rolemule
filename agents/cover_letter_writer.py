@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 LLM_TEMPERATURE: float = 0.8
 LLM_MAX_TOKENS = 2048  # Per-agent output cap (prompt-bounded output, >=3x headroom)
-LLM_TIMEOUT: int = 60  # seconds
+LLM_TIMEOUT: int = 120  # seconds; must be >= provider timeout (utils/llm/constants.py DEFAULT_TIMEOUT) — a shorter agent-layer budget converts slow successes into workflow failures
 
 # =============================================================================
 # PROMPTS

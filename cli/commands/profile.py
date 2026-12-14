@@ -12,6 +12,7 @@ from typing import Optional
 import typer
 
 from rolemule_client.errors import ApiClientError, ExitCode
+from cli.config import clear_credentials
 from cli.context import CliContext
 from cli.output import emit, emit_error, require_client
 from cli.util import filename_from_headers, payload_from_file, require_confirm
@@ -483,4 +484,7 @@ def profile_delete_account(
         data = client.profile.delete_account(password)
     except ApiClientError as exc:
         emit_error(cli_ctx, exc)
+    # Server revokes the credential on delete — drop the dead local copy
+    # instead of leaving later commands to fail auth against it.
+    clear_credentials()
     emit(cli_ctx, data, human="Account deleted.")

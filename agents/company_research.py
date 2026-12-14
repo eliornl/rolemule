@@ -842,7 +842,7 @@ class CompanyResearchAgent:
                     sanitize_log_value(company_name),
                     sanitize_log_value(shadow_decision.get("employer_type")),
                     sanitize_log_value(llm_type or "none"),
-                    shadow_decision.get("employer_type") == llm_type,
+                    sanitize_log_value(str(shadow_decision.get("employer_type") == llm_type)),
                     float(shadow_decision.get("_decision_confidence", 0.0)),
                 )
             effective_resolution = resolution or (

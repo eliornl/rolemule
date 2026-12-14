@@ -304,7 +304,12 @@ class HiringManagerAgent:
                     }
                 },
             )
-        except Exception:
+        except Exception as e:
+            logger.warning(
+                "Decision-model scoring failed; LLM evaluation stands: %s",
+                sanitize_log_value(str(e)),
+                exc_info=True,
+            )
             return None
         if not answers:
             return None

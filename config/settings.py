@@ -346,8 +346,8 @@ class Settings(BaseSettings):
     @classmethod
     def validate_gemini_api_key(cls, v):
         """Validate optional server-side Gemini API key shape (Google rotates formats)."""
-        if v is None:
-            return v
+        if v is None or not str(v).strip():
+            return None
         if not gemini_api_key_format.validate_gemini_api_key(v):
             raise ValueError(
                 "GEMINI_API_KEY appears invalid: use a Google Gemini / AI Studio API key "

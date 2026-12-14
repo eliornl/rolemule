@@ -61,6 +61,11 @@ let state = {
   refreshTimer: null
 };
 
+// In-flight token refresh (single-flight): the 55-min timer and the
+// apiCall 401-retry can overlap; both POST /refresh with the same token,
+// the first revokes it, and the second's 401 must not wipe the new token.
+let refreshInFlight = null;
+
 // =============================================================================
 // INITIALIZATION
 // =============================================================================
@@ -87,8 +92,9 @@ chrome.runtime.onStartup.addListener(async () => {
 
 
 /** Register the auth-sync content script for a LAN/custom origin at runtime
- * (manifest matches only cover localhost/*.a.run.app). Idempotent: replaces
- * any previous registration. Requires the host permission to be granted. */
+ * (static manifest content-script matches cover localhost only). Idempotent:
+ * replaces any previous registration. Requires host permission, requested
+ * at runtime via the optional host permissions. */
 async function ensureAuthSyncScript(serverBase) {
   try {
     const u = new URL(serverBase);
@@ -132,9 +138,12 @@ async function loadCredentials() {
       state.token = result[CONFIG.STORAGE_KEYS.TOKEN];
       state.user = result[CONFIG.STORAGE_KEYS.USER];
       
-      // Verify token is still valid
+      // Verify token is still valid. Tri-state: true = valid, false =
+      // rejected (401/...), null = unverifiable (network/server down).
+      // Only a definitive rejection clears the stored credential — a
+      // transient outage must not wipe a still-valid token.
       const isValid = await verifyToken();
-      if (isValid) {
+      if (isValid !== false) {
         setupTokenRefresh();
       } else {
         await clearCredentials();
@@ -211,36 +220,54 @@ async function verifyToken() {
     
     return response.ok;
   } catch (error) {
+    // Network/server unreachable: report "unknown" (null), not "invalid",
+    // so callers do not wipe a still-valid stored token on a transient outage.
     console.error('[JAA] Token verification failed:', error);
-    return false;
+    return null;
   }
 }
 
 async function refreshToken() {
   if (!state.token) return false;
-  
-  try {
-    const response = await fetch(`${CONFIG.API_BASE_URL}/auth/refresh`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${state.token}`,
-        'Content-Type': 'application/json'
+  if (refreshInFlight) return refreshInFlight;
+
+  const tokenAtStart = state.token;
+  refreshInFlight = (async () => {
+    try {
+      const response = await fetch(`${CONFIG.API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${tokenAtStart}`,
+          'Content-Type': 'application/json'
+        }
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        await saveCredentials(data.access_token, state.user);
+        console.log('[JAA] Token refreshed successfully');
+        return true;
+      } else {
+        console.warn('[JAA] Token refresh failed');
+        // Only clear if the stored token is still the one we tried to
+        // refresh — a concurrent refresh may have just saved a new one.
+        if (state.token === tokenAtStart) {
+          await clearCredentials();
+        }
+        return false;
       }
-    });
-    
-    if (response.ok) {
-      const data = await response.json();
-      await saveCredentials(data.access_token, state.user);
-      console.log('[JAA] Token refreshed successfully');
-      return true;
-    } else {
-      console.warn('[JAA] Token refresh failed, clearing credentials');
-      await clearCredentials();
+    } catch (error) {
+      // Transient network failure: keep the stored token (it may still
+      // be valid; the server being unreachable proves nothing).
+      console.error('[JAA] Token refresh error:', error);
       return false;
     }
-  } catch (error) {
-    console.error('[JAA] Token refresh error:', error);
-    return false;
+  })();
+
+  try {
+    return await refreshInFlight;
+  } finally {
+    refreshInFlight = null;
   }
 }
 
@@ -405,8 +432,16 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     // When user navigates to dashboard or profile setup (login success),
     // inject a script to grab the token from localStorage.
     const appUrl = CONFIG.APP_URL;
-    const isAppPage = tab.url.startsWith(appUrl) && 
-        (tab.url.includes('/dashboard') || tab.url.includes('/profile/setup'));
+    // Exact origin equality — a
+    // prefix check would accept lookalike hosts such as
+    // https://<app-host>.evil.example/dashboard.
+    let isAppPage = false;
+    try {
+      const tabUrl = new URL(tab.url);
+      const appOrigin = new URL(appUrl).origin;
+      isAppPage = tabUrl.origin === appOrigin &&
+        (tabUrl.pathname.startsWith('/dashboard') || tabUrl.pathname.startsWith('/profile/setup'));
+    } catch { isAppPage = false; }
     
     if (isAppPage) {
       // Check storage (not just in-memory state, since service worker may have restarted)
@@ -584,30 +619,6 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
-// =============================================================================
-// EXTERNAL MESSAGE HANDLING (from web app)
-// =============================================================================
-
-// Allow the web app to communicate with the extension
-chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
-  // Verify sender is from our app by exact origin equality (a prefix check
-  // would accept lookalike hosts such as http://localhost:8000.evil.example).
-  let senderOrigin = null;
-  try { senderOrigin = sender.url ? new URL(sender.url).origin : null; } catch { senderOrigin = null; }
-  let allowedOrigin = null;
-  try { allowedOrigin = new URL(CONFIG.APP_URL).origin; } catch { allowedOrigin = null; }
-
-  if (!allowedOrigin || senderOrigin !== allowedOrigin) {
-    sendResponse({ success: false, error: 'Unauthorized origin' });
-    return;
-  }
-  
-  handleMessage(message, sender).then(sendResponse).catch(error => {
-    sendResponse({ success: false, error: error.message });
-  });
-  
-  return true;
-});
 
 // =============================================================================
 // NOTIFICATIONS

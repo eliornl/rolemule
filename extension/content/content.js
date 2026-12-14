@@ -234,65 +234,6 @@ function observeDOMChanges() {
   });
 }
 
-// =============================================================================
-// VISUAL INDICATOR (optional)
-// =============================================================================
-
-function showExtractIndicator() {
-  // Remove existing indicator
-  const existing = document.getElementById('jaa-extract-indicator');
-  if (existing) existing.remove();
-  
-  const indicator = document.createElement('div');
-  indicator.id = 'jaa-extract-indicator';
-  indicator.innerHTML = `
-    <div style="
-      position: fixed;
-      top: 20px;
-      right: 20px;
-      background: linear-gradient(135deg, #00d4ff 0%, #7c3aed 100%);
-      color: white;
-      padding: 12px 20px;
-      border-radius: 8px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      font-size: 14px;
-      font-weight: 500;
-      box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
-      z-index: 999999;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      animation: jaaSlideIn 0.3s ease-out;
-    ">
-      <span style="font-size: 18px;">📋</span>
-      <span>Job extracted successfully!</span>
-    </div>
-    <style>
-      @keyframes jaaSlideIn {
-        from {
-          opacity: 0;
-          transform: translateX(100px);
-        }
-        to {
-          opacity: 1;
-          transform: translateX(0);
-        }
-      }
-    </style>
-  `;
-  
-  document.body.appendChild(indicator);
-  
-  // Auto-remove after 3 seconds
-  setTimeout(() => {
-    indicator.style.opacity = '0';
-    indicator.style.transition = 'opacity 0.3s ease';
-    setTimeout(() => indicator.remove(), 300);
-  }, 3000);
-}
-
-// Note: showExtractIndicator is called internally, not exposed to page context
-// to avoid triggering extension detection scripts on some websites
 
 // =============================================================================
 // AUTH SYNC (listen for login events from the web app)

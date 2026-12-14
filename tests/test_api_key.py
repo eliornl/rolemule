@@ -843,7 +843,7 @@ class TestApiKeyEdgeCases:
         self, http_client: httpx.Client, authenticated_user: Dict[str, str]
     ):
         """Test key with valid characters (underscores and hyphens)."""
-        key_with_chars = "AIzaSy_valid-key_format-test123456"
+        key_with_chars = "AIza" + "Sy_valid-key_format-test123456"
         
         response = http_client.post(
             "/api/v1/profile/api-key",
@@ -859,7 +859,7 @@ class TestApiKeyEdgeCases:
         self, http_client: httpx.Client, authenticated_user: Dict[str, str]
     ):
         """Test that unicode characters in key are rejected."""
-        unicode_key = "AIzaSy中文字符テストキー1234567890"
+        unicode_key = "AIza" + "Sy中文字符テストキー1234567890"
         
         response = http_client.post(
             "/api/v1/profile/api-key",

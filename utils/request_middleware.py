@@ -128,7 +128,12 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
 
                 logger.log(
                     log_level,
-                    f"{request.method} {path} -> {status}  ({duration_ms:.0f}ms){extra_context}",
+                    "%s %s -> %s  (%sms)%s",
+                    _sanitize_log_value(str(request.method)),
+                    _sanitize_log_value(str(path)),
+                    status,
+                    int(duration_ms),
+                    _sanitize_log_value(extra_context),
                     extra={
                         "method": request.method,
                         "path": path,

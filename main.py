@@ -173,9 +173,9 @@ async def _cleanup_orphaned_sessions() -> None:
     after 1 hour.
     """
     from datetime import timedelta
-    from sqlalchemy import and_, select, update
+    from sqlalchemy import and_, delete, select, update
     from utils.database import get_session
-    from models.database import ApplicationStatus, JobApplication, WorkflowSession
+    from models.database import ApplicationStatus, JobApplication, RevokedToken, WorkflowSession
     from workflows.job_application_workflow import (
         delete_session_checkpoints,
         sweep_stale_paused_checkpoints,
@@ -268,6 +268,25 @@ async def _cleanup_orphaned_sessions() -> None:
     # analysis_complete) older than 90 days lose their checkpoint thread;
     # the DB row stays, so resume re-seeds from it. Never raises.
     await sweep_stale_paused_checkpoints()
+
+    # Prune expired durable JWT blocklist rows (one per logout/refresh):
+    # past-neutral rows revoke nothing but would otherwise grow forever.
+    try:
+        async with get_session() as db:
+            result = await db.execute(
+                delete(RevokedToken).where(RevokedToken.expires_at <= now)
+            )
+            if result.rowcount:
+                logger.debug(
+                    'Pruned %s expired revoked-token row(s)',
+                    sanitize_log_value(result.rowcount),
+                )
+    except Exception as exc:
+        logger.warning(
+            'Expired revoked-token pruning skipped: %s',
+            sanitize_log_value(exc),
+            exc_info=True,
+        )
 
 
 async def _periodic_cleanup_loop() -> None:

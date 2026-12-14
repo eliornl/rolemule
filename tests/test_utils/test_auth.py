@@ -192,6 +192,8 @@ async def test_get_current_user_uses_header_when_no_query_token(mock_redis) -> N
     mock_result.scalar_one_or_none.return_value = user
     db = AsyncMock()
     db.execute = AsyncMock(return_value=mock_result)
+    # _is_token_revoked now falls back through the caller session.
+    db.get = AsyncMock(return_value=None)
 
     token = create_access_token({"sub": str(uid), "email": "ok@example.com"})
     req = _make_request()
@@ -672,12 +674,13 @@ async def test_db_user_tokens_valid_after_paths() -> None:
     """Invalid UUID short-circuits to None; a valid UUID reads the column."""
     from utils.auth import _db_user_tokens_valid_after
 
-    assert await _db_user_tokens_valid_after("not-a-uuid") is None
+    with pytest.raises(LookupError):
+        await _db_user_tokens_valid_after("not-a-uuid")
 
     expected = datetime.now(timezone.utc)
     session = MagicMock()
     session.execute = AsyncMock(
-        return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=expected))
+        return_value=MagicMock(first=MagicMock(return_value=(expected,)))
     )
 
     @asynccontextmanager
@@ -688,10 +691,54 @@ async def test_db_user_tokens_valid_after_paths() -> None:
         assert await _db_user_tokens_valid_after(str(uuid.uuid4())) is expected
 
 
+@pytest.mark.asyncio
+async def test_db_user_tokens_valid_after_real_db() -> None:
+    """Unmocked: reads users.tokens_valid_after from the real test DB;
+    a user row that exists with no invalidation returns None, a missing
+    user raises LookupError (WS rejects those tokens)."""
+    from sqlalchemy import delete
+
+    from models.database import User
+    from tests.test_api.conftest import _NullSessionLocal
+    from utils.auth import _db_user_tokens_valid_after
+
+    uid = uuid.uuid4()
+    tva = datetime.now(timezone.utc) - timedelta(hours=1)
+    async with _NullSessionLocal() as db:
+        db.add(
+            User(
+                id=uid,
+                email=f"tva-{uid.hex[:8]}@example.com",
+                password_hash="$2b$12$placeholder",
+                auth_method="local",
+                full_name="TVA Test",
+                profile_completed=True,
+                tokens_valid_after=tva,
+            )
+        )
+        await db.commit()
+    try:
+        with patch("utils.auth.get_session", _null_get_session):
+            got = await _db_user_tokens_valid_after(str(uid))
+            assert got is not None
+            got_ts = int(
+                (got if got.tzinfo else got.replace(tzinfo=timezone.utc)).timestamp()
+            )
+            assert got_ts == int(tva.timestamp())
+            with pytest.raises(LookupError):
+                await _db_user_tokens_valid_after(str(uuid.uuid4()))
+    finally:
+        async with _NullSessionLocal() as db:
+            await db.execute(delete(User).where(User.id == uid))
+            await db.commit()
+
+
 def test_token_predates_valid_after_non_datetime() -> None:
     from utils.auth import _token_predates_valid_after
 
-    assert _token_predates_valid_after(100, "2026-01-01") is False
+    # Fail closed: an existing-but-unparseable invalidation point rejects.
+    assert _token_predates_valid_after(100, "2026-01-01") is True
+    assert _token_predates_valid_after("abc", datetime.now(timezone.utc)) is True
     assert _token_predates_valid_after(100, None) is False
     assert _token_predates_valid_after(None, datetime.now(timezone.utc)) is False
     assert (

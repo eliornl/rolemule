@@ -177,6 +177,38 @@ async def test_sweep_respects_limit_and_max_age(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_sweep_skips_already_swept_rows_past_limit(tmp_path, monkeypatch):
+    """Starvation regression: DB rows are untouched by a sweep, so the
+    oldest stale rows are re-selected every cycle. With limit=1 and the
+    oldest row's thread already gone, the sweep must move past it and
+    delete the next stale thread instead of no-op'ing forever."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    monkeypatch.setenv("ROLEMULE_DATA_DIR", str(data_dir))
+    checkpoint_file = data_dir / "checkpoints.db"
+
+    now = datetime.now(timezone.utc)
+    user_id = uuid.uuid4()
+    already_swept = str(uuid.uuid4())  # oldest, thread already deleted
+    still_live = str(uuid.uuid4())  # newer, thread exists
+    rows = [
+        (already_swept, "awaiting_confirmation", now - timedelta(days=100)),
+        (still_live, "awaiting_confirmation", now - timedelta(days=95)),
+    ]
+    await _create_thread(checkpoint_file, still_live)
+
+    await _seed_rows(user_id, rows)
+    try:
+        with patch("utils.database.get_session", _real_session):
+            deleted = await sweep_stale_paused_checkpoints(limit=1)
+
+        assert deleted == 1
+        assert not await _thread_exists(checkpoint_file, still_live)
+    finally:
+        await _cleanup_rows(user_id, [r[0] for r in rows])
+
+
+@pytest.mark.asyncio
 async def test_sweep_never_raises_on_db_error():
     def _boom():
         raise RuntimeError("db down")

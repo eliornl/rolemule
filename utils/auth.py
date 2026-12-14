@@ -51,26 +51,39 @@ def _token_predates_valid_after(iat: Any, tokens_valid_after: Any) -> bool:
     """
     if iat is None or tokens_valid_after is None:
         return False
+    # Fail closed on malformed claims: an invalidation point that exists
+    # but cannot be parsed must reject, never silently accept. (Server-
+    # issued tokens/store values are always well-formed; this guards the
+    # WS verifier, which calls this outside a try block.)
     if not isinstance(tokens_valid_after, datetime):
-        return False
-    return int(iat) < int(_as_aware_utc(tokens_valid_after).timestamp())
+        return True
+    try:
+        iat_ts = int(iat)
+    except (TypeError, ValueError):
+        return True
+    return iat_ts < int(_as_aware_utc(tokens_valid_after).timestamp())
 
 
 async def _db_user_tokens_valid_after(user_id: str) -> Optional[datetime]:
     """Fetch ``users.tokens_valid_after`` in its own session.
 
-    Returns None when the user does not exist (or the id is not a UUID).
-    DB exceptions propagate — callers fail closed.
+    Returns None when the user exists but was never invalidated. Raises
+    LookupError when the user does not exist (or the id is not a UUID) so
+    callers can reject tokens for missing users, matching the HTTP
+    validator. DB exceptions propagate — callers fail closed.
     """
     try:
         uid = uuid.UUID(str(user_id))
-    except (ValueError, TypeError):
-        return None
+    except (ValueError, TypeError) as e:
+        raise LookupError(f"invalid user id: {user_id!s:.8}") from e
     async with get_session() as db:
         result = await db.execute(
             select(User.tokens_valid_after).where(User.id == uid)
         )
-        return result.scalar_one_or_none()
+        row = result.first()
+        if row is None:
+            raise LookupError(f"user not found: {user_id!s:.8}")
+        return row[0]
 
 # =============================================================================
 # AUTHENTICATION DEPENDENCIES
@@ -446,7 +459,7 @@ async def invalidate_all_user_tokens(user_id: str) -> bool:
     return False
 
 
-async def _is_token_revoked(jti: str) -> bool:
+async def _is_token_revoked(jti: str, db: Optional[AsyncSession] = None) -> bool:
     """
     Check whether a token JTI is in the blocklist.
 
@@ -459,6 +472,9 @@ async def _is_token_revoked(jti: str) -> bool:
 
     Args:
         jti: The JWT ID to look up.
+        db: Optional caller session for the DB fallback (HTTP validator
+            passes its request session to avoid a second checkout on the
+            cache-miss path). None opens a dedicated session (WS path).
 
     Returns:
         True if the token has been revoked (or a store is unreachable), False otherwise.
@@ -478,8 +494,11 @@ async def _is_token_revoked(jti: str) -> bool:
         return True
 
     try:
-        async with get_session() as db:
+        if db is not None:
             row = await db.get(RevokedToken, jti)
+        else:
+            async with get_session() as fallback_db:
+                row = await fallback_db.get(RevokedToken, jti)
         if row is None:
             return False
         if _as_aware_utc(row.expires_at) <= datetime.now(timezone.utc):
@@ -531,7 +550,7 @@ async def _validate_jwt_token(
 
         # Check revocation blocklist
         jti: Optional[str] = payload.get("jti")
-        if jti and await _is_token_revoked(jti):
+        if jti and await _is_token_revoked(jti, db):
             logger.warning("Rejected revoked token (jti=%s)", sanitize_log_value(sanitize_log_value(jti)[:8] if jti else "?"))
             return None
 

@@ -35,6 +35,59 @@ def test_login_saves_credentials(invoke, rolemule_home) -> None:
     assert creds.access_token == "jwt.login.token"
 
 
+def test_login_output_omits_access_token(invoke, rolemule_home) -> None:
+    mock_client = MagicMock()
+    mock_client.auth.login.return_value = {
+        "access_token": "jwt.login.token",
+        "token_type": "bearer",
+        "expires_in": 3600,
+        "user": {"email": "user@example.com"},
+        "profile_completed": True,
+    }
+
+    with patch("cli.commands.auth.make_client", return_value=mock_client):
+        with patch("cli.commands.auth.getpass.getpass", return_value="secret"):
+            with patch("cli.commands.auth._require_tty_for_secret"):
+                result = invoke(
+                    "--format",
+                    "json",
+                    "auth",
+                    "login",
+                    "--email",
+                    "user@example.com",
+                )
+    assert result.exit_code == 0, result.output
+    # Persisted to the 0600 file, never echoed to stdout.
+    assert load_credentials().access_token == "jwt.login.token"
+    assert "jwt.login.token" not in result.stdout
+    assert "access_token" not in json.loads(result.stdout)
+
+
+def test_change_password_persists_fresh_token(invoke, write_credentials) -> None:
+    """Server invalidates all tokens and returns a fresh access_token —
+    the CLI must store it (the old credential is revoked) and not echo it."""
+    write_credentials("old.jwt.token")
+    mock_client = MagicMock()
+    mock_client.auth.change_password.return_value = {
+        "access_token": "fresh.jwt.token",
+        "token_type": "bearer",
+        "expires_in": 3600,
+        "message": "Password changed",
+    }
+
+    with patch("cli.commands.auth.make_client", return_value=mock_client):
+        with patch(
+            "cli.commands.auth.getpass.getpass",
+            side_effect=["current-pw", "new-pw", "new-pw"],
+        ):
+            with patch("cli.commands.auth._require_tty_for_secret"):
+                result = invoke("--format", "json", "auth", "change-password")
+    assert result.exit_code == 0, result.output
+    assert load_credentials().access_token == "fresh.jwt.token"
+    assert "fresh.jwt.token" not in result.stdout
+    assert json.loads(result.stdout)["message"] == "Password changed"
+
+
 def test_register_does_not_save_token(invoke, rolemule_home) -> None:
     mock_client = MagicMock()
     mock_client.auth.register.return_value = {

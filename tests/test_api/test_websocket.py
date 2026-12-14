@@ -247,6 +247,24 @@ class TestVerifyWebsocketToken:
         assert payload is not None
 
     @pytest.mark.asyncio
+    async def test_db_missing_user_rejects_token(self):
+        # Parity with HTTP: a validly-signed token whose user does not
+        # exist (deleted account) must not hold a WS connection.
+        uid = str(uuid.uuid4())
+        token = _valid_token(uid)
+        mock_redis = AsyncMock()
+        mock_redis.get = AsyncMock(return_value=None)
+        with (
+            patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
+            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=mock_redis)),
+            patch(
+                "utils.auth._db_user_tokens_valid_after",
+                AsyncMock(side_effect=LookupError("user not found")),
+            ),
+        ):
+            assert await verify_websocket_token(token) is None
+
+    @pytest.mark.asyncio
     async def test_db_invalidation_check_fails_closed_on_error(self):
         uid = str(uuid.uuid4())
         token = _valid_token(uid)

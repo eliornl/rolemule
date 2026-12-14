@@ -49,9 +49,11 @@ def login(
         emit_error(cli_ctx, exc)
 
     persist_auth_response(data, email_hint=email)
+    # Never echo the access token to stdout — it is already persisted to
+    # the 0600 credentials file (refresh strips it the same way).
     emit(
         cli_ctx,
-        data,
+        {k: v for k, v in data.items() if k != "access_token"},
         human=f"Logged in as {data.get('user', {}).get('email', email)}",
     )
 
@@ -126,7 +128,7 @@ def register(
     full_name: Optional[str] = typer.Option(None, "--name", prompt="Full name"),
     email: Optional[str] = typer.Option(None, "--email", "-e", prompt="Email"),
 ) -> None:
-    """Register a new account (verify email before logging in)."""
+    """Register a new account (local accounts are login-ready immediately)."""
     cli_ctx: CliContext = ctx.obj
     _require_tty_for_secret("register")
     password = getpass.getpass("Password: ")
@@ -137,18 +139,20 @@ def register(
     except ApiClientError as exc:
         emit_error(cli_ctx, exc)
 
-    # Do not persist register token — only verify-code/login should save credentials.
+    # Do not persist the register token (docs/cli-reference.md canonical:
+    # run `auth login` afterwards). The returned token is login-ready
+    # immediately — there is no email-verification step in local auth.
     emit(
         cli_ctx,
         {
             "registered": True,
             "email": email,
             "message": data.get("message"),
-            "next_step": "rolemule auth verify-code",
+            "next_step": "rolemule auth login",
         },
         human=(
             f"Account created for {email}. "
-            "Check your email for the verification code, then run: rolemule auth verify-code"
+            "Log in to save your session: rolemule auth login"
         ),
     )
 
@@ -182,7 +186,15 @@ def change_password(ctx: typer.Context) -> None:
         data = client.auth.change_password(current, new_pw, confirm)
     except ApiClientError as exc:
         emit_error(cli_ctx, exc)
-    emit(cli_ctx, data, human=data.get("message", "Password changed."))
+    # The server invalidates all existing tokens and returns a fresh
+    # access_token — persist it, or the stored (now-revoked) credential
+    # 401s every later command with no explanation. Never echo it either.
+    persist_auth_response(data)
+    emit(
+        cli_ctx,
+        {k: v for k, v in data.items() if k != "access_token"},
+        human=data.get("message", "Password changed."),
+    )
 
 
 @token_app.command("set")

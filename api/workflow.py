@@ -689,6 +689,10 @@ async def start_workflow(
 ) -> WorkflowStartResponse:
     """Start a new job application workflow with rate limiting."""
     user_id = None
+    # Only the request that actually acquired the creation lock may delete
+    # it — a concurrent request rejected by the lock must not release the
+    # legitimate holder's lock from its error handler.
+    _wf_lock_acquired = False
     try:
         user_id = get_user_uuid(current_user)
         
@@ -716,6 +720,7 @@ async def start_workflow(
             if _wf_rc:
                 _lock_key = f"workflow_creating:{user_id}"
                 _acquired = await _wf_rc.set(_lock_key, "1", nx=True, ex=10)
+                _wf_lock_acquired = bool(_acquired)
                 if not _acquired:
                     raise rate_limit_error("A workflow is already being created. Please wait a moment.", retry_after=10)
         except _APIError:
@@ -871,7 +876,7 @@ async def start_workflow(
             try:
                 from utils.local_kv import get_redis_client as _dup_wf_rc
                 _dwrc = await _dup_wf_rc()
-                if _dwrc:
+                if _dwrc and _wf_lock_acquired:
                     await _dwrc.delete(f"workflow_creating:{user_id}")
             except Exception:
                 logger.debug(
@@ -949,7 +954,7 @@ async def start_workflow(
         try:
             from utils.local_kv import get_redis_client as _get_wf_rc2
             _wf_rc2 = await _get_wf_rc2()
-            if _wf_rc2:
+            if _wf_rc2 and _wf_lock_acquired:
                 await _wf_rc2.delete(f"workflow_creating:{user_id}")
         except Exception:
             logger.debug("Failed to release workflow creation lock (will auto-expire in 10s)", exc_info=True)
@@ -967,7 +972,7 @@ async def start_workflow(
         try:
             from utils.local_kv import get_redis_client as _get_wf_rc4
             _wf_rc4 = await _get_wf_rc4()
-            if _wf_rc4 and user_id:
+            if _wf_rc4 and user_id and _wf_lock_acquired:
                 await _wf_rc4.delete(f"workflow_creating:{user_id}")
         except Exception:
             logger.debug("Failed to release workflow creation lock on validation error (will auto-expire in 10s)", exc_info=True)
@@ -977,7 +982,7 @@ async def start_workflow(
         try:
             from utils.local_kv import get_redis_client as _get_wf_rc3
             _wf_rc3 = await _get_wf_rc3()
-            if _wf_rc3 and user_id:
+            if _wf_rc3 and user_id and _wf_lock_acquired:
                 await _wf_rc3.delete(f"workflow_creating:{user_id}")
         except Exception:
             logger.debug("Failed to release workflow creation lock during error cleanup", exc_info=True)

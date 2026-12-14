@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 LLM_TEMPERATURE: float = 0.7
 LLM_MAX_TOKENS: int = 8192
-LLM_TIMEOUT: float = 90.0  # Longer timeout for detailed analysis
+LLM_TIMEOUT: float = 120.0  # seconds; must be >= provider timeout (utils/llm/constants.py DEFAULT_TIMEOUT) — a shorter agent-layer budget converts slow successes into workflow failures
 
 # =============================================================================
 # PROMPTS
@@ -359,7 +359,7 @@ class ResumeAdvisorAgent:
         except asyncio.TimeoutError:
             # Timeouts hard-fail (workflow error path), unlike filtered/
             # parse responses which return labeled degraded fallbacks.
-            logger.error("LLM request timed out")
+            logger.error("LLM request timed out", exc_info=True)
             raise
         except Exception as e:
             logger.error("LLM request failed: %s", sanitize_log_value(str(e)), exc_info=True)

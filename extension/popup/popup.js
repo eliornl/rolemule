@@ -625,11 +625,13 @@ async function loadStoredCredentials() {
       state.token = result[CONFIG.STORAGE_KEYS.TOKEN];
       state.user = result[CONFIG.STORAGE_KEYS.USER] || null;
 
-      // Verify token is still valid
+      // Verify token is still valid. Tri-state: true = valid, false =
+      // rejected (401/...), null = unverifiable (network/server down).
+      // Only a definitive rejection clears the stored credential.
       const isValid = await verifyToken();
-      state.isAuthenticated = isValid;
+      state.isAuthenticated = isValid === true;
 
-      if (!isValid) {
+      if (isValid === false) {
         await clearCredentials();
       }
     }
@@ -662,8 +664,10 @@ async function verifyToken() {
 
     return response.ok;
   } catch (error) {
+    // Network/server unreachable: "unknown" (null), not "invalid" — the
+    // caller must not wipe a still-valid stored token on a transient outage.
     console.error('Token verification failed:', error);
-    return false;
+    return null;
   }
 }
 
@@ -975,7 +979,7 @@ async function matchFormToProfile() {
       }
       if (ashbyResumeUploadFailed) {
         showToast(
-          'Profile fields filled. Ashby could not save the resume on their servers (502). Click Replace and choose your PDF again, or try later.',
+          'Profile fields filled. The site could not save the resume. Click Replace and choose your PDF again, or try later.',
           'info',
           12000
         );

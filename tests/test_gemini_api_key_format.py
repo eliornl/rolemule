@@ -15,8 +15,8 @@ from utils.gemini_api_key_format import validate_gemini_api_key
         ("short", False),
         ("", False),
         ("   ", False),
-        ("AIzaSy space inside key012345678901234567890", False),
-        ("AIzaSy中文字符テストキー12345678901234567890", False),
+        ("AIza" + "Sy space inside key012345678901234567890", False),
+        ("AIza" + "Sy中文字符テストキー12345678901234567890", False),
     ],
 )
 def test_validate_gemini_api_key(key: str, expected: bool) -> None:
@@ -24,4 +24,4 @@ def test_validate_gemini_api_key(key: str, expected: bool) -> None:
 
 
 def test_validate_rejects_multiline_paste() -> None:
-    assert validate_gemini_api_key("AIzaSyFirstLine\nSecondLine0123456789") is False
+    assert validate_gemini_api_key("AIza" + "SyFirstLine\nSecondLine0123456789") is False

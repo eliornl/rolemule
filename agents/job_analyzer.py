@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 from utils.text_processing import clean_text, strip_job_boilerplate
 from workflows.state_schema import WorkflowContext, WorkflowState, InputMethod, JobAnalysisResult
+from utils.llm.errors import LLMError
 from utils.llm_parsing import parse_json_from_llm_response
 from utils.llm_preferences import resolve_llm_context
 from utils.logging_config import sanitize_log_value
@@ -683,6 +684,11 @@ class JobAnalyzerAgent:
         except ValueError:
             # Already a clean validation message (e.g. no JSON); don't
             # double-wrap it or mask its type for downstream error mapping.
+            raise
+        except (LLMError, asyncio.TimeoutError):
+            # Provider/timeout errors keep their type for downstream
+            # user-facing mapping (user_facing_message_from_llm_exception
+            # branches on LLMError status/provider).
             raise
         except Exception as e:
             raise ValueError(f"AI extraction failed: {str(e)}") from e

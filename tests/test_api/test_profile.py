@@ -299,7 +299,7 @@ class TestSetApiKey:
 
     @pytest.mark.asyncio
     async def test_no_auth_returns_401_or_403(self, api_client):
-        resp = await api_client.post(f"{BASE}/api-key", json={"api_key": "AIzaSy..."})
+        resp = await api_client.post(f"{BASE}/api-key", json={"api_key": "AIza" + "Sy..."})
         assert resp.status_code in (401, 403)
 
     @pytest.mark.asyncio

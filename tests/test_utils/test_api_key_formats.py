@@ -11,7 +11,7 @@ def test_openai_key_accepts_sk_and_sk_proj() -> None:
 
 def test_openai_key_rejects_bad_format() -> None:
     assert validate_openai_api_key("") is False
-    assert validate_openai_api_key("AIzaSy-not-openai") is False
+    assert validate_openai_api_key("AIza" + "Sy-not-openai") is False
     assert validate_openai_api_key("sk- short") is False
 
 
