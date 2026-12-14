@@ -9,8 +9,26 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.database import User, UserWorkflowPreferences
-from utils.error_responses import no_api_key_error, not_found_error
+from utils.error_responses import no_api_key_error, not_found_error, validation_error
 from utils.llm.availability import UserLLMContext, resolve_user_llm_context
+
+
+def get_user_uuid(current_user) -> UUID:
+    """Extract the authenticated user's UUID from a token payload dict.
+
+    Canonical replacement for the per-module ``_get_user_uuid`` copies:
+    accepts ``id`` or ``_id``, converts strings, and raises
+    ``validation_error`` when missing/malformed.
+    """
+    user_id = current_user.get("id") or current_user.get("_id")
+    if not user_id:
+        raise validation_error("Invalid user session. Please login again.")
+    if isinstance(user_id, str):
+        try:
+            return UUID(user_id)
+        except ValueError:
+            raise validation_error("Invalid user ID format.")
+    return user_id
 
 
 async def require_user_llm_context(

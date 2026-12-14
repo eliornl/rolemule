@@ -40,6 +40,7 @@ from api.extension_autofill_rules import (
 )
 from models.database import User, UserProfile as UserProfileModel, UserResumeAsset
 from utils.auth import get_current_user_with_complete_profile
+from utils.llm_context import get_user_uuid
 from utils.cache import (
     cache_tool_result,
     check_rate_limit_with_headers,
@@ -134,32 +135,6 @@ Rules:
 # =============================================================================
 # HELPERS
 # =============================================================================
-
-
-def _get_user_uuid(current_user: Dict[str, Any]) -> uuid.UUID:
-    uid = current_user.get("id") or current_user.get("_id")
-    if isinstance(uid, str):
-        return uuid.UUID(uid)
-    return uid
-
-
-async def _get_user_api_key(db: AsyncSession, user_id: uuid.UUID) -> Optional[str]:
-    try:
-        from utils.llm_context import require_user_llm_context
-
-        _u, ctx, _p = await require_user_llm_context(db, user_id)
-        return ctx.user_api_key
-    except Exception as e:
-        from utils.error_responses import APIError
-
-        if isinstance(e, APIError) and getattr(e, "error_code", None) and getattr(e.error_code, "value", e.error_code) == "CFG_6001":
-            return None
-        logger.warning(
-            'Failed to resolve user API key for autofill: %s',
-            sanitize_log_value(e),
-            exc_info=True,
-        )
-    return None
 
 
 async def _llm_ready(db: AsyncSession, user_id: uuid.UUID) -> bool:
@@ -390,7 +365,7 @@ async def map_form_fields_to_profile(
 
     The extension must show a preview and obtain user confirmation before writing DOM values.
     """
-    user_id = _get_user_uuid(current_user)
+    user_id = get_user_uuid(current_user)
 
     rate_cap = _autofill_rate_limit()
     rate = await check_rate_limit_with_headers(

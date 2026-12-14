@@ -128,7 +128,6 @@ def _api_key_patches():
     """Context managers that make the server think LLM credentials are available."""
     return [
         patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-        patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
         patch("api.tools._resolve_llm", AsyncMock(return_value=_ready_llm_ctx())),
         patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)),
         patch("api.tools.cache_tool_result", AsyncMock(return_value=None)),
@@ -146,7 +145,6 @@ class TestThankYouNote:
     @pytest.mark.asyncio
     async def test_happy_path_returns_200(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.thank_you_writer.ThankYouWriterAgent.generate",
@@ -176,8 +174,7 @@ class TestThankYouNote:
 
     @pytest.mark.asyncio
     async def test_missing_company_and_job_title_returns_400(self, authed_client):
-        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)):
             resp = await authed_client.post(
                 f"{BASE}/thank-you",
                 json={"interviewer_name": "Sarah", "interview_type": "technical"},
@@ -211,7 +208,6 @@ class TestThankYouNote:
     async def test_cache_hit_skips_agent(self, authed_client):
         """When a cached result exists, the agent should not be called."""
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result",
                    AsyncMock(return_value=THANK_YOU_RESULT)), \
              patch("agents.thank_you_writer.ThankYouWriterAgent.generate",
@@ -236,7 +232,6 @@ class TestRejectionAnalysis:
     @pytest.mark.asyncio
     async def test_happy_path_returns_200(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze",
@@ -252,7 +247,6 @@ class TestRejectionAnalysis:
     async def test_follow_up_subject_and_body_reach_response(self, authed_client):
         """Agent emits subject/body separately; API must not drop them."""
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze",
@@ -276,7 +270,6 @@ class TestRejectionAnalysis:
         cache_mock = AsyncMock(return_value=None)
         filtered_result = {**REJECTION_RESULT, "filtered": True, "filter_message": "blocked"}
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", cache_mock), \
              patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze",
@@ -298,8 +291,7 @@ class TestRejectionAnalysis:
 
     @pytest.mark.asyncio
     async def test_missing_rejection_email_returns_422(self, authed_client):
-        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)):
             resp = await authed_client.post(
                 f"{BASE}/rejection-analysis",
                 json={"job_title": "Engineer"},  # missing rejection_email
@@ -329,7 +321,6 @@ class TestReferenceRequest:
     @pytest.mark.asyncio
     async def test_happy_path_returns_200(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.reference_request_writer.ReferenceRequestWriterAgent.generate",
@@ -351,8 +342,7 @@ class TestReferenceRequest:
 
     @pytest.mark.asyncio
     async def test_missing_fields_returns_422(self, authed_client):
-        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)):
             resp = await authed_client.post(
                 f"{BASE}/reference-request",
                 json={"reference_name": "Bob"},  # missing reference_relationship
@@ -387,7 +377,6 @@ class TestJobComparison:
     @pytest.mark.asyncio
     async def test_happy_path_two_jobs_returns_200(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.job_comparison.JobComparisonAgent.compare",
@@ -400,8 +389,7 @@ class TestJobComparison:
 
     @pytest.mark.asyncio
     async def test_one_job_returns_400_or_422(self, authed_client):
-        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)):
             resp = await authed_client.post(
                 f"{BASE}/job-comparison",
                 json={"jobs": [{"title": "Engineer", "company": "Co"}]},
@@ -460,7 +448,6 @@ class TestFollowUpGenerator:
     @pytest.mark.asyncio
     async def test_happy_path_returns_200(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.followup_generator.FollowUpGeneratorAgent.generate",
@@ -486,8 +473,7 @@ class TestFollowUpGenerator:
 
     @pytest.mark.asyncio
     async def test_invalid_stage_returns_400_or_422(self, authed_client):
-        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)):
             resp = await authed_client.post(
                 f"{BASE}/followup",
                 json={"stage": "INVALID_STAGE", "company_name": "Co", "job_title": "Dev"},
@@ -517,7 +503,6 @@ class TestSalaryCoach:
     @pytest.mark.asyncio
     async def test_happy_path_returns_200(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.salary_coach.SalaryCoachAgent.generate_strategy",
@@ -543,8 +528,7 @@ class TestSalaryCoach:
 
     @pytest.mark.asyncio
     async def test_missing_offered_salary_returns_422(self, authed_client):
-        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)):
+        with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)):
             resp = await authed_client.post(
                 f"{BASE}/salary-coach",
                 json={"job_title": "Dev", "company_name": "Co"},
@@ -606,10 +590,10 @@ class TestToolsHelpers:
     """Private helpers in api/tools.py."""
 
     def test_get_user_uuid_accepts_uuid_object(self):
-        from api.tools import _get_user_uuid
+        from utils.llm_context import get_user_uuid
 
         uid = uuid.uuid4()
-        assert _get_user_uuid({"id": uid}) == uid
+        assert get_user_uuid({"id": uid}) == uid
 
     @pytest.mark.asyncio
     async def test_get_application_context_returns_none_for_bad_id(self):
@@ -618,13 +602,6 @@ class TestToolsHelpers:
         mock_db = AsyncMock()
         assert await _get_application_context(mock_db, uuid.uuid4(), "not-a-uuid") is None
 
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_decrypt_failure(self):
-        from api.tools import _get_user_api_key
-
-        mock_db = AsyncMock()
-        mock_db.execute = AsyncMock(side_effect=RuntimeError("fail"))
-        assert await _get_user_api_key(mock_db, uuid.uuid4()) is None
 
 
 class TestCareerToolsCacheAndContext:
@@ -633,7 +610,6 @@ class TestCareerToolsCacheAndContext:
     @pytest.mark.asyncio
     async def test_thank_you_cache_hit_skips_agent(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=THANK_YOU_RESULT)), \
              patch("agents.thank_you_writer.ThankYouWriterAgent.generate", AsyncMock()) as agent:
             resp = await authed_client.post(
@@ -660,7 +636,6 @@ class TestCareerToolsCacheAndContext:
     @pytest.mark.asyncio
     async def test_rejection_analysis_cache_hit(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=REJECTION_RESULT)), \
              patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze", AsyncMock()) as agent:
             resp = await authed_client.post(
@@ -673,7 +648,6 @@ class TestCareerToolsCacheAndContext:
     @pytest.mark.asyncio
     async def test_reference_request_cache_hit(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=REFERENCE_RESULT)), \
              patch("agents.reference_request_writer.ReferenceRequestWriterAgent.generate", AsyncMock()) as agent:
             resp = await authed_client.post(
@@ -691,7 +665,6 @@ class TestCareerToolsCacheAndContext:
     @pytest.mark.asyncio
     async def test_job_comparison_with_user_context_and_cache(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=JOB_COMPARISON_RESULT)), \
              patch("agents.job_comparison.JobComparisonAgent.compare", AsyncMock()) as agent:
             resp = await authed_client.post(
@@ -715,7 +688,6 @@ class TestCareerToolsCacheAndContext:
     @pytest.mark.asyncio
     async def test_followup_cache_hit(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=FOLLOWUP_RESULT)), \
              patch("agents.followup_generator.FollowUpGeneratorAgent.generate", AsyncMock()) as agent:
             resp = await authed_client.post(
@@ -787,7 +759,6 @@ class TestCareerToolsCacheAndContext:
         }
 
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=salary_with_profile)):
             resp = await authed_client_with_user.post(
                 f"{BASE}/salary-coach",
@@ -803,7 +774,6 @@ class TestCareerToolsCacheAndContext:
     @pytest.mark.asyncio
     async def test_thank_you_internal_error(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("agents.thank_you_writer.ThankYouWriterAgent.generate", AsyncMock(side_effect=RuntimeError("boom"))):
             resp = await authed_client.post(
@@ -851,7 +821,6 @@ class TestCareerToolsAgentPaths:
             await db.commit()
 
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.thank_you_writer.ThankYouWriterAgent.generate",
@@ -893,7 +862,6 @@ class TestCareerToolsAgentPaths:
             ],
         }
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.job_comparison.JobComparisonAgent.compare",
@@ -913,7 +881,6 @@ class TestCareerToolsAgentPaths:
     @pytest.mark.asyncio
     async def test_salary_coach_agent_path_builds_nested_response(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.salary_coach.SalaryCoachAgent.generate_strategy",
@@ -933,7 +900,6 @@ class TestCareerToolsAgentPaths:
     @pytest.mark.asyncio
     async def test_followup_agent_path(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.followup_generator.FollowUpGeneratorAgent.generate",
@@ -947,7 +913,6 @@ class TestCareerToolsAgentPaths:
     @pytest.mark.asyncio
     async def test_rejection_analysis_agent_path(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze",
@@ -1026,7 +991,6 @@ class TestToolsBranchCoverage:
     @pytest.mark.asyncio
     async def test_rejection_agent_failure_500(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze",
@@ -1050,7 +1014,6 @@ class TestToolsBranchCoverage:
     @pytest.mark.asyncio
     async def test_job_comparison_value_error_422(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.job_comparison.JobComparisonAgent.compare",
@@ -1090,18 +1053,6 @@ class TestToolsBranchCoverage:
 
 
 class TestToolsBranchCoverage2:
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_success_and_fallback(self):
-        from api.tools import _get_user_api_key
-
-        ctx = MagicMock(user_api_key="sekrit")
-        with patch("api.tools._resolve_llm", AsyncMock(return_value=ctx)):
-            assert await _get_user_api_key(AsyncMock(), uuid.uuid4()) == "sekrit"
-        with patch(
-            "api.tools._resolve_llm",
-            AsyncMock(side_effect=RuntimeError("ctx boom")),
-        ):
-            assert await _get_user_api_key(AsyncMock(), uuid.uuid4()) is None
 
     @pytest.mark.asyncio
     async def test_check_api_key_available_success(self):
@@ -1114,7 +1065,6 @@ class TestToolsBranchCoverage2:
     @pytest.mark.asyncio
     async def test_rejection_with_application_context(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch(
@@ -1138,7 +1088,6 @@ class TestToolsBranchCoverage2:
     @pytest.mark.asyncio
     async def test_reference_agent_failure_500(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.reference_request_writer.ReferenceRequestWriterAgent.generate",
@@ -1165,7 +1114,6 @@ class TestToolsBranchCoverage2:
     @pytest.mark.asyncio
     async def test_job_comparison_generic_failure_500(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.job_comparison.JobComparisonAgent.compare",
@@ -1196,7 +1144,6 @@ class TestToolsBranchCoverage2:
     @pytest.mark.asyncio
     async def test_salary_generic_failure_500(self, authed_client):
         with patch("api.tools._check_api_key_available", AsyncMock(return_value=True)), \
-             patch("api.tools._get_user_api_key", AsyncMock(return_value=None)), \
              patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)), \
              patch("api.tools.cache_tool_result", AsyncMock(return_value=None)), \
              patch("agents.salary_coach.SalaryCoachAgent.generate_strategy",
@@ -1213,16 +1160,6 @@ class TestToolsBranchCoverage2:
 
 
 class TestToolsBranchCoverage3:
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_cfg6001_returns_none(self):
-        from api.tools import _get_user_api_key
-        from utils.error_responses import no_api_key_error
-
-        with patch(
-            "api.tools._resolve_llm",
-            AsyncMock(side_effect=no_api_key_error()),
-        ):
-            assert await _get_user_api_key(AsyncMock(), uuid.uuid4()) is None
 
     @pytest.mark.asyncio
     async def test_get_application_context_not_found(self):

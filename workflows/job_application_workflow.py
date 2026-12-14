@@ -292,21 +292,17 @@ class JobApplicationWorkflow:
                 f"Critical dependency failed: Gemini client initialization failed - {e}"
             )
 
-        # In-process cache (used for caching); failure is non-critical.
+        # In-process cache warmup (used for caching); failure is non-critical.
         try:
-            redis_client = await get_redis_client()
+            await get_redis_client()
             logger.info("Cache client initialized successfully")
         except Exception as e:
             logger.warning('Cache client initialization failed (non-critical): %s', sanitize_log_value(e))
-            redis_client = None
 
         # Initialize agents with clients
         self.job_analyzer = JobAnalyzerAgent(gemini_client=gemini_client)
 
-        self.company_research = CompanyResearchAgent(
-            gemini_client=gemini_client,
-            redis_client=redis_client,
-        )
+        self.company_research = CompanyResearchAgent(gemini_client=gemini_client)
 
         self.profile_matching = ProfileMatchingAgent()
 
@@ -597,6 +593,111 @@ class JobApplicationWorkflow:
 
         return self._state_to_dict(final_state)
 
+    async def resume_failed_workflow(
+        self,
+        session_id: str,
+        user_api_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Resume a failed workflow from its last pre-failure checkpoint.
+
+        History is scanned newest-first for the first snapshot that is
+        safe to replay from: ``next`` is non-empty, ``error_handler`` is
+        not in ``next``, no agent status is ``failed``, and the workflow
+        status is not ``failed``. Snapshots taken after the failure have
+        the failed agent marked FAILED and are skipped. Invoking with
+        ``None`` input from that snapshot's ``checkpoint_id`` replays only
+        the remaining super-steps — earlier completed agents (in earlier
+        super-steps) are not re-run; agents in the same super-step as the
+        failed one do re-run.
+
+        Args:
+            session_id: The session ID of the failed workflow
+            user_api_key: Optional user-provided API key (BYOK mode)
+
+        Returns:
+            Final workflow state as dictionary
+
+        Raises:
+            ValueError: When no resumable checkpoint exists (e.g. a legacy
+                failed session with no checkpoint thread).
+        """
+        await self.initialize()
+        config = {
+            "configurable": {"thread_id": str(session_id)},
+            "recursion_limit": 25,
+        }
+        context = WorkflowContext(user_api_key=user_api_key)
+
+        async with self._open_checkpointer() as saver:
+            graph = self._compile_graph(saver)
+
+            # aget_state_history yields snapshots newest-first, so the
+            # first snapshot matching the criteria is the resumable point.
+            target_snapshot = None
+            async for snapshot in graph.aget_state_history(config):
+                values = snapshot.values or {}
+                next_nodes = snapshot.next or ()
+                if not next_nodes:
+                    continue
+                if NodeName.ERROR_HANDLER.value in next_nodes:
+                    continue
+                agent_statuses = values.get("agent_status") or {}
+                if any(
+                    (v.value if hasattr(v, "value") else str(v)) == AgentStatus.FAILED.value
+                    for v in agent_statuses.values()
+                ):
+                    continue
+                workflow_status = values.get("workflow_status")
+                workflow_status_value = (
+                    workflow_status.value if hasattr(workflow_status, "value") else str(workflow_status)
+                )
+                if workflow_status_value == WorkflowStatus.FAILED.value:
+                    continue
+                target_snapshot = snapshot
+                break
+
+            if target_snapshot is None:
+                raise ValueError(
+                    "No resumable checkpoint found for this workflow. "
+                    "Please start a new application."
+                )
+
+            checkpoint_id = (target_snapshot.config or {}).get("configurable", {}).get("checkpoint_id")
+            resume_config = {
+                "configurable": {
+                    "thread_id": str(session_id),
+                    "checkpoint_id": checkpoint_id,
+                },
+                "recursion_limit": 25,
+            }
+
+            # Set logging context for the workflow resume. (user_id is read
+            # fresh from the target checkpoint state.)
+            user_id = (target_snapshot.values or {}).get("user_id")
+            context_tokens = set_request_context(
+                session_id=session_id,
+                user_id=str(user_id) if user_id else None,
+            )
+            try:
+                try:
+                    final_state: WorkflowState = await asyncio.wait_for(
+                        graph.ainvoke(None, resume_config, context=context),
+                        timeout=_WORKFLOW_TOTAL_TIMEOUT_SECONDS,
+                    )
+                except asyncio.TimeoutError:
+                    # Unlike the gate/documents paths, do NOT delete the
+                    # thread here: the checkpoint history remains valid, so
+                    # the user can attempt another resume from the same
+                    # pre-failure point.
+                    logger.error('Failed-workflow resume timed out after %ss', sanitize_log_value(_WORKFLOW_TOTAL_TIMEOUT_SECONDS), exc_info=True)
+                    raise
+            finally:
+                clear_request_context(context_tokens)
+            await self._cleanup_thread_if_terminal(saver, session_id, final_state)
+
+        return self._state_to_dict(final_state)
+
     async def run_document_generation(
         self,
         session_id: str,
@@ -671,13 +772,20 @@ class JobApplicationWorkflow:
     async def _cleanup_thread_if_terminal(
         self, saver: Any, session_id: str, final_state: Dict[str, Any]
     ) -> None:
-        """Delete the checkpoint thread once the workflow reaches a terminal
-        status (completed/failed). Paused threads (``awaiting_confirmation``,
-        ``analysis_complete``) stay resumable. Keeps ``checkpoints.db`` from
-        growing without bound on long-lived installs."""
+        """Delete the checkpoint thread once the workflow completes.
+
+        Only ``completed`` threads are deleted. Failed threads are retained
+        so ``resume_failed_workflow`` can replay from the last pre-failure
+        checkpoint; retention is bounded by manual restart (a new
+        application supersedes the failed one) and by the orphan sweep in
+        ``main.py``. Paused threads (``awaiting_confirmation``,
+        ``analysis_complete``) likewise stay resumable. Deleting only on
+        completion keeps ``checkpoints.db`` from growing without bound on
+        long-lived installs.
+        """
         status = final_state.get("workflow_status")
         status_value = status.value if hasattr(status, "value") else str(status)
-        if status_value not in (WorkflowStatus.COMPLETED.value, WorkflowStatus.FAILED.value):
+        if status_value != WorkflowStatus.COMPLETED.value:
             return
         await self._delete_thread_quietly(saver, session_id)
 

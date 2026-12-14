@@ -273,7 +273,6 @@ class TestExtensionAutofillMap:
             with (
                 patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=stale_cache)),
                 patch("api.extension_autofill.get_gemini_client", AsyncMock()),
-                patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
             ):
                 resp = await authed_client_with_user.post(f"{BASE}/autofill/map", json=_single_field_body())
         finally:
@@ -316,7 +315,6 @@ class TestExtensionAutofillMap:
                 patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                 patch("api.extension_autofill.cache_tool_result", AsyncMock(return_value=True)),
                 patch("api.extension_autofill.get_gemini_client", AsyncMock(return_value=mock_client)),
-                patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
             ):
                 resp = await authed_client_with_user.post(f"{BASE}/autofill/map", json=_single_field_body(extras={}))
         finally:
@@ -353,7 +351,6 @@ class TestExtensionAutofillMap:
             with (
                 patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                 patch("api.extension_autofill.get_gemini_client", AsyncMock(return_value=mock_client)),
-                patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
             ):
                 resp = await authed_client_with_user.post(f"{BASE}/autofill/map", json=_single_field_body())
         finally:
@@ -385,7 +382,6 @@ class TestExtensionAutofillMap:
             with (
                 patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                 patch("api.extension_autofill.get_gemini_client", AsyncMock(return_value=mock_client)),
-                patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
             ):
                 resp = await authed_client_with_user.post(f"{BASE}/autofill/map", json=_single_field_body())
         finally:
@@ -437,7 +433,6 @@ class TestExtensionAutofillMap:
                 patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                 patch("api.extension_autofill.cache_tool_result", AsyncMock(return_value=True)),
                 patch("api.extension_autofill.get_gemini_client", AsyncMock(return_value=mock_client)),
-                patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
             ):
                 resp = await authed_client_with_user.post(f"{BASE}/autofill/map", json=body)
         finally:
@@ -490,7 +485,6 @@ class TestExtensionAutofillMap:
                 patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                 patch("api.extension_autofill.cache_tool_result", AsyncMock(return_value=True)),
                 patch("api.extension_autofill.get_gemini_client", AsyncMock(return_value=mock_client)),
-                patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
             ):
                 resp = await authed_client_with_user.post(f"{BASE}/autofill/map", json=body)
         finally:
@@ -1544,7 +1538,6 @@ class TestExtensionAutofillDeterministicEndpoint:
                 patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                 patch("api.extension_autofill.cache_tool_result", AsyncMock(return_value=True)),
                 patch("api.extension_autofill.get_gemini_client", AsyncMock(return_value=mock_client)),
-                patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
             ):
                 resp = await authed_client_with_user.post(
                     f"{BASE}/autofill/map",
@@ -1589,7 +1582,6 @@ class TestExtensionAutofillDeterministicEndpoint:
             with (
                 patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=stale_cache)),
                 patch("api.extension_autofill.get_gemini_client", AsyncMock()),
-                patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
             ):
                 resp = await authed_client_with_user.post(
                     f"{BASE}/autofill/map",
@@ -1662,10 +1654,10 @@ class TestExtensionAutofillHelperFunctions:
         assert "Jane" in prompt
 
     def test_get_user_uuid_from_uuid_object(self):
-        from api.extension_autofill import _get_user_uuid
+        from utils.llm_context import get_user_uuid
 
         uid = uuid.uuid4()
-        assert _get_user_uuid({"_id": uid}) == uid
+        assert get_user_uuid({"_id": uid}) == uid
 
     @pytest.mark.asyncio
     async def test_map_internal_error_on_unexpected_exception(self, authed_client_with_user):
@@ -1685,7 +1677,6 @@ class TestExtensionAutofillHelperFunctions:
             with (
                 patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                 patch("api.extension_autofill.get_gemini_client", AsyncMock(side_effect=RuntimeError("boom"))),
-                patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
             ):
                 resp = await authed_client_with_user.post(
                     f"{BASE}/autofill/map",

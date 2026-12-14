@@ -142,22 +142,18 @@ class TestCompanyResearchInit:
         agent = CompanyResearchAgent(gemini_client=mock_gemini_client)
         assert agent.gemini_client is mock_gemini_client
 
-    def test_init_redis_client_deprecated_but_accepted(self, mock_gemini_client, mock_redis_client):
-        """redis_client is accepted for backward compat but not stored (caching moved to utils/cache.py)."""
-        # Should not raise even with redis_client provided
-        agent = CompanyResearchAgent(
-            gemini_client=mock_gemini_client,
-            redis_client=mock_redis_client,
-        )
-        assert agent.gemini_client is mock_gemini_client
+    def test_init_rejects_redis_client_kwarg(self, mock_gemini_client, mock_redis_client):
+        """redis_client param removed (caching via utils/cache.py helpers)."""
+        with pytest.raises(TypeError, match="redis_client"):
+            CompanyResearchAgent(
+                gemini_client=mock_gemini_client,
+                redis_client=mock_redis_client,
+            )
 
     def test_init_with_none_gemini_raises_error(self, mock_redis_client):
         """Test that None Gemini client raises TypeError."""
         with pytest.raises(TypeError, match="gemini_client cannot be None"):
-            CompanyResearchAgent(
-                gemini_client=None,
-                redis_client=mock_redis_client,
-            )
+            CompanyResearchAgent(gemini_client=None)
 
     def test_init_without_redis_client(self, mock_gemini_client):
         """Test that omitting Redis client is allowed (caching via utils/cache.py)."""
@@ -360,7 +356,6 @@ class TestCompanyResearchAdditional:
 
         agent = CompanyResearchAgent(
             gemini_client=failing_client,
-            redis_client=mock_redis_client,
         )
 
         with patch(
@@ -380,7 +375,6 @@ class TestCompanyResearchAdditional:
         """LLM should be called exactly once when there is no cached result."""
         agent = CompanyResearchAgent(
             gemini_client=mock_gemini_client,
-            redis_client=mock_redis_client,
         )
 
         await agent.process(workflow_state_with_job_analysis)

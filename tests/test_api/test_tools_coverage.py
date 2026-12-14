@@ -12,8 +12,6 @@ import pytest
 from api.tools import (
     _check_api_key_available,
     _get_application_context,
-    _get_user_api_key,
-    _get_user_uuid,
 )
 from tests.test_api.test_career_tools import (
     BASE,
@@ -26,41 +24,14 @@ from tests.test_api.test_career_tools import (
     _api_key_patches,
 )
 from utils.cache import RateLimitResult
+from utils.llm_context import get_user_uuid
 
 
 class TestToolsHelpers:
     def test_get_user_uuid_string_and_object(self) -> None:
         uid = uuid.uuid4()
-        assert _get_user_uuid({"id": str(uid)}) == uid
-        assert _get_user_uuid({"_id": uid}) == uid
-
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_decrypts(self) -> None:
-        from utils.llm.availability import UserLLMContext
-
-        uid = uuid.uuid4()
-        mock_db = AsyncMock()
-        ctx = UserLLMContext(
-            provider="gemini",
-            user_api_key="sk-test",
-            preferred_model=None,
-            ready=True,
-        )
-        with patch("api.tools._resolve_llm", AsyncMock(return_value=ctx)):
-            key = await _get_user_api_key(mock_db, uid)
-        assert key == "sk-test"
-
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_decrypt_failure(self) -> None:
-        from utils.error_responses import no_api_key_error
-
-        uid = uuid.uuid4()
-        mock_db = AsyncMock()
-        with patch(
-            "api.tools._resolve_llm",
-            AsyncMock(side_effect=no_api_key_error()),
-        ):
-            assert await _get_user_api_key(mock_db, uid) is None
+        assert get_user_uuid({"id": str(uid)}) == uid
+        assert get_user_uuid({"_id": uid}) == uid
 
     @pytest.mark.asyncio
     async def test_check_api_key_available_user_key(self) -> None:
@@ -143,7 +114,6 @@ class TestToolsEndpointCoverage:
             patches[1],
             patches[2],
             patches[3],
-            patches[4],
             patch("agents.job_comparison.JobComparisonAgent.compare", AsyncMock(return_value=JOB_COMPARISON_RESULT)),
         ):
             resp = await authed_client.post(
@@ -169,7 +139,6 @@ class TestToolsEndpointCoverage:
     async def test_job_comparison_cache_hit(self, authed_client) -> None:
         with (
             patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-            patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=JOB_COMPARISON_RESULT)),
             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)),
         ):
@@ -188,7 +157,6 @@ class TestToolsEndpointCoverage:
     async def test_rejection_analysis_happy_path(self, authed_client) -> None:
         with (
             patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-            patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)),
             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)),
             patch("agents.rejection_analyzer.RejectionAnalyzerAgent.analyze", AsyncMock(return_value=REJECTION_RESULT)),
@@ -203,7 +171,6 @@ class TestToolsEndpointCoverage:
     async def test_reference_request_happy_path(self, authed_client) -> None:
         with (
             patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-            patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)),
             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)),
             patch(
@@ -221,7 +188,6 @@ class TestToolsEndpointCoverage:
     async def test_salary_coach_happy_path(self, authed_client) -> None:
         with (
             patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-            patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)),
             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)),
             patch("agents.salary_coach.SalaryCoachAgent.generate_strategy", AsyncMock(return_value=SALARY_RESULT)),
@@ -251,7 +217,6 @@ class TestToolsEndpointCoverage:
         # application_id path enriches context via _get_application_context
         with (
             patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-            patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)),
             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)),
             patch("agents.thank_you_writer.ThankYouWriterAgent.generate", AsyncMock(return_value=THANK_YOU_RESULT)),
@@ -274,7 +239,6 @@ class TestToolsEndpointCoverage:
     async def test_followup_cache_hit(self, authed_client) -> None:
         with (
             patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-            patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=FOLLOWUP_RESULT)),
             patch("api.tools.cache_tool_result", AsyncMock(return_value=None)),
         ):

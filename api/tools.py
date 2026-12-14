@@ -17,6 +17,7 @@ from sqlalchemy import select, and_
 
 from utils.auth import get_current_user
 from utils.database import get_database
+from utils.llm_context import get_user_uuid
 from utils.cache import (
     check_rate_limit_with_headers,
     get_cached_tool_result,
@@ -242,34 +243,12 @@ class ReferenceRequestResponse(BaseModel):
 # =============================================================================
 
 
-def _get_user_uuid(current_user: Dict[str, Any]) -> uuid.UUID:
-    """Extract and convert user ID to UUID."""
-    user_id = current_user.get("id") or current_user.get("_id")
-    if isinstance(user_id, str):
-        return uuid.UUID(user_id)
-    return user_id
-
-
 async def _resolve_llm(db: AsyncSession, user_id: uuid.UUID):
     """Return UserLLMContext or raise no_api_key_error."""
     from utils.llm_context import require_user_llm_context
 
     _u, ctx, _p = await require_user_llm_context(db, user_id)
     return ctx
-
-
-async def _get_user_api_key(db: AsyncSession, user_id: uuid.UUID) -> Optional[str]:
-    """Get decrypted BYOK key for the user's preferred provider (if ready)."""
-    try:
-        ctx = await _resolve_llm(db, user_id)
-        return ctx.user_api_key
-    except Exception as e:
-        from utils.error_responses import APIError
-
-        if isinstance(e, APIError) and getattr(e, "error_code", None) and getattr(e.error_code, "value", e.error_code) == "CFG_6001":
-            return None
-        logger.warning('Failed to resolve user API key: %s', sanitize_log_value(e))
-    return None
 
 
 async def _check_api_key_available(db: AsyncSession, user_id: uuid.UUID) -> bool:
@@ -354,7 +333,7 @@ async def generate_thank_you_note(
         HTTPException: 400 if missing required info, 429 if rate limited
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
         
         # Rate limiting with headers
         rate_headers = await _check_rate_limit_and_get_headers(user_id, "thank_you")
@@ -462,7 +441,7 @@ async def analyze_rejection(
         HTTPException: 429 if rate limited
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
         
         # Rate limiting with headers
         rate_headers = await _check_rate_limit_and_get_headers(user_id, "rejection_analysis")
@@ -578,7 +557,7 @@ async def generate_reference_request(
         HTTPException: 429 if rate limited
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
         
         # Rate limiting with headers
         rate_headers = await _check_rate_limit_and_get_headers(user_id, "reference_request")
@@ -915,7 +894,7 @@ async def compare_jobs(
         HTTPException: 400 if invalid input, 429 if rate limited
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
         
         # Rate limiting with headers
         rate_headers = await _check_rate_limit_and_get_headers(user_id, "job_comparison")
@@ -1070,7 +1049,7 @@ async def generate_followup(
         HTTPException: 400 if invalid stage, 429 if rate limited
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
         
         # Rate limiting with headers
         rate_headers = await _check_rate_limit_and_get_headers(user_id, "followup")
@@ -1180,7 +1159,7 @@ async def get_salary_coaching(
         HTTPException: 429 if rate limited
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
         
         # Rate limiting with headers (fewer per hour due to complexity)
         rate_headers = await _check_rate_limit_and_get_headers(user_id, "salary_coach", limit=5)

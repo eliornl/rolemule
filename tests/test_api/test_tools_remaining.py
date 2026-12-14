@@ -18,7 +18,6 @@ from api.tools import (
     SalaryCoachRequest,
     ThankYouNoteRequest,
     _check_api_key_available,
-    _get_user_api_key,
     _resolve_llm,
     analyze_rejection,
     compare_jobs,
@@ -122,19 +121,6 @@ class TestToolsHelpersDirect:
         finally:
             await _delete_user(uid)
 
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_non_cfg_exception_returns_none(self) -> None:
-        uid, _email = await _seed_ollama_user()
-        mock_db = AsyncMock()
-        try:
-            with patch(
-                "utils.llm_context.require_user_llm_context",
-                AsyncMock(side_effect=RuntimeError("db down")),
-            ):
-                assert await _get_user_api_key(mock_db, uid) is None
-        finally:
-            await _delete_user(uid)
-
 
 class TestToolsDirectHandlers:
     @pytest.mark.asyncio
@@ -166,12 +152,11 @@ class TestToolsDirectHandlers:
             with (
                 patch("api.tools._check_rate_limit_and_get_headers", AsyncMock(return_value={})),
                 patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-                patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
                 patch("api.tools._resolve_llm", AsyncMock(return_value=_ready_llm_ctx())),
                 patch("utils.llm_preferences.load_preferred_model", AsyncMock(return_value=None)),
                 patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)),
                 patch("api.tools.cache_tool_result", AsyncMock(return_value=None)),
-                patch("api.tools._get_user_uuid", return_value=uid),
+                patch("api.tools.get_user_uuid", return_value=uid),
                 patch("agents.job_comparison.JobComparisonAgent.compare", AsyncMock(return_value=JOB_COMPARISON_RESULT)),
             ):
                 result = await compare_jobs(
@@ -228,7 +213,6 @@ class TestToolsDirectHandlers:
                 with (
                     patch("api.tools._check_rate_limit_and_get_headers", AsyncMock(return_value={})),
                     patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-                    patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
                 patch("api.tools._resolve_llm", AsyncMock(return_value=_ready_llm_ctx())),
                 patch("utils.llm_preferences.load_preferred_model", AsyncMock(return_value=None)),
                     patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)),
@@ -271,11 +255,10 @@ class TestToolsDirectHandlers:
         with (
             patch("api.tools._check_rate_limit_and_get_headers", AsyncMock(return_value={})),
             patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-            patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
                 patch("api.tools._resolve_llm", AsyncMock(return_value=_ready_llm_ctx())),
                 patch("utils.llm_preferences.load_preferred_model", AsyncMock(return_value=None)),
             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=SALARY_RESULT)),
-            patch("api.tools._get_user_uuid", return_value=uid),
+            patch("api.tools.get_user_uuid", return_value=uid),
         ):
             result = await get_salary_coaching(
                 request=request,
@@ -301,11 +284,10 @@ class TestToolsDirectHandlers:
         with (
             patch("api.tools._check_rate_limit_and_get_headers", AsyncMock(return_value={})),
             patch("api.tools._check_api_key_available", AsyncMock(return_value=True)),
-            patch("api.tools._get_user_api_key", AsyncMock(return_value=None)),
                 patch("api.tools._resolve_llm", AsyncMock(return_value=_ready_llm_ctx())),
                 patch("utils.llm_preferences.load_preferred_model", AsyncMock(return_value=None)),
             patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)),
-            patch("api.tools._get_user_uuid", return_value=uid),
+            patch("api.tools.get_user_uuid", return_value=uid),
             patch(
                 "agents.job_comparison.JobComparisonAgent.compare",
                 AsyncMock(side_effect=ValueError("bad input")),
@@ -584,7 +566,7 @@ class TestToolsDirectHandlers:
                 patch("utils.llm_preferences.load_preferred_model", AsyncMock(return_value=None)),
                 patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)),
                 patch("api.tools.cache_tool_result", AsyncMock(return_value=None)),
-                patch("api.tools._get_user_uuid", return_value=uid),
+                patch("api.tools.get_user_uuid", return_value=uid),
                 patch(
                     "agents.job_comparison.JobComparisonAgent.compare",
                     AsyncMock(return_value=rich_result),

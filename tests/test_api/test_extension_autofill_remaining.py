@@ -14,7 +14,6 @@ from api.extension_autofill import (
     AutofillFieldIn,
     AutofillMapRequest,
     _build_user_prompt,
-    _get_user_api_key,
     _llm_ready,
     _sanitize_extras,
     _sanitize_field_dict,
@@ -83,25 +82,6 @@ async def _cleanup(uid: uuid.UUID) -> None:
 
 
 class TestExtensionAutofillDirectHandlers:
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_decrypts(self) -> None:
-        from utils.llm.availability import UserLLMContext
-
-        uid = uuid.uuid4()
-        ctx = UserLLMContext(
-            provider="gemini",
-            user_api_key="sk-test",
-            preferred_model=None,
-            ready=True,
-        )
-        async with _NullSessionLocal() as db:
-            with patch(
-                "utils.llm_context.require_user_llm_context",
-                AsyncMock(return_value=(MagicMock(), ctx, None)),
-            ):
-                key = await _get_user_api_key(db, uid)
-        assert key == "sk-test"
-
     def test_sanitize_field_dict_all_optional_fields(self) -> None:
         field = AutofillFieldIn(
             field_uid="0",
@@ -187,7 +167,6 @@ class TestExtensionAutofillDirectHandlers:
                             )
                         ),
                     ),
-                    patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
                     patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=stale_cache)),
                 ):
                     resp = await map_form_fields_to_profile(
@@ -229,7 +208,6 @@ class TestExtensionAutofillDirectHandlers:
                             )
                         ),
                     ),
-                    patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
                     patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                     patch("api.extension_autofill.get_gemini_client", AsyncMock(side_effect=RuntimeError("boom"))),
                 ):
@@ -280,7 +258,6 @@ class TestExtensionAutofillDirectHandlers:
                             )
                         ),
                     ),
-                    patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
                     patch("api.extension_autofill.get_cached_tool_result", AsyncMock(return_value=None)),
                     patch("api.extension_autofill.cache_tool_result", AsyncMock(return_value=True)),
                     patch("api.extension_autofill.get_gemini_client", AsyncMock(return_value=mock_client)),
@@ -301,28 +278,6 @@ class TestExtensionAutofillDirectHandlers:
         with patch("api.extension_autofill.get_settings") as mock_settings:
             mock_settings.return_value.debug = True
             assert _autofill_rate_limit() == 200
-
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_cfg_returns_none(self) -> None:
-        uid = uuid.uuid4()
-        mock_db = AsyncMock()
-        from utils.error_responses import no_api_key_error
-
-        with patch(
-            "utils.llm_context.require_user_llm_context",
-            AsyncMock(side_effect=no_api_key_error()),
-        ):
-            assert await _get_user_api_key(mock_db, uid) is None
-
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_generic_exception(self) -> None:
-        uid = uuid.uuid4()
-        mock_db = AsyncMock()
-        with patch(
-            "utils.llm_context.require_user_llm_context",
-            AsyncMock(side_effect=RuntimeError("db fail")),
-        ):
-            assert await _get_user_api_key(mock_db, uid) is None
 
     @pytest.mark.asyncio
     async def test_llm_ready_true_with_ollama(self) -> None:
@@ -377,7 +332,6 @@ class TestExtensionAutofillDirectHandlers:
                         )
                     ),
                 ),
-                patch("api.extension_autofill._get_user_api_key", AsyncMock(return_value=None)),
             ):
                 with pytest.raises(APIError) as exc:
                     await map_form_fields_to_profile(

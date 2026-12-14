@@ -426,13 +426,12 @@ class CompanyResearchAgent:
     Results are cached in Redis with posting-context-aware keys.
     """
 
-    def __init__(self, gemini_client: Any, redis_client: Any = None) -> None:
+    def __init__(self, gemini_client: Any) -> None:
         """
         Initialize the company research agent.
 
         Args:
             gemini_client: Gemini client for AI-powered research
-            redis_client: Deprecated — caching now uses shared utils/cache.py helpers.
         """
         if gemini_client is None:
             raise TypeError("gemini_client cannot be None")

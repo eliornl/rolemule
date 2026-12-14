@@ -101,8 +101,6 @@ class NodeName(str, Enum):
     JOB_ANALYZER = "job_analyzer"
     COMPANY_RESEARCH = "company_research"
     PROFILE_MATCHING = "profile_matching"
-    DOCUMENT_GENERATION = "document_generation"
-    ANALYSIS_COMPLETE = "analysis_complete"
     ERROR_HANDLER = "error_handler"
 
 
