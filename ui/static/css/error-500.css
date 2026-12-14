@@ -5,11 +5,11 @@
             justify-content: center;
             padding: 40px 20px;
         }
-        .error-content {
+.error-content {
             text-align: center;
             max-width: 600px;
         }
-        .error-code {
+.error-code {
             font-size: 8rem;
             font-weight: 800;
             background: linear-gradient(135deg, var(--danger) 0%, #dc2626 100%);
@@ -19,29 +19,29 @@
             line-height: 1;
             margin-bottom: 1rem;
         }
-        .error-title {
+.error-title {
             font-size: 2rem;
             font-weight: 600;
             color: var(--text-primary);
             margin-bottom: 1rem;
         }
-        .error-message {
+.error-message {
             font-size: 1.1rem;
             color: var(--text-secondary);
             margin-bottom: 2rem;
         }
-        .error-illustration {
+.error-illustration {
             font-size: 6rem;
             margin-bottom: 2rem;
             opacity: 0.8;
         }
-        .error-actions {
+.error-actions {
             display: flex;
             gap: 1rem;
             justify-content: center;
             flex-wrap: wrap;
         }
-        .status-card {
+.status-card {
             background: var(--bg-card);
             border: 1px solid var(--border-color);
             border-radius: var(--radius-md);
@@ -49,32 +49,21 @@
             margin-top: 2rem;
             text-align: left;
         }
-        .status-card h4 {
+.status-card h4 {
             color: var(--text-primary);
             font-size: 1rem;
             margin-bottom: 1rem;
         }
-        .status-item {
+.status-item {
             display: flex;
             align-items: center;
             padding: 0.5rem 0;
             color: var(--text-secondary);
         }
-        .status-item i {
+.status-item i {
             width: 24px;
             margin-right: 0.75rem;
         }
-        .status-ok {
-            color: var(--success);
-        }
-        .status-error {
-            color: var(--danger);
-        }
-        .status-warning {
-            color: var(--warning);
-        }
-
-        /* ── CSP-safe utility classes (replaces inline style= attributes) ── */
-        .support-link { color: var(--accent-primary); }
-        .error-meta { color: rgba(255, 255, 255, 0.5); font-size: 0.9rem; }
-        .error-id-code { color: var(--accent-primary); font-family: var(--font-mono); }
+.support-link { color: var(--accent-primary); }
+.error-meta { color: rgba(255, 255, 255, 0.5); font-size: 0.9rem; }
+.error-id-code { color: var(--accent-primary); font-family: var(--font-mono); }

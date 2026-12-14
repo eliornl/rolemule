@@ -658,9 +658,7 @@ test.describe('K. Access Control', () => {
       const l = await page.locator('#loadingState').isVisible().catch(() => false);
       return g || l;
     }, { timeout: 10000 }).toBe(true);
-    const generateVisible = await page.locator('#generateState').isVisible();
-    const loadingVisible = await page.locator('#loadingState').isVisible();
-    expect(generateVisible || loadingVisible).toBe(true);
+    // (poll above already asserted one of the states is visible)
   });
 });
 

@@ -30,7 +30,6 @@ import {
   setAnswerText,
 } from './render';
 import {
-  clearPlanCoverage,
   getCountdownTimerId,
   getIsBusy,
   getLastSpeak,
@@ -39,7 +38,6 @@ import {
   setCountdownTimerId,
   setIsBusy,
   setLastSpeak,
-  setPlanCoverage,
   setPollTimeoutId,
   type MockStyle,
 } from './state';
@@ -64,15 +62,6 @@ function selectedDuration(): number {
   return n === 10 || n === 20 ? n : 15;
 }
 
-function rememberPlanFromPayload(payload: Record<string, unknown>): void {
-  const plan = Array.isArray(payload['plan'])
-    ? (payload['plan'] as Array<Record<string, unknown>>)
-    : [];
-  const covered = Array.isArray(payload['covered_plan_ids'])
-    ? (payload['covered_plan_ids'] as string[])
-    : [];
-  setPlanCoverage(plan, covered);
-}
 
 
 function stopCountdown(): void {
@@ -170,7 +159,6 @@ export async function loadAndRender(): Promise<void> {
     const active = data['active'] as Record<string, unknown> | null | undefined;
     if (active && active['status'] === 'complete' && active['debrief']) {
       showSection('results');
-      rememberPlanFromPayload(active);
       renderDebrief(active['debrief'] as Record<string, unknown>);
       stopCountdown();
       return;
@@ -188,7 +176,6 @@ export async function loadAndRender(): Promise<void> {
         setInterviewerSpeak(speak);
         setLastSpeak(speak);
       }
-      rememberPlanFromPayload(active);
       setTip(typeof active['last_tip'] === 'string' ? active['last_tip'] : null);
       startCountdownFromEndsAt(active['ends_at'] as string | undefined);
       setThinking(Boolean(data['is_thinking']));
@@ -198,7 +185,6 @@ export async function loadAndRender(): Promise<void> {
     const completed = history.find((h) => h['status'] === 'complete' && h['debrief']);
     if (completed) {
       showSection('results');
-      rememberPlanFromPayload(completed);
       renderDebrief(completed['debrief'] as Record<string, unknown>);
       stopCountdown();
       return;
@@ -225,7 +211,6 @@ async function handleStart(): Promise<void> {
     clearTranscript();
     clearAnswer();
     setTip(null);
-    clearPlanCoverage();
     setCountdown(null);
     setThinking(true);
     setInterviewerTyping();
@@ -235,7 +220,6 @@ async function handleStart(): Promise<void> {
       selectedDuration(),
     );
     const speak = String(result['speak'] || '');
-    rememberPlanFromPayload(result);
     setThinking(false);
     setInterviewerSpeak(speak);
     setLastSpeak(speak);
@@ -296,7 +280,6 @@ async function handleSubmit(source: 'typed' | 'stt'): Promise<boolean> {
     setLastSpeak(speak);
     appendTranscriptLine('interviewer', speak);
     setTip(typeof result['tip'] === 'string' ? result['tip'] : null);
-    rememberPlanFromPayload(result);
     speakText(speak);
     if (typeof result['seconds_remaining'] === 'number') {
       setCountdown(result['seconds_remaining'] as number);
@@ -504,7 +487,6 @@ async function handleAbort(): Promise<void> {
     stopCountdown();
     showSection('setup');
     setTip(null);
-    clearPlanCoverage();
     notify('Practice interview aborted', 'info');
   } catch (err) {
     const e = err as Error;
@@ -598,7 +580,6 @@ export function attachEventListeners(): void {
     }
     if (action === 'miPracticeAgain') {
       setTip(null);
-      clearPlanCoverage();
       showSection('setup');
     }
     if (action === 'miCopyRewrite') {

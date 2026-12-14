@@ -1,7 +1,3 @@
-export interface InterviewPrepStatusResponse {
-  has_interview_prep?: boolean;
-  interview_prep?: Record<string, unknown>;
-}
 
 export interface InterviewPrepLoadResponse {
   has_interview_prep?: boolean;

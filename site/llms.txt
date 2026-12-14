@@ -8,16 +8,16 @@
 - License: MIT, open source. Price of the software: free (no subscription). You pay your LLM provider directly for usage — typically less than $0.01 per job analysis on cloud providers.
 - Hosting model: self-hosted by the user (Docker image `ghcr.io/eliornl/rolemule`, PyPI package `rolemule`, or Python 3.11+). There is no hosted SaaS version; each user runs their own instance at e.g. `http://localhost:8000`.
 - Privacy: data stays on the user's instance (SQLite file). Job descriptions and profile data are sent only to the AI provider the user configured.
-- LLM providers (BYOK, chosen in Settings → AI Setup): Google Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama (no API key needed). One key per user.
+- LLM providers (BYOK, chosen in Settings → AI Setup): Google Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama (no API key needed). One active provider at a time; you can store one key per provider.
 - Platforms: Windows, macOS, Linux. Chrome extension (Manifest V3). CLI (`rolemule`) for terminal/coding-agent automation.
 - Not an auto-apply bot: RoleMule never submits applications and does not mass-apply. It prepares analysis and drafts; the human applies. It is not a hosted subscription service.
 
 ## What it does
 
-- Workflow (~30 seconds; document generation pauses for your confirmation below your match threshold unless auto-generate is on): Job Analyzer (requirements, skills, ATS keywords) → Profile Matcher (fit score, strengths, gaps, strategy) → Company Research (culture, leadership, interview approach) → Cover Letter Writer in parallel with Resume Advisor (per-bullet rewrites, ATS score, checklist).
+- Workflow (~30 seconds): Job Analyzer (requirements, skills, ATS keywords) → [Profile Matcher (fit score, strengths, gaps, strategy) ∥ Company Research (culture, leadership, interview approach)] → match gate (pauses for confirmation below your threshold or on a weak recommendation) → Resume Advisor (per-bullet rewrites, ATS score, checklist) ∥ Cover Letter Writer. Documents generate automatically only when auto-generate is on; otherwise generate them per-tab.
 - Input: paste job description text, upload PDF/TXT/DOCX, or use the Chrome extension to extract a posting from any job site / company careers page.
 - Dashboard: track every application in one list; each application has a 10-tab detail page.
-- On demand per application: Optimize CV (iterative AI hiring-manager scoring loop with downloadable optimized CV), Interview Prep guide, Mock Session (timed spoken/typed practice interview with scored debrief), Hiring Outreach (public web contact suggestions + copy-ready drafts; the user sends them).
+- On demand per application: Optimize CV (iterative AI hiring-manager scoring loop with downloadable optimized CV), Interview Prep guide, Mock Session (timed spoken/typed practice interview with scored debrief), Hiring Outreach (contact suggestions — web-grounded when enabled — plus copy-ready drafts; the user sends them).
 - Six standalone career tools: follow-up email, thank-you note, salary coach / negotiation script, job comparison (2–3 roles), rejection analyzer, reference request.
 - Chrome extension: analyze a posting from the page, or match application-form fields to your saved profile for autofill.
 - CLI: `rolemule serve`, plus workflow/tool commands usable from terminals and coding agents (Claude, Cursor, etc.).

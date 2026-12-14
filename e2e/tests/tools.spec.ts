@@ -67,7 +67,7 @@ test.describe('Career Tools', () => {
       
       await expect(page).toHaveURL(/tools/);
       // Verify the page title/header is visible
-      await expect(page.locator('h2:has-text("Career Tools"), h4:has-text("Career Tools")')).toBeVisible({ timeout: 5000 });
+      await expect(page.locator('h1:has-text("Career Tools")')).toBeVisible({ timeout: 5000 });
     });
     
     test('should have multiple tool tabs', async ({ page }) => {

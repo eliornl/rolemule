@@ -13,6 +13,7 @@
     <div class="form-container" id="main-content" role="main" aria-label="New Application">
         <div class="form-card">
             <div class="form-header">
+                <h1 class="visually-hidden">New Application</h1>
                 <h2><i class="fas fa-plus-circle me-2"></i>Create New Application</h2>
                 <p id="headerSubtitle">Paste a job description and let AI do the rest</p>
                 
@@ -87,7 +88,7 @@ Requirements:
                             <h6>Drop your file here or click to browse</h6>
                             <p class="text-muted mb-0">Supported formats: PDF, TXT, Word (.docx) (Max 5MB)</p>
 
-                            <input type="file" id="fileInput" accept=".pdf,.txt,.docx" class="is-hidden">
+                            <input type="file" id="fileInput" accept=".pdf,.txt,.docx" class="is-hidden" aria-label="Job file (PDF, TXT, or DOCX)">
                         </div>
 
                         <div id="fileInfo" class="file-info">

@@ -1,4 +1,5 @@
-import { API_BASE, STORAGE_KEYS } from './state';
+import { API_BASE } from './state';
+import { getAuthToken } from '../shared/auth';
 
 export class ProfileApiError extends Error {
   details?: unknown;
@@ -18,12 +19,6 @@ type LegacyAppApi = {
   ) => Promise<unknown>;
 };
 
-export function getAuthToken(): string | null {
-  return (
-    localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) ||
-    localStorage.getItem('authToken')
-  );
-}
 
 
 export async function makeAuthenticatedApiCall(

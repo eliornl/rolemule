@@ -1,7 +1,7 @@
 import { API_BASE } from './state';
 import { redirectIfUnauthorized } from '../shared/api';import { preferredScrollBehavior } from '../shared/dom-security';
 
-import { getAuthToken } from './api';
+import { getAuthToken } from '../shared/auth';
 import { getSkills } from './state-access';
 import {
   validateBasicInfo,

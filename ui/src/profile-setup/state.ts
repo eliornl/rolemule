@@ -1,8 +1,8 @@
 import type { EducationEntry, WorkExperienceEntry } from './types';
+import { getApiBase } from '../shared/auth';
 
 export const TOTAL_STEPS = 5;
-export const API_BASE =
-  (window.APP_CONFIG && window.APP_CONFIG.apiBase) || '/api/v1';
+export const API_BASE = getApiBase();
 
 export const STORAGE_KEYS = {
   ACCESS_TOKEN: 'access_token',

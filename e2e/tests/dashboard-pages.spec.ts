@@ -208,7 +208,7 @@ test.describe('1. Dashboard Home', () => {
     });
 
     test('welcome heading is in the welcome card', async ({ page }) => {
-      await expect(page.locator('.welcome-card h2')).toBeVisible();
+      await expect(page.locator('.welcome-card h1')).toBeVisible();
     });
   });
 
@@ -261,7 +261,7 @@ test.describe('1. Dashboard Home', () => {
     });
 
     test('"New Application" button contains correct heading', async ({ page }) => {
-      await expect(page.locator('.action-btn[href="/dashboard/new-application"] h3')).toContainText(/New Application/i);
+      await expect(page.locator('.action-btn[href="/dashboard/new-application"] h2')).toContainText(/New Application/i);
     });
 
     test('"Career Tools" action button is visible', async ({ page }) => {
@@ -270,7 +270,7 @@ test.describe('1. Dashboard Home', () => {
     });
 
     test('"Career Tools" button contains correct heading', async ({ page }) => {
-      await expect(page.locator('.action-btn[href="/dashboard/tools"] h3')).toContainText(/Career Tools/i);
+      await expect(page.locator('.action-btn[href="/dashboard/tools"] h2')).toContainText(/Career Tools/i);
     });
   });
 

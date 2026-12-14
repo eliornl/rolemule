@@ -298,13 +298,13 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
             list.innerHTML = filtersActive ? `
                 <div class="empty-state" role="status">
                     <i class="fas fa-filter" aria-hidden="true"></i>
-                    <h5>No applications match your filters</h5>
+                    <h4>No applications match your filters</h4>
                     <p>Try a different search or filter.</p>
                     <button type="button" class="btn btn-outline-secondary btn-sm" data-action="clear-filters">Clear filters</button>
                 </div>` : `
                 <div class="empty-state" role="status">
                     <i class="fas fa-file-alt" aria-hidden="true"></i>
-                    <h5>No applications yet</h5>
+                    <h4>No applications yet</h4>
                     <p>Start tracking your job applications by clicking <strong>New Application</strong> above.</p>
                 </div>`;
             return;
@@ -466,7 +466,7 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                 list.innerHTML = `
                     <div class="text-center py-5">
                         <i class="fas fa-user-circle fa-3x text-muted mb-3" aria-hidden="true"></i>
-                        <h5>Profile setup required</h5>
+                        <h4>Profile setup required</h4>
                         <p class="text-muted">Complete your profile to start tracking job applications.</p>
                         <a href="/profile/setup" class="btn btn-primary mt-2">Finish Setup</a>
                     </div>`;

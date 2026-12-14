@@ -200,12 +200,12 @@ The extension appears in your Chrome toolbar. Browse jobs naturally. When you fi
 
 ## Highlights
 
-- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Local email+password accounts only — no email verification, no OAuth, no admin roles.
+- **Local-first** — one process and a SQLite file in `./data`. AI uses your BYOK key (or local Ollama). Local email+password accounts only — no email verification, no OAuth, no admin roles (maintenance mode and metrics are available to any signed-in user, so treat every account as operator-trusted).
 - **Full profile system** — work experience, education, skills, career preferences (plus work authorization / resume for extension autofill); agents use your profile in every output.
 - **BYOK AI keys** — each user picks a provider and adds their own key via Settings (or uses Ollama).
 - **Multiple local users** — everyone on the same machine creates their own account in the browser; JWT auth, personal access tokens for the CLI, encrypted key storage, rate limiting per user, soft delete.
 - **No analytics** — none built in; nothing leaves your machine except calls to the AI provider you pick.
-- **Data ownership** — everything lives in `./data/rolemule.db`. Delete that file and it's gone.
+- **Data ownership** — everything lives in `./data/` (SQLite database, checkpoint store, `secrets.json`, stored resumes). Stop the server, delete that directory, and it's gone.
 
 ---
 
@@ -281,6 +281,9 @@ No `.env` file is required: secrets are auto-generated into `<data>/secrets.json
 | `OPENAI_MODEL` | `gpt-6-luna` | Default OpenAI model |
 | `ANTHROPIC_API_KEY` | _(empty)_ | Server Anthropic key for health/admin; users add BYOK in Settings |
 | `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Default Anthropic model |
+| `DEEPSEEK_API_KEY` | _(empty)_ | Server DeepSeek key for health/admin; users add BYOK in Settings |
+| `GLM_API_KEY` | _(empty)_ | Server GLM (Z.ai) key for health/admin; users add BYOK in Settings |
+| `META_API_KEY` | _(empty)_ | Server Meta key for health/admin; users add BYOK in Settings |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama host when user selects Ollama |
 | `OLLAMA_MODEL` | `gemma4` | Default Ollama model |
 | `DEEPSEEK_MODEL` | `deepseek-flash` | Default DeepSeek model |

@@ -1,9 +1,3 @@
-/* ==========================================================================
-   Dashboard & App Styles (Non-Landing Pages)
-   ========================================================================== */
-
-/* Ambient background glows (base.html renders these on every page;
-   the landing copies in landing.css are identical duplicates) */
 .bg-glow {
     position: fixed;
     width: 600px;
@@ -14,20 +8,16 @@
     pointer-events: none;
     z-index: 0;
 }
-
 .bg-glow-1 {
     top: -200px;
     right: -100px;
     background: var(--accent-primary);
 }
-
 .bg-glow-2 {
     bottom: -200px;
     left: -100px;
     background: var(--accent-secondary);
 }
-
-/* Application-detail toast slide (was JS-injected <style>, CSP-blocked) */
 @keyframes slideIn {
     from { transform: translateX(100%); opacity: 0; }
     to { transform: translateX(0); opacity: 1; }
@@ -36,12 +26,7 @@
     from { transform: translateX(0); opacity: 1; }
     to { transform: translateX(100%); opacity: 0; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-    .bg-glow, .bg-glow-1, .bg-glow-2 { animation: none !important; }
-}
-
-/* Skip link — visible only when keyboard-focused */
+@media (prefers-reduced-motion: reduce) {.bg-glow, .bg-glow-1, .bg-glow-2 { animation: none !important; }}
 .skip-link {
     position: absolute;
     left: -9999px;
@@ -56,8 +41,6 @@
 .skip-link:focus {
     left: 0;
 }
-
-/* Floating toast (application-detail + cv-optimizer fallbacks) */
 .app-toast {
     position: fixed;
     bottom: 20px;
@@ -74,8 +57,6 @@
 }
 .app-toast--success { background: #047857; }
 .app-toast--error { background: #b91c1c; }
-
-/* Utilities replacing CSP-blocked inline style= in TS templates */
 .mt-05 { margin-top: 0.5rem; }
 .mt-075 { margin-top: 0.75rem; }
 .mt-10 { margin-top: 1rem; }
@@ -94,8 +75,6 @@
 .iv-cat-company-specific { background: #43e97b22; color: #43e97b; }
 .iv-cat-situational { background: #fda08522; color: #fda085; }
 .iv-cat-default { background: #8b8fa822; color: #8b8fa8; }
-
-/* Interview tab regen footer + full-page link (was inline style=, CSP-blocked) */
 .interview-regen-wrap {
     margin-top: 1.5rem;
     padding-top: 1rem;
@@ -103,8 +82,6 @@
 }
 .iv-no-shrink { flex-shrink: 0; }
 .interview-fullpage-link { margin-left: 0.75rem; }
-
-/* Shared page container — matches dashboard width exactly */
 .page-container {
     max-width: 1200px;
     margin: 2rem auto;
@@ -112,40 +89,37 @@
     position: relative;
     z-index: 1;
 }
-
-/* RoleMule mark in navbars — transparent so it matches any page bg (not favicon) */
 .brand-icon {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 auto;
+    border-radius: var(--radius-md);
     background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
 }
-
-/* Brand wordmark (profile/setup omits landing.css; landing copies are identical) */
 .brand-text {
     font-size: 1.2rem;
     font-weight: 700;
     color: var(--text-primary);
 }
-
 .brand-accent {
     color: var(--accent-primary);
 }
-
 .brand-icon img {
     width: 100%;
     height: 100%;
     display: block;
     object-fit: cover;
-    /* Zoom the mule so the mark fills the 36px tile (favicon assets unchanged) */
+    
     transform: scale(1.28);
     transform-origin: center center;
 }
-
-@media (max-width: 768px) {
-    .page-container {
+@media (max-width: 768px) {.page-container {
         padding: 0 0.75rem;
-    }
-}
-
-/* Forms */
+    }}
 .form-control {
     font-family: var(--font-primary);
     background: var(--bg-secondary);
@@ -155,7 +129,6 @@
     padding: 0.75rem 1rem;
     transition: var(--transition-base);
 }
-
 .form-control:focus {
     background: var(--bg-secondary);
     border-color: var(--accent-primary);
@@ -163,22 +136,17 @@
     color: var(--text-primary);
     outline: none;
 }
-
 .form-control::placeholder {
     color: var(--text-muted);
 }
-
 .form-label {
     font-weight: 600;
     color: var(--text-primary);
     margin-bottom: 0.5rem;
 }
-
 .form-group {
     margin-bottom: 1.5rem;
 }
-
-/* Cards (Dashboard) */
 .card {
     background: var(--bg-card);
     border: 1px solid var(--border-color);
@@ -186,68 +154,50 @@
     overflow: hidden;
     transition: var(--transition-base);
 }
-
 .card:hover {
     border-color: var(--border-accent);
 }
-
 .card-header {
     background: var(--bg-tertiary);
     border-bottom: 1px solid var(--border-color);
     padding: 1.25rem 1.5rem;
     color: var(--text-primary);
 }
-
 .card-body {
     padding: 1.5rem;
 }
-
-.card-footer {
-    background: var(--bg-tertiary);
-    border-top: 1px solid var(--border-color);
-    padding: 1rem 1.5rem;
-}
-
-/* Alerts */
 .alert {
     border-radius: var(--radius-md);
     border: none;
     padding: 1rem 1.25rem;
     margin-bottom: 1rem;
 }
-
 .alert-success {
     background: rgba(16, 185, 129, 0.1);
     border-left: 4px solid var(--success);
     color: var(--success);
 }
-
 .alert-danger {
     background: rgba(239, 68, 68, 0.1);
     border-left: 4px solid var(--danger);
     color: var(--danger);
 }
-
 .alert-warning {
     background: rgba(245, 158, 11, 0.1);
     border-left: 4px solid var(--warning);
     color: var(--warning);
 }
-
 .alert-info {
     background: rgba(59, 130, 246, 0.1);
     border-left: 4px solid var(--info);
     color: var(--info);
 }
-
-/* Tables */
 .table {
     background: var(--bg-card);
     border-radius: var(--radius-md);
     overflow: hidden;
     color: var(--text-primary);
 }
-
 .table thead th {
     background: var(--bg-tertiary);
     border-bottom: 1px solid var(--border-color);
@@ -255,63 +205,25 @@
     font-weight: 600;
     padding: 1rem;
 }
-
 .table tbody td {
     padding: 1rem;
     border-bottom: 1px solid var(--border-color);
     color: var(--text-secondary);
 }
-
 .table tbody tr:hover {
     background: rgba(0, 212, 255, 0.05);
 }
-
-/* Status Badges */
-.status-badge {
-    padding: 0.375rem 0.75rem;
-    border-radius: var(--radius-full);
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-.status-active {
-    background: rgba(245, 158, 11, 0.1);
-    color: var(--warning);
-}
-
-.status-completed {
-    background: rgba(16, 185, 129, 0.1);
-    color: var(--success);
-}
-
-.status-paused {
-    background: rgba(107, 114, 128, 0.1);
-    color: var(--text-muted);
-}
-
-.status-failed {
-    background: rgba(239, 68, 68, 0.1);
-    color: var(--danger);
-}
-
-/* Progress Bar */
 .progress {
     height: 8px;
     background: var(--bg-tertiary);
     border-radius: var(--radius-full);
     overflow: hidden;
 }
-
 .progress-bar {
-    /* Darkened stops so white text passes WCAG AA on the whole gradient
-       (the brand cyan stop fails at 1.77:1 with white text). */
+    
     background: linear-gradient(135deg, #7c3aed 0%, #0369a1 100%);
     transition: width 0.6s ease;
 }
-
-/* Dashboard Sidebar */
 .sidebar {
     background: var(--bg-card);
     border: 1px solid var(--border-color);
@@ -320,35 +232,11 @@
     position: sticky;
     top: 100px;
 }
-
-.sidebar-nav {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-}
-
-.sidebar-nav-item {
-    margin-bottom: 0.25rem;
-}
-
-.sidebar-nav-link {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.75rem 1rem;
-    color: var(--text-secondary);
-    text-decoration: none;
-    border-radius: var(--radius-md);
-    transition: var(--transition-base);
-}
-
 .sidebar-nav-link:hover,
 .sidebar-nav-link.active {
     background: var(--accent-gradient);
     color: white;
 }
-
-/* File Upload */
 .file-upload-area {
     border: 2px dashed var(--border-color);
     border-radius: var(--radius-lg);
@@ -358,61 +246,45 @@
     cursor: pointer;
     transition: var(--transition-base);
 }
-
 .file-upload-area:hover,
 .file-upload-area.drag-over {
     border-color: var(--accent-primary);
     background: rgba(0, 212, 255, 0.05);
 }
-
 .file-upload-icon {
     font-size: 3rem;
     color: var(--text-muted);
     margin-bottom: 1rem;
 }
-
-.file-upload-text {
-    color: var(--text-secondary);
-}
-
-/* Modal */
 .modal-content {
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-xl);
 }
-
 .modal-header {
     background: var(--bg-tertiary);
     border-bottom: 1px solid var(--border-color);
     padding: 1.25rem 1.5rem;
 }
-
 .modal-header .modal-title {
     color: var(--text-primary);
 }
-
 .modal-header .btn-close {
     filter: invert(1);
 }
-
 .modal-body {
     padding: 1.5rem;
 }
-
 .modal-footer {
     border-top: 1px solid var(--border-color);
     padding: 1rem 1.5rem;
 }
-
-/* Toast Container */
 .toast-container {
     position: fixed;
     top: 20px;
     right: 20px;
     z-index: 1050;
 }
-
 .toast {
     background: var(--bg-card);
     border: 1px solid var(--border-color);
@@ -420,7 +292,6 @@
     box-shadow: var(--shadow-lg);
     min-width: 300px;
 }
-
 .toast-header {
     background: var(--bg-secondary);
     border-bottom: 1px solid var(--border-color);
@@ -429,27 +300,21 @@
     display: flex;
     align-items: center;
 }
-
 .toast-header .btn-close {
     margin-left: auto;
     filter: invert(1);
     opacity: 0.7;
 }
-
 .toast-header .btn-close:hover {
     opacity: 1;
 }
-
 .toast-header .me-auto {
     margin-right: auto !important;
 }
-
 .toast-body {
     padding: 1rem;
     color: var(--text-secondary);
 }
-
-/* Alert Container (auth.js notifications) */
 .alert-container {
     position: fixed;
     top: 20px;
@@ -457,7 +322,6 @@
     z-index: 1060;
     max-width: 400px;
 }
-
 .alert-container .alert {
     display: flex;
     align-items: center;
@@ -469,27 +333,22 @@
     box-shadow: var(--shadow-lg);
     position: relative;
 }
-
 .alert-container .alert-danger {
     border-left: 4px solid var(--danger);
     color: var(--danger);
 }
-
 .alert-container .alert-success {
     border-left: 4px solid var(--success);
     color: var(--success);
 }
-
 .alert-container .alert-warning {
     border-left: 4px solid var(--warning);
     color: var(--warning);
 }
-
 .alert-container .alert-info {
     border-left: 4px solid var(--info);
     color: var(--info);
 }
-
 .alert-container .alert .btn-close {
     position: absolute;
     top: 50%;
@@ -499,42 +358,32 @@
     filter: invert(1);
     opacity: 0.5;
 }
-
 .alert-container .alert .btn-close:hover {
     opacity: 1;
 }
-
 .notify-ready-sub {
     font-size: 0.82rem;
     color: var(--text-secondary);
     margin-top: 0.1rem;
 }
-
-/* Utility Classes */
 .text-muted {
     color: var(--text-muted) !important;
 }
-
 .text-success {
     color: var(--success) !important;
 }
-
 .text-danger {
     color: var(--danger) !important;
 }
-
 .text-warning {
     color: var(--warning) !important;
 }
-
 .text-info {
     color: var(--info) !important;
 }
-
 .bg-primary {
     background: var(--accent-gradient) !important;
 }
-
 .btn-primary {
     background: var(--accent-gradient);
     border: none;
@@ -559,8 +408,6 @@
     border-color: transparent;
     color: white;
 }
-
-/* Subpage Navbar — Back to Dashboard button */
 .nav-back-btn {
     display: inline-flex;
     align-items: center;
@@ -577,19 +424,15 @@
     transition: all 0.2s;
     white-space: nowrap;
 }
-
 .nav-back-btn:hover {
     border-color: var(--accent-primary);
     color: var(--accent-primary);
     background: rgba(0, 212, 255, 0.08);
     text-decoration: none;
 }
-
 .nav-back-btn i {
     font-size: 0.875rem;
 }
-
-/* Nav badge dot — pulsing indicator for completed analyses on subpages */
 .nav-badge-dot {
     display: inline-block;
     width: 8px;
@@ -602,120 +445,73 @@
     animation: badge-pulse 1.8s ease-in-out infinite;
     box-shadow: 0 0 6px var(--accent-primary);
 }
-
 .nav-badge-dot.is-hidden {
     display: none;
 }
-
 @keyframes badge-pulse {
     0%, 100% { opacity: 1; transform: scale(1); }
     50%       { opacity: 0.4; transform: scale(0.65); }
 }
-
-/* ==========================================================================
-   Mobile / Responsive Styles
-   ========================================================================== */
-
-@media (max-width: 768px) {
-    /* Page container */
-    .page-container {
+@media (max-width: 768px) {.page-container {
         margin: 1rem auto;
         padding: 0 0.75rem;
     }
-
-    /* Cards */
-    .card-header,
+.card-header,
     .card-footer {
         padding: 1rem 1.25rem;
     }
-
-    .card-body {
+.card-body {
         padding: 1.25rem;
     }
-
-    /* Modals — full-width on small screens */
-    .modal-dialog {
+.modal-dialog {
         margin: 0.5rem;
     }
-
-    .modal-body {
+.modal-body {
         padding: 1.25rem;
     }
-
-    .modal-header,
+.modal-header,
     .modal-footer {
         padding: 1rem 1.25rem;
     }
-
-    /* Toast — full-width at bottom on mobile */
-    .toast-container {
+.toast-container {
         top: auto;
         bottom: 16px;
         right: 8px;
         left: 8px;
     }
-
-    .toast {
+.toast {
         min-width: 0;
         width: 100%;
     }
-
-    /* Alert container — full width */
-    .alert-container {
+.alert-container {
         top: auto;
         bottom: 16px;
         right: 8px;
         left: 8px;
         max-width: none;
     }
-
-    /* File upload */
-    .file-upload-area {
+.file-upload-area {
         padding: 2rem 1rem;
-    }
-
-    /* Tables — always horizontally scrollable */
-    .table-responsive-mobile {
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-    }
-}
-
-@media (max-width: 480px) {
-    /* Sub-page navbar back button — text only short */
-    .nav-back-btn span {
+    }}
+@media (max-width: 480px) {.nav-back-btn span {
         display: none;
     }
-
-    /* Modals — nearly fullscreen */
-    .modal-dialog {
+.modal-dialog {
         margin: 0.25rem;
     }
-
-    .modal-content {
+.modal-content {
         border-radius: var(--radius-lg);
     }
-
-    /* Reduce card padding further */
-    .card-body {
+.card-body {
         padding: 1rem;
     }
-
-    /* Form labels */
-    .form-group {
+.form-group {
         margin-bottom: 1rem;
-    }
-}
-
-/* Subpage navbar — keep back button nicely sized on mobile */
-@media (max-width: 576px) {
-    .nav-back-btn {
+    }}
+@media (max-width: 576px) {.nav-back-btn {
         padding: 0.4rem 0.75rem;
         font-size: 0.8rem;
-    }
-}
-
-/* ── Shared confirmation modal ── */
+    }}
 .confirm-modal .modal-content {
     background: var(--bg-card);
     border: 1px solid var(--border-color);
@@ -741,8 +537,6 @@
     border-color: var(--accent-primary);
     box-shadow: 0 0 0 3px rgba(0,212,255,0.15);
 }
-
-/* ── CSP-safe utility classes (replaces inline style= attributes) ── */
 .is-hidden { display: none; }
 .flex-1 { flex: 1; }
 .cursor-pointer { cursor: pointer; }
@@ -750,9 +544,6 @@
 .text-secondary {
     color: var(--text-secondary) !important;
 }
-.font-mono-inline { font-family: var(--font-mono); }
-
-/* ── Dashboard applications section header ───────────────────────────────── */
 .dash-section-header {
     display: flex;
     align-items: center;
@@ -809,23 +600,17 @@
     box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
     outline: none;
 }
-
-/* Print Styles */
-@media print {
-    .navbar,
+@media print {.navbar,
     .sidebar,
     .btn,
     .bg-grid,
     .bg-glow {
         display: none !important;
     }
-    
-    body {
+body {
         background: white;
         color: black;
-    }
-}
-
+    }}
 .clipboard-offscreen {
     position: fixed;
     left: -9999px;
@@ -833,12 +618,9 @@
     opacity: 0;
     pointer-events: none;
 }
-
-@media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
+@media (prefers-reduced-motion: reduce) {*, *::before, *::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
-    }
-}
+    }}

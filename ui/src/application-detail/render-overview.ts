@@ -156,7 +156,7 @@ export function renderMainContent(
         ? `<div class="empty-state gate-continue-banner">
                <i class="fas fa-flag-checkered empty-state-icon" aria-hidden="true"></i>
                <p class="empty-state-title">Match Below Your Threshold</p>
-               <p class="empty-state-desc">Your match score is below your workflow threshold, so document generation is paused. Your fit analysis and company research above already ran — continue to generate the cover letter and resume tips, or generate them individually from their tabs.</p>
+               <p class="empty-state-desc">Your match score is below your workflow threshold or the recommendation is weak, so document generation is paused. Your fit analysis and company research above already ran — continue to generate the cover letter and resume tips, or generate them individually from their tabs.</p>
                <button class="regen-btn" id="continueWorkflowBtn" data-action="continue-workflow">
                    <span class="spinner"></span>
                    <span class="btn-text">Run Full Analysis Anyway</span>

@@ -3,21 +3,18 @@ body {
             min-height: 100vh;
             font-family: var(--font-primary);
         }
-
-        .navbar {
+.navbar {
             background: var(--bg-card) !important;
             border-bottom: 1px solid var(--border-color);
             padding: 1rem 0;
         }
-
-        .navbar-brand {
+.navbar-brand {
             display: flex;
             align-items: center;
             gap: 0.75rem;
             text-decoration: none;
         }
-
-                .brand-icon {
+.brand-icon {
             width: 36px;
             height: 36px;
             border-radius: var(--radius-md);
@@ -30,33 +27,28 @@ body {
             overflow: hidden;
             padding: 0;
         }
-
-        .brand-icon img {
+.brand-icon img {
             width: 100%;
             height: 100%;
             display: block;
             object-fit: cover;
         }
-
-        .brand-text {
+.brand-text {
             font-size: 1.2rem;
             font-weight: 700;
             color: var(--text-primary);
         }
-
-        .brand-accent {
+.brand-accent {
             color: var(--accent-primary);
         }
-
-        .settings-container {
+.settings-container {
             max-width: 1200px;
             margin: 2rem auto;
             padding: 0 1rem;
             position: relative;
             z-index: 1;
         }
-
-        .settings-header {
+.settings-header {
             background: var(--bg-card);
             border: 1px solid var(--border-color);
             border-radius: var(--radius-xl);
@@ -65,8 +57,7 @@ body {
             position: relative;
             overflow: hidden;
         }
-
-        .settings-header::before {
+.settings-header::before {
             content: '';
             position: absolute;
             top: 0;
@@ -75,24 +66,20 @@ body {
             height: 3px;
             background: var(--accent-gradient);
         }
-
-        .settings-header h1 {
+.settings-header h1 {
             color: var(--text-primary);
         }
-
-        .settings-header p {
+.settings-header p {
             color: var(--text-secondary);
         }
-
-        .settings-nav {
+.settings-nav {
             background: var(--bg-card);
             border: 1px solid var(--border-color);
             border-radius: var(--radius-xl);
             padding: 0.75rem;
             margin-bottom: 2rem;
         }
-
-        .settings-nav .nav-link {
+.settings-nav .nav-link {
             color: var(--text-secondary);
             border-radius: 8px;
             margin: 0 0.25rem;
@@ -103,79 +90,57 @@ body {
             box-shadow: none !important;
             background: transparent;
         }
-
-        .settings-nav .nav-link:hover {
+.settings-nav .nav-link:hover {
             background: rgba(255,255,255,0.05);
             color: var(--accent-primary);
         }
-
-        .settings-nav .nav-link:active {
+.settings-nav .nav-link:active {
             outline: none !important;
             box-shadow: none !important;
             border: none !important;
         }
-
-        .settings-nav .nav-link:focus-visible {
+.settings-nav .nav-link:focus-visible {
             outline: 2px solid var(--accent-primary) !important;
             outline-offset: 2px;
             box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25) !important;
         }
-
-        .settings-nav .nav-link.active {
+.settings-nav .nav-link.active {
             background: var(--accent-gradient);
             color: white;
             border: none !important;
             outline: none !important;
             box-shadow: none !important;
         }
-
-        /* Remove any Bootstrap focus ring */
-        .settings-nav *:focus:not(:focus-visible) {
+.settings-nav *:focus:not(:focus-visible) {
             outline: none !important;
             box-shadow: none !important;
         }
-
-        .settings-content {
+.settings-content {
             background: var(--bg-card);
             border: 1px solid var(--border-color);
             border-radius: var(--radius-xl);
             padding: 2rem;
         }
-
-        .settings-section {
+.settings-section {
             display: none;
         }
-
-        .settings-section.active {
+.settings-section.active {
             display: block;
         }
-
-        .section-title {
+.section-title {
             color: var(--text-primary);
             font-weight: 600;
             margin-bottom: 1.5rem;
             padding-bottom: 0.5rem;
             border-bottom: 1px solid var(--border-color);
         }
-
-        .action-card:hover {
-            border-color: var(--accent-primary) !important;
-            background: var(--bg-card) !important;
-            transform: translateY(-1px);
-        }
-
-        a.action-card:hover h6 {
-            color: var(--accent-primary) !important;
-        }
-
-        .account-card {
+.account-card {
             background: var(--bg-tertiary);
             border-radius: 10px;
             padding: 1rem;
             border: 1px solid var(--border-color);
         }
-
-        .account-icon {
+.account-icon {
             width: 40px;
             height: 40px;
             border-radius: 8px;
@@ -183,35 +148,28 @@ body {
             align-items: center;
             justify-content: center;
         }
-
-        .account-title {
+.account-title {
             color: var(--text-primary);
             font-weight: 500;
             font-size: 0.95rem;
         }
-
-        .account-subtitle {
+.account-subtitle {
             color: var(--text-muted);
             font-size: 0.8rem;
         }
-
-        .account-card:hover {
+.account-card:hover {
             border-color: var(--border-accent);
         }
-
-        a.account-card:hover .account-title {
+a.account-card:hover .account-title {
             color: var(--accent-primary);
         }
-
-        .form-group {
+.form-group {
             margin-bottom: 1.5rem;
         }
-
-        .form-label {
+.form-label {
             color: var(--text-secondary);
         }
-
-        .form-control, .form-select {
+.form-control, .form-select {
             background-color: var(--bg-secondary);
             border: 1px solid var(--border-color);
             border-radius: var(--radius-md);
@@ -219,30 +177,23 @@ body {
             transition: all var(--transition-base);
             color: var(--text-primary);
         }
-
-        .form-control:focus, .form-select:focus {
+.form-control:focus, .form-select:focus {
             background-color: var(--bg-secondary);
             border-color: var(--accent-primary);
             box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
             color: var(--text-primary);
         }
-
-        .form-control::placeholder {
+.form-control::placeholder {
             color: var(--text-muted);
         }
-
-        .form-control:read-only {
+.form-control:read-only {
             background-color: var(--bg-tertiary);
             color: var(--text-muted);
         }
-
-        /* Password field styling to match login/register */
-        .form-floating {
+.form-floating {
             position: relative;
         }
-
-        /* Form input styling to match login/register - using IDs for max specificity */
-        #currentPassword,
+#currentPassword,
         #newPassword,
         #confirmPassword {
             background: #0a0a0f !important;
@@ -253,8 +204,7 @@ body {
             height: 3.5rem;
             padding: 1.5rem 0.75rem 0.5rem 0.75rem;
         }
-
-        #currentPassword:focus,
+#currentPassword:focus,
         #newPassword:focus,
         #confirmPassword:focus {
             border-color: var(--accent-primary) !important;
@@ -262,9 +212,7 @@ body {
             background: #0a0a0f !important;
             background-color: #0a0a0f !important;
         }
-
-        /* Override browser autofill background */
-        #currentPassword:-webkit-autofill,
+#currentPassword:-webkit-autofill,
         #currentPassword:-webkit-autofill:hover,
         #currentPassword:-webkit-autofill:focus,
         #newPassword:-webkit-autofill,
@@ -278,24 +226,20 @@ body {
             caret-color: #e8e6e3 !important;
             background-color: #0a0a0f !important;
         }
-
-        .password-form-content .form-floating > label {
+.password-form-content .form-floating > label {
             color: var(--text-muted);
             padding: 1rem 0.75rem;
             background: transparent !important;
             background-color: transparent !important;
             border: none !important;
         }
-
-        /* CRITICAL: Hide Bootstrap's label pseudo-elements that create white background */
-        .password-form-content .form-floating > label::before,
+.password-form-content .form-floating > label::before,
         .password-form-content .form-floating > label::after {
             display: none !important;
             background: none !important;
             background-color: transparent !important;
         }
-
-        .password-form-content .form-floating > .form-control:focus ~ label,
+.password-form-content .form-floating > .form-control:focus ~ label,
         .password-form-content .form-floating > .form-control:not(:placeholder-shown) ~ label {
             color: var(--accent-primary);
             background: transparent !important;
@@ -304,48 +248,38 @@ body {
             margin-left: 0.25rem;
             transform: scale(0.85) translateY(-0.1rem);
         }
-
-        .password-form-content .form-control::placeholder {
+.password-form-content .form-control::placeholder {
             color: transparent;
         }
-
-        /* Collapsible password section */
-        .password-header {
+.password-header {
             cursor: pointer;
             transition: all 0.2s ease;
         }
-
-        .password-header:hover {
+.password-header:hover {
             opacity: 0.8;
         }
-
-        .password-header .collapse-icon {
+.password-header .collapse-icon {
             transition: transform 0.3s ease;
         }
-
-        .password-header.collapsed .collapse-icon {
+.password-header.collapsed .collapse-icon {
             transform: rotate(-90deg);
         }
-
-        .password-form-content {
+.password-form-content {
             max-height: 0;
             overflow: hidden;
             transition: max-height 0.3s ease, padding 0.3s ease, margin 0.3s ease;
             padding-top: 0;
             margin-top: 0;
         }
-
-        .password-form-content.expanded {
+.password-form-content.expanded {
             max-height: 500px;
             padding-top: 1rem;
             margin-top: 0.5rem;
         }
-
-        .password-field {
+.password-field {
             position: relative;
         }
-
-        .password-field .password-toggle {
+.password-field .password-toggle {
             position: absolute;
             right: 12px;
             top: 50%;
@@ -357,21 +291,16 @@ body {
             padding: 5px;
             z-index: 10;
         }
-
-        .password-field .password-toggle:hover {
+.password-field .password-toggle:hover {
             color: var(--accent-primary);
         }
-
-        .password-field .form-control {
+.password-field .form-control {
             padding-right: 45px;
         }
-
-        /* Validation icons */
-        .password-validation-container {
+.password-validation-container {
             position: relative;
         }
-
-        .password-validation-container .validation-icon {
+.password-validation-container .validation-icon {
             position: absolute;
             right: 45px;
             top: 50%;
@@ -379,36 +308,28 @@ body {
             display: none;
             z-index: 5;
         }
-
-        .password-validation-container .validation-icon.valid i {
+.password-validation-container .validation-icon.valid i {
             color: #10b981;
             font-size: 1rem;
         }
-
-        .password-validation-container.is-valid .validation-icon.valid {
+.password-validation-container.is-valid .validation-icon.valid {
             display: block;
         }
-
-        .password-validation-container.is-valid .form-control {
+.password-validation-container.is-valid .form-control {
             border-color: #10b981;
         }
-
-        .password-validation-container.is-invalid .form-control {
+.password-validation-container.is-invalid .form-control {
             border-color: #ef4444;
         }
-
-        /* Password requirements list */
-        .password-requirements {
+.password-requirements {
             background: var(--bg-tertiary);
             border-radius: var(--radius-md);
             padding: 0.75rem 1rem;
         }
-
-        .password-requirements small {
+.password-requirements small {
             font-size: 0.8rem;
         }
-
-        .password-requirements ul {
+.password-requirements ul {
             margin: 0.5rem 0 0 0;
             padding-left: 0;
             list-style: none;
@@ -416,29 +337,24 @@ body {
             grid-template-columns: 1fr 1fr;
             gap: 0.25rem;
         }
-
-        .password-requirements li {
+.password-requirements li {
             font-size: 0.75rem;
             color: var(--text-muted);
             display: flex;
             align-items: center;
         }
-
-        .password-requirements li i {
+.password-requirements li i {
             font-size: 0.4rem;
             margin-right: 0.5rem;
         }
-
-        .password-requirements li.valid {
+.password-requirements li.valid {
             color: #10b981;
         }
-
-        .password-requirements li.valid i::before {
+.password-requirements li.valid i::before {
             content: "\f00c";
             font-size: 0.7rem;
         }
-
-        .btn-primary {
+.btn-primary {
             background: var(--accent-gradient);
             border: none;
             border-radius: var(--radius-md);
@@ -446,114 +362,89 @@ body {
             font-weight: 600;
             transition: all var(--transition-base);
         }
-
-        .btn-primary:hover {
+.btn-primary:hover {
             transform: translateY(-2px);
             box-shadow: var(--glow-accent);
         }
-
-        .btn-outline-primary {
+.btn-outline-primary {
             color: var(--accent-primary);
             border-color: var(--accent-primary);
         }
-
-        .btn-outline-primary:hover {
+.btn-outline-primary:hover {
             background: var(--accent-primary);
             border-color: var(--accent-primary);
             color: white;
         }
-
-        .btn-outline-danger {
+.btn-outline-danger {
             border-radius: var(--radius-md);
             padding: 0.75rem 2rem;
             font-weight: 600;
         }
-
-        .alert {
+.alert {
             border-radius: var(--radius-md);
             border: none;
             padding: 1rem 1.5rem;
         }
-
-        .alert-success {
+.alert-success {
             background: rgba(16, 185, 129, 0.1);
             color: var(--success);
         }
-
-        .alert-danger {
+.alert-danger {
             background: rgba(239, 68, 68, 0.1);
             color: var(--danger);
         }
-
-        .alert-warning {
+.alert-warning {
             background: rgba(245, 158, 11, 0.1);
             color: var(--warning);
         }
-
-        .alert-info {
+.alert-info {
             background: rgba(59, 130, 246, 0.1);
             color: var(--info);
         }
-
-        .usage-stats {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 1rem;
-            margin-bottom: 2rem;
-        }
-
-        .stat-card {
+.stat-card {
             background: var(--bg-secondary);
             border: 1px solid var(--border-color);
             border-radius: var(--radius-lg);
             padding: 1.5rem;
             text-align: center;
         }
-
-        .stat-number {
+.stat-number {
             font-size: 2rem;
             font-weight: bold;
             color: var(--accent-primary);
             margin-bottom: 0.5rem;
             font-family: var(--font-mono);
         }
-
-        .stat-label {
+.stat-label {
             color: var(--text-muted);
             font-size: 0.9rem;
         }
-
-        .danger-zone {
+.danger-zone {
             background: rgba(239, 68, 68, 0.05);
             border: 1px solid rgba(239, 68, 68, 0.2);
             border-radius: var(--radius-lg);
             padding: 1.5rem;
             margin-top: 2rem;
         }
-
-        .danger-zone h6 {
+.danger-zone h6 {
             color: var(--danger);
             margin-bottom: 1rem;
         }
-
-        .danger-zone p {
+.danger-zone p {
             color: var(--text-secondary);
         }
-
-        .switch {
+.switch {
             position: relative;
             display: inline-block;
             width: 60px;
             height: 34px;
         }
-
-        .switch input {
+.switch input {
             opacity: 0;
             width: 0;
             height: 0;
         }
-
-        .slider {
+.slider {
             position: absolute;
             cursor: pointer;
             top: 0;
@@ -564,8 +455,7 @@ body {
             transition: var(--transition-base);
             border-radius: 34px;
         }
-
-        .slider:before {
+.slider:before {
             position: absolute;
             content: "";
             height: 26px;
@@ -576,96 +466,41 @@ body {
             transition: var(--transition-base);
             border-radius: 50%;
         }
-
-        input:checked + .slider {
+input:checked + .slider {
             background: var(--accent-gradient);
         }
-
-        input:checked + .slider:before {
+input:checked + .slider:before {
             transform: translateX(26px);
             background-color: white;
         }
-
-        .preference-item {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 1rem;
-            background: var(--bg-secondary);
-            border: 1px solid var(--border-color);
-            border-radius: var(--radius-lg);
-            margin-bottom: 1rem;
-        }
-
-        .preference-info h6 {
-            margin: 0;
-            color: var(--text-primary);
-        }
-
-        .preference-info p {
-            margin: 0;
-            color: var(--text-muted);
-            font-size: 0.9rem;
-        }
-
-        @media (max-width: 768px) {
-            .settings-container {
+@media (max-width: 768px) {.settings-container {
                 margin: 1rem auto;
                 padding: 0 0.5rem;
             }
-
-            .settings-header {
+.settings-header {
                 padding: 1.25rem;
             }
-
-            .settings-nav {
+.settings-nav {
                 overflow-x: auto;
                 flex-wrap: nowrap;
                 padding-bottom: 0.25rem;
                 scrollbar-width: none;
                 -webkit-overflow-scrolling: touch;
             }
-
-            .settings-nav::-webkit-scrollbar {
+.settings-nav::-webkit-scrollbar {
                 display: none;
             }
-
-            .settings-nav .nav-link {
+.settings-nav .nav-link {
                 white-space: nowrap;
                 margin: 0 0.1rem;
                 padding: 0.5rem 0.6rem;
                 font-size: 0.82rem;
-            }
-
-            .usage-stats {
-                grid-template-columns: 1fr 1fr;
-            }
-
-            .preference-item {
-                flex-direction: column;
-                align-items: stretch;
-                gap: 1rem;
-            }
-
-            .account-item {
-                flex-direction: column;
-                gap: 0.75rem;
-            }
-        }
-
-        @media (max-width: 480px) {
-            .settings-nav .nav-link {
+            }}
+@media (max-width: 480px) {.settings-nav .nav-link {
                 padding: 0.45rem 0.5rem;
                 font-size: 0.75rem;
-            }
-
-            .usage-stats {
-                grid-template-columns: 1fr;
-            }
-        }
-
-        /* ── Custom range slider ── */
-        .pref-range {
+            }}
+.pref-range {
             -webkit-appearance: none;
             appearance: none;
             width: 100%;
@@ -681,7 +516,7 @@ body {
                 rgba(255,255,255,0.08) 100%
             );
         }
-        .pref-range::-webkit-slider-thumb {
+.pref-range::-webkit-slider-thumb {
             -webkit-appearance: none;
             width: 18px;
             height: 18px;
@@ -691,10 +526,10 @@ body {
             cursor: pointer;
             transition: box-shadow 0.15s;
         }
-        .pref-range::-webkit-slider-thumb:hover {
+.pref-range::-webkit-slider-thumb:hover {
             box-shadow: 0 0 0 5px rgba(0,212,255,0.3);
         }
-        .pref-range::-moz-range-thumb {
+.pref-range::-moz-range-thumb {
             width: 18px;
             height: 18px;
             border-radius: 50%;
@@ -703,26 +538,24 @@ body {
             box-shadow: 0 0 0 3px rgba(0,212,255,0.2);
             cursor: pointer;
         }
-        .pref-range::-moz-range-track {
+.pref-range::-moz-range-track {
             height: 6px;
             border-radius: 3px;
             background: rgba(255,255,255,0.08);
         }
-
-        /* ── Custom toggle ── */
-        .pref-toggle {
+.pref-toggle {
             position: relative;
             display: inline-flex;
             cursor: pointer;
             flex-shrink: 0;
         }
-        .pref-toggle input {
+.pref-toggle input {
             position: absolute;
             opacity: 0;
             width: 0;
             height: 0;
         }
-        .pref-toggle-track {
+.pref-toggle-track {
             display: inline-flex;
             align-items: center;
             width: 44px;
@@ -733,11 +566,11 @@ body {
             transition: background 0.2s, border-color 0.2s;
             position: relative;
         }
-        .pref-toggle input:checked + .pref-toggle-track {
+.pref-toggle input:checked + .pref-toggle-track {
             background: linear-gradient(135deg, #00d4ff 0%, #7c3aed 100%);
             border-color: transparent;
         }
-        .pref-toggle-thumb {
+.pref-toggle-thumb {
             position: absolute;
             left: 2px;
             width: 18px;
@@ -747,16 +580,14 @@ body {
             box-shadow: 0 1px 4px rgba(0,0,0,0.35);
             transition: transform 0.2s;
         }
-        .pref-toggle input:checked + .pref-toggle-track .pref-toggle-thumb {
+.pref-toggle input:checked + .pref-toggle-track .pref-toggle-thumb {
             transform: translateX(20px);
         }
-        .pref-toggle:focus-within .pref-toggle-track {
+.pref-toggle:focus-within .pref-toggle-track {
             outline: 2px solid var(--accent-primary);
             outline-offset: 2px;
         }
-
-        /* ── Styled selects (preferences + model) ── */
-        .pref-select {
+.pref-select {
             width: 100%;
             padding: 0.6rem 2.2rem 0.6rem 0.9rem;
             background-color: #0a0a0f;
@@ -773,41 +604,37 @@ body {
             transition: border-color 0.15s, box-shadow 0.15s;
             color-scheme: dark;
         }
-        .pref-select:focus {
+.pref-select:focus {
             outline: none;
             border-color: var(--accent-primary);
             box-shadow: 0 0 0 3px rgba(0,212,255,0.15);
         }
-        .pref-select option {
+.pref-select option {
             background-color: #0a0a0f;
             color: var(--text-primary);
         }
-        .pref-select-inline {
+.pref-select-inline {
             width: auto;
             min-width: 150px;
             flex-shrink: 0;
         }
-
-        /* ── Account icon color variants (replaces inline style= attributes) ── */
-        a.account-card { text-decoration: none; display: block; }
-        .account-card[role="button"] { cursor: pointer; }
-        .account-card--danger { border-color: rgba(239, 68, 68, 0.2); }
-        .account-card--warning { border-color: rgba(245, 158, 11, 0.3); }
-
-        .account-icon--cyan { background: rgba(0, 212, 255, 0.12); }
-        .account-icon--cyan i { color: var(--accent-primary); }
-        .account-icon--green { background: rgba(16, 185, 129, 0.15); }
-        .account-icon--green i { color: #10b981; }
-        .account-icon--purple { background: rgba(124, 58, 237, 0.15); }
-        .account-icon--purple i { color: #a78bfa; }
-        .account-icon--amber { background: rgba(245, 158, 11, 0.15); }
-        .account-icon--amber i { color: #f59e0b; }
-        .account-icon--red { background: rgba(239, 68, 68, 0.15); }
-        .account-icon--red i { color: #ef4444; }
-        .account-icon--google { background: rgba(66, 133, 244, 0.15); }
-        .account-title--green { color: #10b981; }
-        .account-title--red { color: #ef4444; }
-        .save-indicator {
+a.account-card { text-decoration: none; display: block; }
+.account-card[role="button"] { cursor: pointer; }
+.account-card--danger { border-color: rgba(239, 68, 68, 0.2); }
+.account-card--warning { border-color: rgba(245, 158, 11, 0.3); }
+.account-icon--cyan { background: rgba(0, 212, 255, 0.12); }
+.account-icon--cyan i { color: var(--accent-primary); }
+.account-icon--green { background: rgba(16, 185, 129, 0.15); }
+.account-icon--green i { color: #10b981; }
+.account-icon--purple { background: rgba(124, 58, 237, 0.15); }
+.account-icon--purple i { color: #a78bfa; }
+.account-icon--amber { background: rgba(245, 158, 11, 0.15); }
+.account-icon--amber i { color: #f59e0b; }
+.account-icon--red { background: rgba(239, 68, 68, 0.15); }
+.account-icon--red i { color: #ef4444; }
+.account-title--green { color: #10b981; }
+.account-title--red { color: #ef4444; }
+.save-indicator {
             font-size: 0.78rem;
             color: #10b981;
             opacity: 0;
@@ -818,26 +645,24 @@ body {
             flex-shrink: 0;
             white-space: nowrap;
         }
-        .save-indicator--mt { margin-top: 0.5rem; }
-        /* AI Setup cards: compact — end right after the control row */
-        .ai-setup-card .ai-setup-card-header {
+.ai-setup-card .ai-setup-card-header {
             margin-bottom: 0.65rem;
         }
-        .ai-setup-card .ai-setup-card-controls {
+.ai-setup-card .ai-setup-card-controls {
             padding-top: 0.65rem;
             margin-top: 0;
             border-top: 1px solid var(--border-color);
         }
-        .section-divider-row {
+.section-divider-row {
             padding-bottom: 0.5rem;
             border-bottom: 1px solid var(--border-color);
         }
-        .section-divider-row .section-title { border-bottom: none; padding-bottom: 0; }
-        .threshold-display {
+.section-divider-row .section-title { border-bottom: none; padding-bottom: 0; }
+.threshold-display {
             font-size: 1.1rem;
             font-weight: 600;
             color: var(--accent-primary);
             min-width: 44px;
             text-align: right;
         }
-        .text-muted-xs { color: var(--text-muted); font-size: 0.78rem; }
+.text-muted-xs { color: var(--text-muted); font-size: 0.78rem; }

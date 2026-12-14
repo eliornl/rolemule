@@ -36,37 +36,37 @@
             <div class="quick-links">
                 <a href="#getting-started" class="quick-link-card">
                     <i class="fas fa-flag"></i>
-                    <h3>Getting Started</h3>
+                    <h2>Getting Started</h2>
                     <p>Set up your account and analyze your first job in minutes.</p>
                 </a>
                 <a href="#features" class="quick-link-card">
                     <i class="fas fa-magic"></i>
-                    <h3>Features Guide</h3>
+                    <h2>Features Guide</h2>
                     <p>Explore AI agents, career tools, and interview prep.</p>
                 </a>
                 <a href="#api-key" class="quick-link-card">
                     <i class="fas fa-key"></i>
-                    <h3>API Key Setup</h3>
+                    <h2>API Key Setup</h2>
                     <p>Set up your AI provider and API key — takes a few minutes.</p>
                 </a>
                 <a href="#extension" class="quick-link-card">
                     <i class="fas fa-puzzle-piece"></i>
-                    <h3>Chrome Extension</h3>
+                    <h2>Chrome Extension</h2>
                     <p>Send job postings from your browser to your dashboard for analysis, or match application fields to your profile.</p>
                 </a>
                 <a href="#cli" class="quick-link-card">
                     <i class="fas fa-terminal"></i>
-                    <h3>CLI</h3>
+                    <h2>CLI</h2>
                     <p>Full CLI: workflow, apps, interview, CV, career tools, and more — or let Claude / Cursor call <code>rolemule</code>.</p>
                 </a>
                 <a href="#troubleshooting" class="quick-link-card">
                     <i class="fas fa-wrench"></i>
-                    <h3>Troubleshooting</h3>
+                    <h2>Troubleshooting</h2>
                     <p>Stuck? Find solutions to the most common issues.</p>
                 </a>
                 <a href="#account" class="quick-link-card">
                     <i class="fas fa-user-shield"></i>
-                    <h3>Account & Privacy</h3>
+                    <h2>Account & Privacy</h2>
                     <p>Export your data, manage your account, or delete it.</p>
                 </a>
             </div>
@@ -86,7 +86,7 @@
                         <div class="faq-answer">
                             RoleMule — <strong>one mule for every role</strong>. It turns a raw job posting into a complete application package in about 30 seconds. For every job you analyze, you get ten tabs of AI-generated insights (Interview Prep, Optimize CV, Mock Session, and Outreach are generated on demand when you open them):
                             <ul>
-                                <li><strong>Company</strong> — Culture, funding stage, interview culture, and insider tips</li>
+                                <li><strong>Company</strong> — Culture, company size, interview culture, and insider tips</li>
                                 <li><strong>Your Fit</strong> — A match score with a breakdown of strengths and gaps</li>
                                 <li><strong>Strategy</strong> — How to position yourself and what to emphasize in your application</li>
                                 <li><strong>Job Details</strong> — Extracted salary, work type, required skills, qualifications, and all listed office locations</li>
@@ -95,7 +95,7 @@
                                 <li><strong>Interview Prep</strong> — Predicted questions, STAR answer frameworks, and process tips</li>
                                 <li><strong>Optimize CV</strong> — Iterative AI loop that scores and rewrites your CV for the role, then produces an optimized CV and cover letter</li>
                                 <li><strong>Mock Session</strong> — Timed conversational mock session (HR / Pro / Manager) with voice or typed answers</li>
-                                <li><strong>Outreach</strong> — Public web contact suggestions and copy-ready outreach drafts (you send messages yourself)</li>
+                                <li><strong>Outreach</strong> — Contact suggestions (web-grounded when the operator enables grounding; otherwise drafted from the posting) and copy-ready outreach drafts (you send messages yourself)</li>
                             </ul>
                             Beyond job analysis, RoleMule also includes six <strong>Career Tools</strong> for follow-up emails, salary negotiation, thank you notes, job comparison, reference requests, and rejection analysis. Power users can drive the same workflows from the optional <strong>CLI</strong> (<code>rolemule</code>) — including from Claude or Cursor.
                         </div>
@@ -296,7 +296,7 @@
                                 <li>While the AI is composing its next line, you may see <em>Interviewer is typing…</em> as the question streams in</li>
                                 <li>When time runs out (or you end early), you get a scored debrief with strengths and improvements</li>
                             </ol>
-                            <p>English only for now. No audio is uploaded to the server — speech stays in your browser. Requires an AI provider in Settings → AI Setup. Rate limits: <strong>10 starts / hour</strong>, <strong>40 turns / hour</strong>, <strong>10 finishes / hour</strong>.</p>
+                            <p>English only for now. No audio is uploaded to RoleMule's server — speech recognition runs in your browser (your browser may use its own speech service), and only the recognized transcript is sent as your answer. Requires an AI provider in Settings → AI Setup. Rate limits: <strong>10 starts / hour</strong>, <strong>40 turns / hour</strong>, <strong>10 finishes / hour</strong>.</p>
                         </div>
                     </div>
 
@@ -328,7 +328,7 @@
                         <div class="faq-answer">
                             <p>The four cards at the top of your dashboard summarize your pipeline:</p>
                             <ul>
-                                <li><strong>Total Applications</strong> — every job you've added and analyzed</li>
+                                <li><strong>Total Applications</strong> — jobs you've added and analyzed (excluding failed/removed ones)</li>
                                 <li><strong>Applied</strong> — applications you've moved into the funnel (counts Applied, Interview, Offer, and Rejected tracking stages)</li>
                                 <li><strong>Interviews</strong> — applications where you've marked <strong>Interview</strong></li>
                                 <li><strong>Response Rate</strong> — among tracked applications only: (Interview + Offer + Rejected) ÷ (Applied + Interview + Offer + Rejected). Cards still in analysis-only state (no tracking button selected) are excluded.</li>
@@ -477,6 +477,9 @@
                                 <li><strong>Career Tools:</strong> 10 per hour per tool (Salary Coach: 5 per hour)</li>
                                 <li><strong>Cover Letter / Resume regeneration:</strong> 5 per hour per account (each kind)</li>
                                 <li><strong>Interview Prep generation:</strong> 5 per hour per account</li>
+                                <li><strong>Document generation:</strong> 5 per hour · <strong>Workflow continue/resume:</strong> 20 per hour</li>
+                                <li><strong>Data export:</strong> 5 per hour · <strong>Resume parsing:</strong> 10 per hour</li>
+                                <li><strong>Password change:</strong> 5 per hour · <strong>Account deletion:</strong> 3 per hour</li>
                                 <li><strong>CV Optimization:</strong> 10 runs per hour, 10 CV downloads per hour</li>
                                 <li><strong>Mock Session:</strong> 10 starts / hour, 40 turns / hour, 10 finishes / hour</li>
                                 <li><strong>Hiring Outreach:</strong> 5 generations / hour</li>
@@ -499,7 +502,7 @@
                                 <li><strong>List your actual skills</strong>, especially technologies and tools relevant to roles you're targeting</li>
                                 <li><strong>Complete your Career Preferences</strong> — salary range, job type, and work arrangement all help tailor the output</li>
                             </ul>
-                            <p>After improving your profile, re-run the analysis on the same job posting to see the difference.</p>
+                            <p>After improving your profile, delete the old application first, then re-run the analysis on the same job posting to see the difference (re-submitting the same posting is blocked as a duplicate).</p>
                         </div>
                     </div>
 
@@ -529,7 +532,7 @@
                             <i class="fas fa-chevron-down"></i>
                         </div>
                         <div class="faq-answer">
-                            <p>The <code>rolemule</code> CLI is installed with the project (<code>pipx install rolemule</code>, or with the project via <code>make setup</code> / <code>pip install -e ".[cli]"</code>). It covers the full product surface from the terminal — not just job analysis.</p>
+                            <p>The <code>rolemule</code> CLI is installed with the project (<code>pipx install rolemule</code>, or with the project via <code>make setup</code> / <code>pip install -e ".[cli]"</code>). It covers most of the product surface from the terminal — not just job analysis (mock sessions and hiring outreach are web-only).</p>
                             <p><strong>Quick start</strong> (one common path among many):</p>
                             <ol>
                                 <li><code>rolemule auth login</code> — sign in (or use a personal access token for automation)</li>
@@ -555,7 +558,7 @@
                             <ol>
                                 <li>Go to <strong>Dashboard → Settings</strong></li>
                                 <li>Scroll to the <strong>Danger Zone</strong> section at the bottom</li>
-                                <li>Click <strong>Delete Account</strong> and confirm</li>
+                                <li>Click <strong>Delete Account</strong>, confirm, and enter your current password</li>
                             </ol>
                             <p><strong>This is permanent and cannot be undone.</strong> All your data — profile, applications, generated content, and your API key — will be permanently deleted.</p>
                         </div>
@@ -572,7 +575,7 @@
                                 <li>Click <strong>Export</strong></li>
                                 <li>A JSON file will be downloaded to your device</li>
                             </ol>
-                            <p>The export includes your full profile, all job applications and their AI-generated content, your resume file, personal-access-token metadata, and any paused workflow checkpoints. It does not include your encrypted API keys or credential hashes.</p>
+                            <p>The export includes your account, full profile, all job applications and their AI-generated content, all workflow sessions (including checkpoint state for paused ones), application statistics, your resume file, and personal-access-token metadata. It does not include your encrypted API keys or credential hashes.</p>
                         </div>
                     </div>
 
@@ -599,7 +602,7 @@
                             <i class="fas fa-chevron-down"></i>
                         </div>
                         <div class="faq-answer">
-                            <p><strong>Password:</strong> Go to <strong>Dashboard → Settings → Account</strong> and use the Change Password form. You'll need to enter your current password to confirm.</p>
+                            <p><strong>Password:</strong> Go to <strong>Dashboard → Settings → Account</strong> and use the Change Password form. You'll need to enter your current password to confirm. Changing your password signs out all sessions and revokes all personal access tokens (PATs) — mint new tokens afterward if you use the CLI.</p>
                             <p><strong>Email:</strong> Email address changes are not currently supported through self-service. If you need to update your email, you can delete your account and re-register, or open an issue on the project's GitHub repository.</p>
                             <p>If you forget your password, the instance operator can reset it from the server host with <code>scripts/reset_password.py</code>.</p>
                         </div>

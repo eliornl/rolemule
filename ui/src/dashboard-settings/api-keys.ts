@@ -49,12 +49,8 @@ const PROVIDER_KEY_LINKS: Record<string, { label: string; href: string; subtitle
   },
 };
 
-let _lastStatus: ApiKeyStatusResponse | null = null;
 let _providerSaveTimer: number | null = null;
 
-export function getLastApiKeyStatus(): ApiKeyStatusResponse | null {
-  return _lastStatus;
-}
 
 export async function loadApiKeyStatus(): Promise<void> {
   try {
@@ -143,7 +139,6 @@ function _show(card: HTMLElement | null): void {
 }
 
 export function updateApiKeyStatusUI(data: ApiKeyStatusResponse): void {
-  _lastStatus = data;
   const byokNotice = el('byokNotice');
   const userKeyNotice = el('userKeyNotice');
   const ollamaNotice = el('ollamaNotice');

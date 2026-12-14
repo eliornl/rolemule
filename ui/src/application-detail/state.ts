@@ -43,12 +43,6 @@ export function setProcessingRefreshTimer(id: number | null): void {
   processingRefreshTimer = id;
 }
 
-export function clearProcessingRefreshTimer(): void {
-  if (processingRefreshTimer !== null) {
-    clearTimeout(processingRefreshTimer);
-    processingRefreshTimer = null;
-  }
-}
 
 export function getToastOutTimer(): number | null {
   return toastOutTimer;
@@ -66,12 +60,6 @@ export function setToastRemoveTimer(id: number | null): void {
   toastRemoveTimer = id;
 }
 
-export function clearToastTimers(): void {
-  if (toastOutTimer !== null) clearTimeout(toastOutTimer);
-  if (toastRemoveTimer !== null) clearTimeout(toastRemoveTimer);
-  toastOutTimer = null;
-  toastRemoveTimer = null;
-}
 
 export function getWorkflowStatus(): string | null {
   return workflowStatus;

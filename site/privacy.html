@@ -237,7 +237,7 @@
                 </div>
 
                 <div class="legal-toc">
-                    <h4><i class="fas fa-list me-2"></i>Table of Contents</h4>
+                    <h2><i class="fas fa-list me-2"></i>Table of Contents</h2>
                     <ul>
                         <li><a href="#information-we-collect">1. Information Stored</a></li>
                         <li><a href="#how-we-use">2. How Your Information Is Used</a></li>
@@ -260,16 +260,20 @@
                     <li><strong>Profile Data:</strong> Professional information including work experience, education, skills, and career preferences — entered manually or extracted from a resume you upload</li>
                     <li><strong>Job Application Data:</strong> Job postings and job descriptions you submit for analysis</li>
                     <li><strong>API Keys:</strong> If you use Bring Your Own Key (BYOK), encrypted API keys for the provider you configure (Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face) are stored in the local database. Ollama uses no API key.</li>
+                    <li><strong>Contact &amp; eligibility fields:</strong> phone number, LinkedIn/GitHub/portfolio URLs, visa-sponsorship and work-authorization status, and security-clearance indicator, when you enter them</li>
+                    <li><strong>Preferences:</strong> preferred AI provider/model, match threshold, document auto-generation, cover-letter tone, and resume length</li>
+                    <li><strong>Personal access tokens:</strong> SHA-256 hash and prefix of tokens you create for the CLI (never the tokens themselves), plus last-used timestamps; revoked-token and login-lockout records (which may include email addresses with no account)</li>
+                    <li><strong>Application notes &amp; tracking:</strong> notes you write, the posting URL, and status/dates you record on applications</li>
                 </ul>
 
                 <h3>1.2 Log Data</h3>
                 <ul>
-                    <li><strong>Server Logs:</strong> IP addresses, access times, and pages viewed — written to local log files on the server running this instance only when file logging is enabled, rotated by size (10 MB × 5 backups), not by age</li>
+                    <li><strong>Server Logs:</strong> request method/path/status/duration (client IP appears only in debug-level lines) — always written to the server process output (stdout, e.g. Docker logs), and to local log files only when file logging is enabled, rotated by size (10 MB × 5 backups), not by age</li>
                 </ul>
 
                 <h3>1.3 Information from Third Parties</h3>
                 <ul>
-                    <li><strong>Chrome Extension:</strong> When you choose <strong>Analyze This Job</strong>, posting content from that page is sent to this instance. When you choose <strong>Match Form To Profile</strong>, visible form field labels/options and your profile snapshot are sent to this instance for suggestions; a stored resume file may be read locally in the browser to fill resume upload fields. Nothing is sent until you click one of those actions.</li>
+                    <li><strong>Chrome Extension:</strong> When you choose <strong>Analyze This Job</strong>, posting content from that page is sent to this instance. When you choose <strong>Match Form To Profile</strong>, visible form field labels/options and your profile snapshot are sent to this instance for suggestions; a stored resume file may be read locally in the browser to fill resume upload fields. Nothing is sent to your instance until you click one of those actions; separately, the extension automatically syncs your login token from the web app when you visit its dashboard and verifies it when the extension starts.</li>
                 </ul>
 
                 <h2 id="how-we-use">2. How Your Information Is Used</h2>
@@ -306,6 +310,8 @@
                         </ul>
                         Your own encrypted BYOK keys are used for AI providers.
                     </li>
+                    <li><strong>Decision model (optional, off by default):</strong> If the instance operator enables a self-hosted decision-model endpoint, job/profile state text is sent to that operator-configured endpoint for CV scoring. It is never contacted unless configured.</li>
+                    <li><strong>Browser extension page fetches:</strong> When you use the extension on supported job boards, the browser itself may fetch the posting from the board's public guest/API endpoints (for extraction) — that traffic goes to the job board, not to your RoleMule instance operator beyond the posting text you choose to submit.</li>
                 </ul>
 
                 <h2 id="your-rights">5. Your Rights</h2>
@@ -315,10 +321,10 @@
                 <p>Use the "Export" button in <strong>Dashboard → Settings → Privacy</strong> to download your data in JSON format (profile, applications and generated content, your resume file, personal-access-token metadata, and any paused workflow checkpoints; encrypted API keys and credential hashes are excluded).</p>
 
                 <h3>5.2 Correction</h3>
-                <p>Update or correct your personal information at any time through your profile settings.</p>
+                <p>Update or correct your personal information at any time through your profile settings. Your email address itself cannot be changed in-product (it is your sign-in identifier).</p>
 
                 <h3>5.3 Deletion</h3>
-                <p>Use the "Delete Account" feature in <strong>Dashboard → Settings</strong> to permanently and immediately delete your account and all associated data. This action cannot be undone.</p>
+                <p>Use the "Delete Account" feature in <strong>Dashboard → Settings</strong> to delete your account and associated data. This action cannot be undone. (Server log lines and shared, non-user-scoped cache entries are not tied to your account and expire by rotation/TTL.)</p>
 
                 <h3>5.4 Data Portability</h3>
                 <p>Your data export is in machine-readable JSON format, usable by other systems.</p>
@@ -327,15 +333,19 @@
                 <p>This application uses browser storage for the following purposes:</p>
                 <ul>
                     <li><strong>Authentication:</strong> Your login token is stored in localStorage to keep you signed in. Required for the application to function.</li>
+                    <li><strong>Session basics:</strong> cached user/profile-completion flags in localStorage so pages render without a refetch.</li>
+                    <li><strong>UI state:</strong> dashboard filter choices, onboarding-tour completion, and tracked-analysis badge state in localStorage.</li>
+                    <li><strong>Transient handoffs (sessionStorage):</strong> parsed-resume data between the upload and profile pages, and one-time toast/session handoffs after submitting an application.</li>
+                    <li><strong>Browser extension:</strong> extension storage holds your login token, basic user info, the configured server URL, and an optional diagnostics flag. When the extension reads a job posting, posting text may be kept in that tab's session storage to hand it to the extractor.</li>
                 </ul>
                 <p>No advertising, retargeting, or third-party tracking cookies are used. Clearing browser cookies alone will not log you out — you must use the logout button to clear your session token from localStorage.</p>
 
                 <h2 id="data-retention">7. Data Retention</h2>
                 <ul>
                     <li><strong>Account and Profile Data:</strong> Retained while your account is active</li>
-                    <li><strong>Application Data:</strong> Retained until you delete it</li>
+                    <li><strong>Application Data:</strong> Retained while your account is active. Deleting a single application soft-deletes its row (excluded from lists and stats; the row is retained until account deletion).</li>
                     <li><strong>Server Log Files:</strong> Written only when file logging is enabled; rotated by size (10 MB × 5 backups), not by age</li>
-                    <li><strong>Deleted Account Data:</strong> Permanently removed immediately upon account deletion</li>
+                    <li><strong>Deleted Account Data:</strong> Bulk-deleted from the database on account deletion; log lines and shared cache entries expire by rotation/TTL</li>
                 </ul>
 
                 <h2 id="children">8. Children's Privacy</h2>

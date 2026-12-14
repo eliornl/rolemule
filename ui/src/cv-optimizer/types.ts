@@ -22,10 +22,6 @@ export interface CvOptimizationResult {
   iteration_history?: IterationHistoryRow[];
 }
 
-export interface CvOptimizerStatusResponse {
-  is_running?: boolean;
-  has_result?: boolean;
-}
 
 export interface CvOptimizerResultResponse {
   has_result?: boolean;

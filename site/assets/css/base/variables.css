@@ -54,12 +54,6 @@
     --transition-base: 0.3s ease;
     --transition-slow: 0.5s ease;
     
-    /* Legacy Support Variables */
-    --primary-color: #00d4ff;
-    --secondary-color: #7c3aed;
-    --gradient-primary: var(--accent-gradient);
-    --border-radius: var(--radius-md);
-    --box-shadow: var(--shadow-md);
 }
 
 /* Reset & Base */

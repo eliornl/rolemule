@@ -71,9 +71,6 @@ function armSilenceTimer(): void {
   }, VOICE_SILENCE_MS);
 }
 
-export function isListening(): boolean {
-  return recognition !== null;
-}
 
 export function startListening(
   onTranscript: TranscriptCb,

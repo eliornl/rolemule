@@ -59,7 +59,7 @@ export const ALL_STEPS: OnboardingStep[] = [
                     <li><strong>Upload</strong> a PDF, TXT, or Word (<code>.docx</code>) file</li>
                     <li><strong>Chrome Extension</strong> — Analyze This Job from a posting page</li>
                 </ol>
-                <p>Five agents run in ~30 seconds: analyze the job, then match your profile and research the company in parallel, then write your cover letter and resume tips. Below your match threshold you'll confirm before documents generate. Open the application to review fit, strategy, interview prep, and more.</p>
+                <p>Five agents run in ~30 seconds: analyze the job, then match your profile and research the company in parallel, then write your cover letter and resume tips. Below your match threshold (or on a weak recommendation) you'll confirm before documents generate. Open the application to review fit, strategy, interview prep, and more.</p>
             `,
     image: '📋',
     highlight: '[href*="new-application"]',

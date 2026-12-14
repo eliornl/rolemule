@@ -14,7 +14,6 @@ export {
   setPollAbortController,
   setSessionId,
   setWs,
-  setWsReconnectAttempts,
   setWsReconnectTimer,
 } from './state';
 

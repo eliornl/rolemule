@@ -605,6 +605,24 @@ class TestExceptionHandlers:
         assert "text/html" in content_type or resp.json().get("error_code") == "RES_3001"
 
     @pytest.mark.asyncio
+    async def test_unmatched_page_route_404_serves_html(self, api_client):
+        """Routing 404s raise Starlette's HTTPException — the custom handler
+        must be registered for that base class or browsers get raw JSON."""
+        resp = await api_client.get(
+            "/definitely-not-a-page", headers={"Accept": "text/html"}
+        )
+        assert resp.status_code == 404
+        assert "text/html" in resp.headers.get("content-type", "")
+
+    @pytest.mark.asyncio
+    async def test_unmatched_api_route_404_stays_json(self, api_client):
+        resp = await api_client.get(
+            "/api/v1/definitely-not-a-route", headers={"Accept": "application/json"}
+        )
+        assert resp.status_code == 404
+        assert "application/json" in resp.headers.get("content-type", "")
+
+    @pytest.mark.asyncio
     async def test_http_500_html_template(self, error_app_client):
         transport = ASGITransport(app=error_app_client, raise_app_exceptions=False)
         async with AsyncClient(transport=transport, base_url="http://localhost") as client:

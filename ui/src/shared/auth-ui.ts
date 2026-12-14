@@ -1,5 +1,4 @@
 
-export type AuthAlertType = 'success' | 'danger' | 'warning' | 'info';
 
 
 

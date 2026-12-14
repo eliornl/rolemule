@@ -89,7 +89,7 @@ rolemule --show-completion
 
 ```bash
 rolemule doctor
-rolemule doctor --format json
+rolemule --format json doctor
 ```
 
 ---
@@ -193,8 +193,8 @@ JSON sections accept `--file path.json` or `--file -` (stdin).
 | `workflow status SESSION` | `GET /api/v1/workflow/status/{id}` |
 | `workflow results SESSION` | `GET /api/v1/workflow/results/{id}` |
 | `workflow results SESSION --out FILE` | Write one section (or JSON) to a file |
-| `workflow results SESSION --out-dir DIR` | Write per-section `.md` files (or `results.json` with `--format json`) |
-| `workflow watch SESSION` | WebSocket `/api/v1/ws/workflow/{id}` (live progress; human lines by default, `--format json` for raw events) |
+| `workflow results SESSION --out-dir DIR` | Write per-section `.md` files (or `results.json` with `rolemule --format json workflow results …`) |
+| `workflow watch SESSION` | WebSocket `/api/v1/ws/workflow/{id}` (live progress; human lines by default, `rolemule --format json workflow watch …` for raw events) |
 | `workflow history` | `GET /api/v1/workflow/history` |
 | `workflow continue SESSION --confirm` | `POST /api/v1/workflow/continue/{id}` |
 | `workflow resume SESSION [--confirm]` | `POST /api/v1/workflow/resume-failed/{id}` (failed sessions only; resumes from last checkpoint, 7-day retention) |
@@ -212,7 +212,7 @@ JSON sections accept `--file path.json` or `--file -` (stdin).
 **Errors:** `409 RES_3002` → exit 0 warning; `422 CFG_6001` → add API key hint
 
 ```bash
-rolemule workflow analyze posting.txt --wait --format json
+rolemule --format json workflow analyze posting.txt --wait
 rolemule workflow results SESSION_ID --section cover-letter --out cover-letter.md
 rolemule workflow watch SESSION_ID
 ```
@@ -281,7 +281,7 @@ Most tools accept `--file REQUEST.json` or flag shortcuts. Example:
 rolemule tools schema thank-you
 rolemule tools thank-you --interviewer "Jane" --interview-type video \
   --company Acme --title "Engineer" --highlights "Led migration"
-rolemule tools salary-coach --file offer.json --format json
+rolemule --format json tools salary-coach --file offer.json
 ```
 
 ---
@@ -320,10 +320,10 @@ Prefer `--format json` when an agent parses output:
 
 ```bash
 rolemule doctor && rolemule profile status
-rolemule workflow analyze jobs/acme.txt --wait --format json
-rolemule apps list --status applied --format json
-rolemule interview generate SESSION --wait --format json > prep.json
-rolemule tools salary-coach --file offer.json --format json
+rolemule --format json workflow analyze jobs/acme.txt --wait
+rolemule --format json apps list --status applied
+rolemule --format json interview generate SESSION --wait > prep.json
+rolemule --format json tools salary-coach --file offer.json
 ```
 
 **Rules for agents:**

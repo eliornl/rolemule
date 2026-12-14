@@ -13,7 +13,8 @@ from typing import Optional, Any, Dict
 import uvicorn
 import json
 from utils.bcrypt_patch import apply_bcrypt_patch
-from fastapi import FastAPI, Request, status, HTTPException
+from fastapi import FastAPI, Request, status
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -1424,8 +1425,11 @@ def add_exception_handlers(app: FastAPI):
             details=details,
         )
 
-    @app.exception_handler(HTTPException)
-    async def http_exception_handler(request: Request, exc: HTTPException):
+    # Register on the Starlette base class: unmatched-route 404s raise
+    # starlette's HTTPException, which a FastAPI-subclass handler never
+    # matches (MRO lookup) — page 404s silently fell back to raw JSON.
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         """Handle HTTP exceptions with standardized format or custom HTML pages."""
         logger.warning('HTTP %s: %s - %s', sanitize_log_value(exc.status_code), sanitize_log_value(exc.detail), sanitize_log_value(request.url))
 

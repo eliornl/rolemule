@@ -12,7 +12,7 @@ import {
   setSkills,
   setWorkExperience,
 } from './state-access';
-import { getAuthToken } from './api';
+import { getAuthToken } from '../shared/auth';
 import { errorAlert, successAlert } from './dom';
 import { changeStep } from './navigation';
 import { formatDateForInput } from './utils';

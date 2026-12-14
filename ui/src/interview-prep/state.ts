@@ -28,9 +28,6 @@ export function setWsReconnectTimer(timer: number | null): void {
   wsReconnectTimer = timer;
 }
 
-export function setWsReconnectAttempts(attempts: number): void {
-  wsReconnectAttempts = attempts;
-}
 
 export function incrementWsReconnectAttempts(): void {
   wsReconnectAttempts += 1;

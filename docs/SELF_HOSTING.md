@@ -11,7 +11,8 @@ you need to install.
 > Ollama needs no account and no key).
 > Accounts are local email+password only: multiple people can each create
 > an account from the same machine/install, with no email verification,
-> no OAuth, and no admin roles.
+> no OAuth, and no admin roles (maintenance mode/metrics are available to any
+> signed-in user — treat every account as operator-trusted).
 
 No `.env` file, no `make`, no Python, and no Node.js are needed on the host.
 
