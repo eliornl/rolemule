@@ -13,7 +13,6 @@ import pytest
 # Stub GCP packages before utils modules import them.
 _GCP_STUBS = [
     "google.cloud.pubsub_v1",
-    "google.cloud.error_reporting",
 ]
 for _mod in _GCP_STUBS:
     if _mod not in sys.modules:

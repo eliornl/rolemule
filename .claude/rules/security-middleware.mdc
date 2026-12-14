@@ -23,13 +23,13 @@ Template rules (non-negotiable):
 Explicit origins only. The settings validator (`config/settings.py`) rejects non-`http(s)://` origins **and `*` on both the string and list paths** (list entries are stripped, empties dropped). `allowed_hosts` likewise rejects `*` on both paths and falls back to `["localhost", "127.0.0.1"]` when empty. CORS headers list: `frontend-build-pipeline.mdc`/`settings-and-env.mdc` pointers only; canonical values in settings + `main.py` `CORSMiddleware`.
 
 ## Global API rate limiting (middleware)
-100/min, key `api:{sha256(full Authorization header incl. "Bearer ")[:16]}` or `api:{client_ip}` (`request.client.host` **only** — never trust `X-Forwarded-For`). Prefix-matched skip-list (v1 login/register only — legacy `/api/auth/login` is **not** skipped; ws prefix is `/api/ws/`). **Disabled entirely when `settings.testing`**. Responses carry `X-RateLimit-Limit/Remaining/Reset`; 429 shape in `main.py`. Per-endpoint limits: endpoint files (`caching-redis.mdc` for mechanism).
+100/min, key `api:{sha256(full Authorization header incl. "Bearer ")[:16]}` or `api:{client_ip}` (`request.client.host` **only** — never trust `X-Forwarded-For`). Prefix-matched skip-list (v1 login/register only; ws prefix is `/api/v1/ws/`). **Disabled entirely when `settings.testing`**. Responses carry `X-RateLimit-Limit/Remaining/Reset`; 429 shape in `main.py`. Per-endpoint limits: endpoint files (`caching-redis.mdc` for mechanism).
 
 ## Request size limit
 Enforced by the pure-ASGI `RequestBodySizeLimitMiddleware` (`main.py`, module-level): invalid `Content-Length` → 400, declared or **actual streamed** bytes over 10 MB → 413 (chunked bodies and lying headers included). The body is buffered up to the cap and replayed untouched; non-HTTP scopes pass through. Tests: `tests/test_api/test_body_size_limit.py`.
 
 ## Middleware stack — add order (`main.py`, last added = outermost = runs first)
-1. `RequestLoggingMiddleware` 2. `SlowRequestMiddleware` 3. `security_headers_middleware` 4. `api_version_header_middleware` (`X-API-Version: 1` on `/api/v1/`) 5. `api_legacy_deprecation_middleware` (`Deprecation`/`Sunset`/`Link` on legacy `/api/…`) 6. `request_size_limit_middleware` 7. `api_rate_limit_middleware` 8. `maintenance_mode_middleware` 9. `CORSMiddleware` 10. `TrustedHostMiddleware`.
+1. `RequestLoggingMiddleware` 2. `SlowRequestMiddleware` 3. `security_headers_middleware` 4. `api_version_header_middleware` (`X-API-Version: 1` on `/api/v1/`) 5. `request_size_limit_middleware` 6. `api_rate_limit_middleware` 7. `maintenance_mode_middleware` 8. `CORSMiddleware` 9. `TrustedHostMiddleware`.
 ⚠️ Reading this top-down as execution order is wrong: TrustedHost/CORS execute **first**.
 TrustedHost appends `localhost`/`127.0.0.1` (+ `0.0.0.0` when not production) **only inside the non-empty-hosts branch** — an empty list adds no middleware at all. Production config-error fallback is `["localhost", "127.0.0.1"]`.
 

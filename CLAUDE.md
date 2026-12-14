@@ -51,7 +51,7 @@ All detailed rules live in `.claude/rules/` (Cursor: `.cursor/rules/` symlink �
 
 1. **Never bare `HTTPException`** — `APIError`/factories (`rolemule-core.mdc`).
 2. **Nested JSON mutations need `flag_modified()`**; top-level assignment auto-tracks (`database-patterns.mdc`).
-3. **Background tasks: `get_session()`** (not request-scoped `get_database()`), `report_exception` + `exc_info=True` on top-level except (`rolemule-core.mdc`).
+3. **Background tasks: `get_session()`** (not request-scoped `get_database()`), `exc_info=True` on top-level except (`rolemule-core.mdc`).
 4. **`asyncio.wait_for()` around non-streaming executor LLM calls** (provider-owned; streaming excepted — `llm-integration.mdc`).
 5. **Logging: `%s` + `sanitize_log_value()`**, never f-strings with dynamic data, never wrap `%d/%f` args; `logger.error` in `except` ⇒ `exc_info=True` (`logging-patterns.mdc`).
 6. **`secrets`, never `random`, for tokens/codes/state** (`auth-patterns.mdc`).

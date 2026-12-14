@@ -31,7 +31,6 @@ class TestMainLifespan:
             patch("main.get_initialized_workflow", AsyncMock()),
             patch("main._cleanup_orphaned_sessions", AsyncMock()),
             patch("utils.redis_client.connect_to_redis", AsyncMock()),
-            patch("utils.tracing.setup_tracing"),
             patch.object(Path, "mkdir"),
         ):
             async with lifespan(app):
@@ -68,7 +67,6 @@ class TestMainLifespan:
             patch("main.get_initialized_workflow", AsyncMock()),
             patch("main._cleanup_orphaned_sessions", AsyncMock()),
             patch("utils.redis_client.connect_to_redis", AsyncMock()),
-            patch("utils.tracing.setup_tracing"),
             patch.object(Path, "mkdir"),
             patch("main.close_database_connection", AsyncMock(side_effect=RuntimeError("shutdown fail"))),
             patch("main.close_redis_connection", AsyncMock()),
@@ -86,7 +84,6 @@ class TestMainLifespan:
             patch("main.get_initialized_workflow", AsyncMock()),
             patch("main._cleanup_orphaned_sessions", AsyncMock(side_effect=RuntimeError("cleanup fail"))),
             patch("utils.redis_client.connect_to_redis", AsyncMock()),
-            patch("utils.tracing.setup_tracing"),
             patch.object(Path, "mkdir"),
         ):
             async with lifespan(app):
@@ -116,6 +113,7 @@ class TestMainMiddleware:
 class TestMainHealthAndPages:
     @pytest.mark.asyncio
     async def test_health_gemini_degraded_on_check_failure(self, api_client) -> None:
+        main._gemini_health_cache["value"] = None  # bypass 60s memo from earlier tests
         with (
             patch("utils.maintenance.should_bypass_maintenance", return_value=True),
             patch.object(main.settings, "gemini_api_key", "test-key"),
@@ -299,7 +297,6 @@ class TestMainBranchCoverage:
             patch("main.get_initialized_workflow", AsyncMock()),
             patch("main._cleanup_orphaned_sessions", AsyncMock()),
             patch("utils.redis_client.connect_to_redis", AsyncMock()),
-            patch("utils.tracing.setup_tracing"),
             patch.object(Path, "mkdir", autospec=True, side_effect=_record_mkdir),
         ):
             async with lifespan(app):

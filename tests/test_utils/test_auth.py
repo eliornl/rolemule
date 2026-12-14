@@ -44,7 +44,7 @@ def test_extract_token_from_header() -> None:
 
 
 def test_extract_token_websocket_query_param() -> None:
-    req = _make_request(path="/api/ws/workflow", token_qs="ws-token")
+    req = _make_request(path="/api/v1/ws/workflow", token_qs="ws-token")
     assert extract_token_from_request(req) == "ws-token"
 
 

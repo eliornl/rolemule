@@ -74,19 +74,33 @@ _MODELS: Dict[str, List[Tuple[str, str]]] = {
     ],
 }
 
-VALID_GEMINI_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["gemini"])
-VALID_OPENAI_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["openai"])
-VALID_ANTHROPIC_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["anthropic"])
-VALID_OLLAMA_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["ollama"])
-VALID_DEEPSEEK_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["deepseek"])
-VALID_GLM_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["glm"])
-VALID_META_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["meta"])
-VALID_KIMI_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["kimi"])
-VALID_HUGGINGFACE_MODELS: FrozenSet[str] = frozenset(m for m, _ in _MODELS["huggingface"])
-
 MODEL_LABELS: Dict[str, str] = {
     model: label for entries in _MODELS.values() for model, label in entries
 }
+
+
+# Cheapest/fastest labelled model per provider, used by the LLM client's
+# ``tier="lite"`` downgrade when ``llm_efficiency_mode == "cheap"``.
+# meta / kimi / huggingface intentionally map to their head defaults: no
+# cheaper labelled model exists in their allowlists.
+LITE_MODEL_FOR_PROVIDER: Dict[str, str] = {
+    "gemini": "gemini-3.5-flash-lite",
+    "openai": "gpt-6-luna",
+    "anthropic": "claude-haiku-5-5",
+    "ollama": "gemma4",
+    "deepseek": "deepseek-flash",
+    "glm": "glm-5.3-flash",
+    "meta": "muse-spark-1.3",
+    "kimi": "kimi-k3.1-pro",
+    "huggingface": "deepseek-ai/DeepSeek-V4.1-Flash",
+}
+
+
+def lite_model_for_provider(provider: Optional[str]) -> Optional[str]:
+    """Return the lite-tier model id for a provider, or None when unknown."""
+    if not provider or not isinstance(provider, str):
+        return None
+    return LITE_MODEL_FOR_PROVIDER.get(provider.strip().lower())
 
 
 def valid_models_for_provider(provider: str) -> FrozenSet[str]:

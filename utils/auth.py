@@ -199,7 +199,7 @@ def extract_token_from_request(request: Request) -> Optional[str]:
         The extracted token or None if not found
     """
     # Allow query-param tokens only for WebSocket upgrade requests
-    is_websocket = request.url.path.startswith("/api/ws/")
+    is_websocket = request.url.path.startswith("/api/v1/ws/")
     if is_websocket:
         token_param: Optional[str] = request.query_params.get(
             "token"

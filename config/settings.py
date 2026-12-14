@@ -81,6 +81,10 @@ class Settings(BaseSettings):
         default="gemini",
         description="Active LLM provider: gemini, openai, anthropic, ollama, deepseek, glm, meta, kimi, or huggingface",
     )
+    llm_efficiency_mode: str = Field(
+        default="cheap",
+        description="LLM efficiency mode: exactly 'cheap' enables the lite-model tier downgrade; any other value disables it",
+    )
 
     # Gemini Configuration
     # API key is optional - users can provide their own via BYOK (Bring Your Own Key)
@@ -171,6 +175,10 @@ class Settings(BaseSettings):
         default="gemma4",
         description="Default Ollama model tag",
     )
+    ollama_num_ctx: int = Field(
+        default=16384,
+        description="Ollama context window size sent as the num_ctx option",
+    )
 
     # Self-hosted decision model (Jev-compatible /v1/systemone, e.g. Kev).
     # Advisory only and off by default: callers fall back to the LLM path
@@ -211,9 +219,9 @@ class Settings(BaseSettings):
         description="Ground when employer confidence is at or below this (HIGH|MEDIUM|LOW)",
     )
 
-    # Hiring outreach — provider web-search grounding (on by default for this feature)
+    # Hiring outreach — provider web-search grounding (off by default)
     hiring_outreach_grounding_enabled: bool = Field(
-        default=True,
+        default=False,
         description="Enable provider web-search grounding for hiring outreach LLM calls",
     )
 
@@ -262,9 +270,6 @@ class Settings(BaseSettings):
         description="Directory for persisted resume uploads (created automatically).",
     )
 
-
-    # Session Configuration
-    session_timeout: int = 3600
 
     # Cache
     cache_version: str = "v1"

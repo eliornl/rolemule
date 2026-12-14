@@ -16,7 +16,7 @@ alwaysApply: false
 - `.github/codeql/extensions/` packs were **removed — never re-add them**. The mechanism is `query-filters` in `codeql-config.yml`, including query **ids** excluded there (read the file to edit) and `paths-ignore: venv-clean/`.
 
 ## Log injection — CodeQL delta only
-Canonical sanitization rule (call-site `%s` + `sanitize_log_value()`, `mask_email()`, never wrap `%d/%f` args — returns `str`, numeric formatting raises `TypeError`): `logging-patterns.mdc`. Formatters also sanitize message text (`utils/logging_config.py`), but CodeQL needs **call-site** sanitization plus the query-filters above. One-off cleanup scripts live in `scripts/fix_log_injection.py` / `scripts/fix_log_numeric_args.py` — history, not invariants.
+Canonical sanitization rule (call-site `%s` + `sanitize_log_value()`, `mask_email()`, never wrap `%d/%f` args — returns `str`, numeric formatting raises `TypeError`): `logging-patterns.mdc`. Formatters also sanitize message text (`utils/logging_config.py`), but CodeQL needs **call-site** sanitization plus the query-filters above. (The one-off codemod scripts that originally applied this sweep were deleted after use.)
 
 ## Pydantic v2 validators
 Module-level validator functions assigned via `field_validator("field")(func)` call form (pattern: `api/applications.py`, `_validate_application_status`). Never `@validator("field") def validate(cls, v)` (deprecated + CodeQL `py/not-named-self`).

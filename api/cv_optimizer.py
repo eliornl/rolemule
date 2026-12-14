@@ -7,13 +7,13 @@ server key configured in .env (GEMINI_API_KEY).
 """
 
 import asyncio
+import hashlib
 import io
 import logging
 import os
 import shutil
 import subprocess
 import tempfile
-import uuid
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
@@ -41,6 +41,7 @@ from api.websocket import (
 from config.settings import get_settings
 from models.database import WorkflowSession, WorkflowStatusEnum
 from utils.auth import get_current_user
+from utils.llm_context import get_user_uuid
 from utils.llm_client import (
     is_llm_quota_or_rate_limit_exception,
     user_facing_message_from_llm_exception,
@@ -60,7 +61,6 @@ from utils.security import sanitize_llm_output
 from utils.cv_html_normalize import normalize_cv_export_html
 from utils.cv_docx_export import markdown_cv_to_docx_bytes
 from utils.cv_odt_export import markdown_cv_to_odt_bytes
-from utils.error_reporting import report_exception
 from utils.error_responses import (
     APIError,
     ErrorCode,
@@ -90,6 +90,11 @@ MIN_SCORE_THRESHOLD: float = 7.0
 ODT_LIBREOFFICE_TIMEOUT_SECONDS: int = 90
 
 _LIBREOFFICE_CONVERSION_FAILED_MSG: str = "LibreOffice document conversion failed"
+
+# Bounded FIFO cache of LLM markdown→HTML export results (single event loop,
+# plain dict; keyed by sha256 of the exact markdown sent to the LLM).
+_CV_HTML_CACHE: Dict[str, str] = {}
+_CV_HTML_CACHE_MAX_ENTRIES: int = 16
 
 CV_TO_HTML_SYSTEM_CONTEXT: str = """You are a professional CV/résumé document designer. Convert the provided markdown CV into clean, professional HTML that renders beautifully when opened in a word processor.
 
@@ -136,7 +141,7 @@ class CvOptimizationStartRequest(BaseModel):
     """Optional configuration overrides for the optimization loop."""
 
     max_iterations: int = Field(
-        default=5,
+        default=3,
         ge=MIN_ITERATIONS_LIMIT,
         le=MAX_ITERATIONS_LIMIT,
         description="Maximum number of evaluate-revise iterations (2–7; minimum 2 so at least one revision runs)",
@@ -225,17 +230,32 @@ async def _generate_cv_html_from_markdown(
     """
     from utils.llm_client import get_gemini_client
 
+    markdown_input = cv_markdown[:12000]
+    # Key includes provider/model/key identity: identical markdown under a
+    # different account or model must not serve another generation's HTML.
+    key_material = (
+        f"{llm_provider or ''}:{preferred_model or ''}:"
+        f"{hashlib.sha256((user_api_key or '').encode('utf-8')).hexdigest()}:"
+        f"{markdown_input}"
+    )
+    cache_key = hashlib.sha256(key_material.encode("utf-8")).hexdigest()
+    cached_html = _CV_HTML_CACHE.get(cache_key)
+    if cached_html is not None:
+        return cached_html
+
     gemini_client = await get_gemini_client()
-    prompt = CV_TO_HTML_PROMPT_TEMPLATE.format(cv_markdown=cv_markdown[:12000])
+    prompt = CV_TO_HTML_PROMPT_TEMPLATE.format(cv_markdown=markdown_input)
 
     response = await gemini_client.generate(
         prompt=prompt,
         system=CV_TO_HTML_SYSTEM_CONTEXT,
-        temperature=0.2,
+        temperature=0.3,
         max_tokens=16000,
         user_api_key=user_api_key,
         model=preferred_model,
         provider=llm_provider,
+        tier="lite",
+        json_mode=False,
     )
 
     if response.get("filtered"):
@@ -255,7 +275,11 @@ async def _generate_cv_html_from_markdown(
         start = lower.find("<html")
     if start == -1 or not html_content:
         raise ValueError("Gemini did not return valid HTML for document conversion")
-    return normalize_cv_export_html(html_content[start:])
+    normalized_html = normalize_cv_export_html(html_content[start:])
+    _CV_HTML_CACHE[cache_key] = normalized_html
+    while len(_CV_HTML_CACHE) > _CV_HTML_CACHE_MAX_ENTRIES:
+        _CV_HTML_CACHE.pop(next(iter(_CV_HTML_CACHE)))
+    return normalized_html
 
 
 async def _markdown_cv_to_odt_via_libreoffice(
@@ -421,41 +445,7 @@ def _synthesize_jd_from_analysis(job_analysis: Dict[str, Any]) -> str:
     return "\n\n".join(parts)
 
 
-def _get_user_uuid(current_user: Dict[str, Any]) -> uuid.UUID:
-    """Extract and convert user ID to UUID."""
-    user_id = current_user.get("id") or current_user.get("_id")
-    if isinstance(user_id, str):
-        return uuid.UUID(user_id)
-    return user_id
 
-
-async def _get_user_api_key(db: AsyncSession, user_id: uuid.UUID) -> Optional[str]:
-    """
-    Decrypt and return the user's BYOK Gemini API key.
-
-    Args:
-        db: Database session
-        user_id: User UUID
-
-    Returns:
-        Decrypted API key string, or None if not set
-    """
-    try:
-        from utils.llm_context import require_user_llm_context
-
-        _u, ctx, _p = await require_user_llm_context(db, user_id)
-        return ctx.user_api_key
-    except Exception as e:
-        from utils.error_responses import APIError
-
-        if isinstance(e, APIError) and getattr(e, "error_code", None) and getattr(e.error_code, "value", e.error_code) == "CFG_6001":
-            return None
-        logger.warning(
-            "Failed to resolve user API key for user %s: %s",
-            sanitize_log_value(user_id),
-            sanitize_log_value(e),
-        )
-    return None
 
 
 # =============================================================================
@@ -499,7 +489,7 @@ async def start_cv_optimization(
         if request is None:
             request = CvOptimizationStartRequest()
 
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
 
         # Rate limiting
         is_allowed, _ = await check_rate_limit(
@@ -652,7 +642,7 @@ async def get_cv_optimization(
         APIError: 404 if session not found
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
 
         # Verify ownership first, then serve from cache if available
         result = await db.execute(
@@ -715,7 +705,7 @@ async def get_cv_optimization_status(
         APIError: 404 if session not found
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
 
         result = await db.execute(
             select(WorkflowSession).where(
@@ -780,7 +770,7 @@ async def download_optimized_cv_odt(
                   conversion failure
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
 
         # Verify ownership first, then serve optimization data from cache
         result = await db.execute(
@@ -890,7 +880,7 @@ async def delete_cv_optimization(
         APIError: 404 session not found, 409 if optimization is still running
     """
     try:
-        user_id = _get_user_uuid(current_user)
+        user_id = get_user_uuid(current_user)
 
         result = await db.execute(
             select(WorkflowSession).where(
@@ -1051,7 +1041,6 @@ async def _run_cv_optimization_background(
 
     except Exception as e:
         logger.error('CV optimization background task failed session=%s: %s', sanitize_log_value(session_id), sanitize_log_value(e), exc_info=True)
-        await report_exception(e, user_id=user_id)
         try:
             ws_user_id = user_id or session_id
             await broadcast_cv_optimization_error(

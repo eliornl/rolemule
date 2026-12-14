@@ -2,9 +2,9 @@
 Comprehensive tests for WebSocket API endpoints.
 
 These tests cover the WebSocket functionality:
-- WS /api/ws/workflow/{session_id} - Session-specific workflow updates
-- WS /api/ws/user - All user updates
-- GET /api/ws/stats - Connection statistics
+- WS /api/v1/ws/workflow/{session_id} - Session-specific workflow updates
+- WS /api/v1/ws/user - All user updates
+- GET /api/v1/ws/stats - Connection statistics
 
 Tests run against the actual running server at localhost:8000.
 Make sure the server is running before executing these tests.
@@ -102,14 +102,14 @@ def second_authenticated_user(http_client: httpx.Client):
 
 
 class TestWebSocketStats:
-    """Tests for GET /api/ws/stats endpoint."""
+    """Tests for GET /api/v1/ws/stats endpoint."""
 
     def test_get_stats(
         self, http_client: httpx.Client, authenticated_user: Dict[str, Any]
     ):
         """Test getting WebSocket connection statistics."""
         response = http_client.get(
-            "/api/ws/stats",
+            "/api/v1/ws/stats",
             headers=authenticated_user["headers"],
         )
         
@@ -133,7 +133,7 @@ class TestWebSocketStats:
 
     def test_get_stats_requires_auth(self, http_client: httpx.Client):
         """Test that stats endpoint requires authentication."""
-        response = http_client.get("/api/ws/stats")
+        response = http_client.get("/api/v1/ws/stats")
         
         assert response.status_code in [401, 403]
 
@@ -145,7 +145,7 @@ class TestWebSocketStats:
 
 @pytest.mark.skipif(not HAS_WEBSOCKETS, reason="websockets library not installed")
 class TestWebSocketWorkflowConnection:
-    """Tests for WS /api/ws/workflow/{session_id} endpoint."""
+    """Tests for WS /api/v1/ws/workflow/{session_id} endpoint."""
 
     @pytest.mark.asyncio
     async def test_workflow_ws_without_token(self):
@@ -154,7 +154,7 @@ class TestWebSocketWorkflowConnection:
         
         try:
             async with websockets.connect(
-                f"{WS_BASE_URL}/api/ws/workflow/{session_id}",
+                f"{WS_BASE_URL}/api/v1/ws/workflow/{session_id}",
                 close_timeout=5,
             ):
                 # Should not reach here - connection should be rejected
@@ -170,7 +170,7 @@ class TestWebSocketWorkflowConnection:
         
         try:
             async with websockets.connect(
-                f"{WS_BASE_URL}/api/ws/workflow/{session_id}?token=invalid_token",
+                f"{WS_BASE_URL}/api/v1/ws/workflow/{session_id}?token=invalid_token",
                 close_timeout=5,
             ) as ws:
                 # Connection might be accepted then closed
@@ -199,7 +199,7 @@ class TestWebSocketWorkflowConnection:
         
         try:
             async with websockets.connect(
-                f"{WS_BASE_URL}/api/ws/workflow/{session_id}?token={token}",
+                f"{WS_BASE_URL}/api/v1/ws/workflow/{session_id}?token={token}",
                 close_timeout=5,
             ) as ws:
                 # Should receive connection confirmation
@@ -230,7 +230,7 @@ class TestWebSocketWorkflowConnection:
         
         try:
             async with websockets.connect(
-                f"{WS_BASE_URL}/api/ws/workflow/{session_id}?token={token}",
+                f"{WS_BASE_URL}/api/v1/ws/workflow/{session_id}?token={token}",
                 close_timeout=5,
             ) as ws:
                 # Receive connection confirmation first
@@ -259,14 +259,14 @@ class TestWebSocketWorkflowConnection:
 
 @pytest.mark.skipif(not HAS_WEBSOCKETS, reason="websockets library not installed")
 class TestWebSocketUserConnection:
-    """Tests for WS /api/ws/user endpoint."""
+    """Tests for WS /api/v1/ws/user endpoint."""
 
     @pytest.mark.asyncio
     async def test_user_ws_without_token(self):
         """Test that user WebSocket without token is rejected."""
         try:
             async with websockets.connect(
-                f"{WS_BASE_URL}/api/ws/user",
+                f"{WS_BASE_URL}/api/v1/ws/user",
                 close_timeout=5,
             ):
                 pytest.fail("Connection should have been rejected")
@@ -279,7 +279,7 @@ class TestWebSocketUserConnection:
         """Test that user WebSocket with invalid token is rejected."""
         try:
             async with websockets.connect(
-                f"{WS_BASE_URL}/api/ws/user?token=invalid_token",
+                f"{WS_BASE_URL}/api/v1/ws/user?token=invalid_token",
                 close_timeout=5,
             ) as ws:
                 try:
@@ -305,7 +305,7 @@ class TestWebSocketUserConnection:
         
         try:
             async with websockets.connect(
-                f"{WS_BASE_URL}/api/ws/user?token={token}",
+                f"{WS_BASE_URL}/api/v1/ws/user?token={token}",
                 close_timeout=5,
             ) as ws:
                 try:
@@ -333,7 +333,7 @@ class TestWebSocketUserConnection:
         
         try:
             async with websockets.connect(
-                f"{WS_BASE_URL}/api/ws/user?token={token}",
+                f"{WS_BASE_URL}/api/v1/ws/user?token={token}",
                 close_timeout=5,
             ) as ws:
                 # Receive connection confirmation
@@ -381,7 +381,7 @@ class TestWebSocketConnectionLimits:
             for i in range(7):
                 try:
                     ws = await websockets.connect(
-                        f"{WS_BASE_URL}/api/ws/user?token={token}",
+                        f"{WS_BASE_URL}/api/v1/ws/user?token={token}",
                         close_timeout=2,
                     )
                     connections.append(ws)
@@ -422,7 +422,7 @@ class TestWebSocketConnectionLimits:
             for i in range(5):
                 try:
                     ws = await websockets.connect(
-                        f"{WS_BASE_URL}/api/ws/workflow/{session_id}?token={token}",
+                        f"{WS_BASE_URL}/api/v1/ws/workflow/{session_id}?token={token}",
                         close_timeout=2,
                     )
                     connections.append(ws)
@@ -469,7 +469,7 @@ class TestWebSocketIsolation:
         try:
             # User 1 connects to a session
             async with websockets.connect(
-                f"{WS_BASE_URL}/api/ws/workflow/{session_id}?token={token1}",
+                f"{WS_BASE_URL}/api/v1/ws/workflow/{session_id}?token={token1}",
                 close_timeout=5,
             ) as ws1:
                 try:
@@ -481,7 +481,7 @@ class TestWebSocketIsolation:
                 # User 2 connects to same session - should also work
                 # (both authenticated, session not owned by anyone yet)
                 async with websockets.connect(
-                    f"{WS_BASE_URL}/api/ws/workflow/{session_id}?token={token2}",
+                    f"{WS_BASE_URL}/api/v1/ws/workflow/{session_id}?token={token2}",
                     close_timeout=5,
                 ) as ws2:
                     try:
@@ -512,7 +512,7 @@ class TestWebSocketErrorHandling:
         """Test stats endpoint reflects connection count."""
         # Get initial stats
         response1 = http_client.get(
-            "/api/ws/stats",
+            "/api/v1/ws/stats",
             headers=authenticated_user["headers"],
         )
         assert response1.status_code == 200
@@ -520,7 +520,7 @@ class TestWebSocketErrorHandling:
         
         # Get stats again (should be consistent)
         response2 = http_client.get(
-            "/api/ws/stats",
+            "/api/v1/ws/stats",
             headers=authenticated_user["headers"],
         )
         assert response2.status_code == 200
@@ -534,7 +534,7 @@ class TestWebSocketErrorHandling:
         """Test that stats are always in valid format."""
         for _ in range(5):
             response = http_client.get(
-                "/api/ws/stats",
+                "/api/v1/ws/stats",
                 headers=authenticated_user["headers"],
             )
             assert response.status_code == 200

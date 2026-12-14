@@ -24,6 +24,7 @@ from api.workflow import (
     _execute_workflow_background,
     _continue_workflow_background,
     _generate_documents_background,
+    _resume_failed_workflow_background,
     _find_duplicate_active_application,
     _job_text_from_uploaded_file,
     _raise_if_agent_soft_failure,
@@ -981,12 +982,10 @@ class TestBackgroundTasksCoverage:
 
     @pytest.mark.asyncio
     async def test_execute_background_top_level_failure(self):
-        with patch("api.workflow.get_session", side_effect=RuntimeError("no db")), \
-             patch("api.workflow.report_exception", AsyncMock()) as rep:
+        with patch("api.workflow.get_session", side_effect=RuntimeError("no db")):
             await _execute_workflow_background(
                 str(uuid.uuid4()), str(uuid.uuid4()), "manual", LONG_JOB_TEXT, {}
             )
-        rep.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_continue_background_missing_session(self):
@@ -1045,9 +1044,58 @@ class TestBackgroundTasksCoverage:
         with patch("api.workflow.get_session", self._session_ctx()), \
              patch("api.workflow.JobApplicationWorkflow", return_value=mock_wf), \
              patch("api.workflow.broadcast_workflow_resumed", AsyncMock()), \
-             patch("api.workflow.invalidate_workflow_state", AsyncMock()), \
-             patch("api.workflow.report_exception", AsyncMock()):
+             patch("api.workflow.invalidate_workflow_state", AsyncMock()):
             await _continue_workflow_background(sid, user_id=str(uid))
+
+    @pytest.mark.asyncio
+    async def test_resume_failed_background_restores_soft_delete(self):
+        from datetime import datetime, timezone
+
+        uid = uuid.uuid4()
+        sid = str(uuid.uuid4())
+        await _ensure_user(uid)
+        async with _NullSessionLocal() as db:
+            await db.execute(
+                update(User).where(User.id == uid).values(gemini_api_key_encrypted="enc")
+            )
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uid,
+                    workflow_status=WorkflowStatus.IN_PROGRESS.value,
+                    job_input_data={},
+                    user_data={},
+                )
+            )
+            db.add(
+                JobApplication(
+                    id=uuid.uuid4(),
+                    user_id=uid,
+                    session_id=sid,
+                    status=ApplicationStatus.FAILED.value,
+                    job_title="T",
+                    company_name="C",
+                    deleted_at=datetime.now(timezone.utc),
+                )
+            )
+            await db.commit()
+        final = {"workflow_status": WorkflowStatus.COMPLETED.value, "job_analysis": {"job_title": "T", "company_name": "C"}}
+        mock_wf = MagicMock()
+        mock_wf.resume_failed_workflow = AsyncMock(return_value=final)
+        with patch("api.workflow.get_session", self._session_ctx()), \
+             patch("utils.encryption.decrypt_api_key", side_effect=ValueError("bad")), \
+             patch("api.workflow.JobApplicationWorkflow", return_value=mock_wf), \
+             patch("api.workflow.broadcast_workflow_resumed", AsyncMock()), \
+             patch("api.workflow._update_workflow_session_with_state", AsyncMock()), \
+             patch("api.workflow._update_job_application_with_final_state", AsyncMock(return_value=False)), \
+             patch("api.workflow.invalidate_workflow_state", AsyncMock()):
+            await _resume_failed_workflow_background(sid, user_id=str(uid))
+        mock_wf.resume_failed_workflow.assert_awaited_once()
+        async with _NullSessionLocal() as db:
+            row = (
+                await db.execute(select(JobApplication).where(JobApplication.session_id == sid))
+            ).scalar_one()
+            assert row.deleted_at is None
 
     @pytest.mark.asyncio
     async def test_generate_documents_background_paths(self):
@@ -1081,8 +1129,7 @@ class TestBackgroundTasksCoverage:
 
     @pytest.mark.asyncio
     async def test_generate_documents_background_top_level_error(self):
-        with patch("api.workflow.get_session", side_effect=RuntimeError("db")), \
-             patch("api.workflow.report_exception", AsyncMock()):
+        with patch("api.workflow.get_session", side_effect=RuntimeError("db")):
             await _generate_documents_background(str(uuid.uuid4()), user_id=str(uuid.uuid4()))
 
 
@@ -2188,8 +2235,7 @@ class TestWorkflowBranchCompletion:
             async with _NullSessionLocal() as s:
                 yield s
 
-        with patch("api.workflow.get_session", _ctx), \
-             patch("api.workflow.report_exception", AsyncMock()):
+        with patch("api.workflow.get_session", _ctx):
             await _execute_workflow_background(sid, str(uid), "manual", LONG_JOB_TEXT, {})
 
     @pytest.mark.asyncio
@@ -2278,8 +2324,7 @@ class TestWorkflowBranchCompletion:
             async with _NullSessionLocal() as s:
                 yield s
 
-        with patch("api.workflow.get_session", _outer), \
-             patch("api.workflow.report_exception", AsyncMock()):
+        with patch("api.workflow.get_session", _outer):
             await _continue_workflow_background(sid, user_id=str(uid))
 
     @pytest.mark.asyncio
@@ -2382,8 +2427,7 @@ class TestWorkflowBranchCompletion:
             async with _NullSessionLocal() as s:
                 yield s
 
-        with patch("api.workflow.get_session", _outer), \
-             patch("api.workflow.report_exception", AsyncMock()):
+        with patch("api.workflow.get_session", _outer):
             await _generate_documents_background(str(uuid.uuid4()), user_id=str(uid))
 
 
@@ -2475,8 +2519,7 @@ class TestWorkflowRemainingLineCoverage:
                 s.commit = AsyncMock(side_effect=RuntimeError("commit fail"))
                 yield s
 
-        with patch("api.workflow.get_session", _ctx), \
-             patch("api.workflow.report_exception", AsyncMock()):
+        with patch("api.workflow.get_session", _ctx):
             await _continue_workflow_background(sid, user_id=str(uuid.uuid4()))
 
     @pytest.mark.asyncio
@@ -2599,8 +2642,7 @@ class TestWorkflowRemainingLineCoverage:
                 s.commit = AsyncMock(side_effect=RuntimeError("commit fail"))
                 yield s
 
-        with patch("api.workflow.get_session", _outer), \
-             patch("api.workflow.report_exception", AsyncMock()):
+        with patch("api.workflow.get_session", _outer):
             await _continue_workflow_background(sid, user_id=str(uid))
 
 
@@ -2714,7 +2756,6 @@ class TestWorkflowCtxApiErrorReraise:
                 )
             )
             await db.commit()
-        report = AsyncMock()
         with patch("api.workflow.get_session", self._session_ctx()), \
              patch(
                  "utils.llm_context.require_user_llm_context",
@@ -2724,10 +2765,8 @@ class TestWorkflowCtxApiErrorReraise:
              patch("api.workflow.broadcast_workflow_resumed", AsyncMock()), \
              patch("api.workflow._update_workflow_session_with_state", AsyncMock()), \
              patch("api.workflow._update_job_application_with_final_state", AsyncMock(return_value=False)), \
-             patch("api.workflow.invalidate_workflow_state", AsyncMock()), \
-             patch("api.workflow.report_exception", report):
+             patch("api.workflow.invalidate_workflow_state", AsyncMock()):
             await _continue_workflow_background(sid, user_id=str(uid))
-        report.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_generate_documents_ctx_api_error_reraises_to_outer(self):
@@ -2747,7 +2786,6 @@ class TestWorkflowCtxApiErrorReraise:
                 )
             )
             await db.commit()
-        report = AsyncMock()
         with patch("api.workflow.get_session", self._session_ctx()), \
              patch(
                  "utils.llm_context.require_user_llm_context",
@@ -2757,7 +2795,5 @@ class TestWorkflowCtxApiErrorReraise:
              patch("api.workflow.broadcast_document_generation_started", AsyncMock()), \
              patch("api.workflow._update_workflow_session_with_state", AsyncMock()), \
              patch("api.workflow._update_job_application_with_final_state", AsyncMock(return_value=True)), \
-             patch("api.workflow.invalidate_workflow_state", AsyncMock()), \
-             patch("api.workflow.report_exception", report):
+             patch("api.workflow.invalidate_workflow_state", AsyncMock()):
             await _generate_documents_background(sid, user_id=str(uid))
-        report.assert_awaited_once()

@@ -119,7 +119,6 @@ class TestStartCvOptimization:
         fake_session = str(uuid.uuid4())
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 60))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
         ):
             resp = await authed_client.post(f"{BASE}/{fake_session}/start")
         assert resp.status_code in (404, 422)
@@ -128,7 +127,6 @@ class TestStartCvOptimization:
     async def test_already_running_returns_409(self, authed_client):
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 60))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
             patch("api.cv_optimizer.set_cv_optimization_running", AsyncMock(return_value=False)),
         ):
             resp = await authed_client.post(f"{BASE}/{SESSION_ID}/start")
@@ -139,7 +137,6 @@ class TestStartCvOptimization:
         """Valid max_iterations and score_threshold must not be rejected."""
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 60))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
         ):
             resp = await authed_client.post(
                 f"{BASE}/{SESSION_ID}/start",
@@ -410,7 +407,6 @@ class TestDownloadOptimizedCv:
 
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 60))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
             patch(
                 "api.cv_optimizer.get_cached_cv_optimization",
                 AsyncMock(return_value={"optimized_cv": "# Jane Smith\n\nExperience"}),
@@ -572,7 +568,6 @@ class TestCvOptimizerHelpers:
     async def test_background_task_broadcasts_error_on_failure(self):
         with (
             patch("api.cv_optimizer.get_session", side_effect=RuntimeError("db down")),
-            patch("api.cv_optimizer.report_exception", AsyncMock()) as report,
             patch("api.cv_optimizer.broadcast_cv_optimization_error", AsyncMock()) as broadcast,
             patch("api.cv_optimizer.clear_cv_optimization_running", AsyncMock()),
         ):
@@ -581,7 +576,6 @@ class TestCvOptimizerHelpers:
                 user_id=str(uuid.uuid4()),
                 user_api_key="key",
             )
-        report.assert_awaited_once()
         broadcast.assert_awaited_once()
 
     @pytest.mark.asyncio
@@ -663,7 +657,6 @@ class TestCvOptimizerStartWithSession:
         session_id, _ = await self._create_session(authed_client_with_user)
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
             patch("api.cv_optimizer.set_cv_optimization_running", AsyncMock(return_value=True)),
             patch("api.cv_optimizer._run_cv_optimization_background", AsyncMock()),
         ):
@@ -683,7 +676,6 @@ class TestCvOptimizerStartWithSession:
         )
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
             patch("api.cv_optimizer.set_cv_optimization_running", AsyncMock(return_value=True)),
             patch("api.cv_optimizer._run_cv_optimization_background", AsyncMock()),
         ):
@@ -698,7 +690,6 @@ class TestCvOptimizerStartWithSession:
         )
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
         ):
             resp = await authed_client_with_user.post(f"{BASE}/{session_id}/start")
         assert resp.status_code == 409
@@ -721,7 +712,6 @@ class TestCvOptimizerStartWithSession:
 
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
         ):
             resp = await authed_client_with_user.post(f"{BASE}/{session_id}/start")
         assert resp.status_code == 422
@@ -822,7 +812,6 @@ class TestCvOptimizerGetAndDownload:
 
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value=None)),
             patch("api.cv_optimizer.get_cached_cv_optimization", AsyncMock(return_value=None)),
             patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
             patch(
@@ -858,7 +847,6 @@ class TestCvOptimizerGetAndDownload:
 
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value=None)),
         ):
             resp = await authed_client_with_user.get(f"{BASE}/{session_id}/download-cv")
         assert resp.status_code == 404
@@ -890,7 +878,9 @@ class TestCvOptimizerExportHelpers:
 
     @pytest.mark.asyncio
     async def test_generate_cv_html_filtered_raises(self):
-        from api.cv_optimizer import _generate_cv_html_from_markdown
+        from api.cv_optimizer import _CV_HTML_CACHE, _generate_cv_html_from_markdown
+
+        _CV_HTML_CACHE.clear()
 
         mock_client = MagicMock()
         mock_client.generate = AsyncMock(return_value={"filtered": True, "response": "blocked"})
@@ -999,7 +989,6 @@ class TestCvOptimizerExportHelpers:
         )
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="key")),
         ):
             resp = await authed_client_with_user.post(f"{BASE}/{session_id}/start")
         assert resp.status_code == 409
@@ -1011,7 +1000,6 @@ class TestCvOptimizerExportHelpers:
         )
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value=None)),
             patch("api.cv_optimizer.settings") as mock_settings,
             patch("api.cv_optimizer.set_cv_optimization_running", AsyncMock(return_value=True)),
             patch("api.cv_optimizer._run_cv_optimization_background", AsyncMock()),
@@ -1085,23 +1073,13 @@ class TestCvOptimizerExportHelpers:
 
 class TestCvOptimizerBranchCoverage:
     def test_get_user_uuid_str_and_uuid(self):
-        from api.cv_optimizer import _get_user_uuid
+        from utils.llm_context import get_user_uuid as _get_user_uuid
 
         uid = uuid.uuid4()
         assert _get_user_uuid({"id": str(uid)}) == uid
         assert _get_user_uuid({"id": uid}) == uid
         assert _get_user_uuid({"_id": str(uid)}) == uid
 
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_cfg6001_returns_none(self):
-        from api.cv_optimizer import _get_user_api_key
-        from utils.error_responses import no_api_key_error
-
-        with patch(
-            "utils.llm_context.require_user_llm_context",
-            AsyncMock(side_effect=no_api_key_error()),
-        ):
-            assert await _get_user_api_key(AsyncMock(), uuid.uuid4()) is None
 
     @staticmethod
     def _uid_from_client(authed_client_with_user) -> uuid.UUID:
@@ -1139,7 +1117,6 @@ class TestCvOptimizerBranchCoverage:
         )
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 60))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
         ):
             resp = await authed_client_with_user.post(f"{BASE}/{session_id}/start")
         assert resp.status_code == 409
@@ -1152,7 +1129,6 @@ class TestCvOptimizerBranchCoverage:
         )
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 60))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
         ):
             resp2 = await authed_client_with_user.post(f"{BASE}/{session_id2}/start")
         assert resp2.status_code == 409
@@ -1163,7 +1139,6 @@ class TestCvOptimizerBranchCoverage:
         session_id = await self._seed_ws(authed_client_with_user)
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 60))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="test-key")),
             patch(
                 "api.cv_optimizer.set_cv_optimization_running",
                 AsyncMock(side_effect=RuntimeError("kv down")),
@@ -1348,7 +1323,6 @@ class TestCvOptimizerBranchCoverage:
         clear = AsyncMock()
         with (
             patch("api.cv_optimizer.get_session", side_effect=RuntimeError("db down")),
-            patch("api.cv_optimizer.report_exception", AsyncMock()),
             patch(
                 "api.cv_optimizer.broadcast_cv_optimization_error",
                 AsyncMock(side_effect=RuntimeError("ws closed")),
@@ -1364,16 +1338,6 @@ class TestCvOptimizerBranchCoverage:
 
 
 class TestCvOptimizerRemainingBranches:
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_success_returns_key(self):
-        from api.cv_optimizer import _get_user_api_key
-
-        ctx = MagicMock(user_api_key="sekrit-key")
-        with patch(
-            "utils.llm_context.require_user_llm_context",
-            AsyncMock(return_value=(None, ctx, None)),
-        ):
-            assert await _get_user_api_key(AsyncMock(), uuid.uuid4()) == "sekrit-key"
 
     @pytest.mark.asyncio
     async def test_download_empty_cv_text_404(self, authed_client_with_user):

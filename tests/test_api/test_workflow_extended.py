@@ -668,6 +668,41 @@ class TestWorkflowContinueAndGenerate:
         assert resp.status_code in (400, 422)
 
     @pytest.mark.asyncio
+    async def test_resume_failed_from_failed(self, authed_client_with_user):
+        from main import app
+
+        token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
+        sec = get_security_settings()
+        payload = jwt.decode(
+            token, sec.jwt_config["secret_key"], algorithms=[sec.jwt_config["algorithm"]]
+        )
+        uid = uuid.UUID(payload["sub"])
+        await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
+        sid = await _create_session_row(uid, status=WorkflowStatus.FAILED.value)
+
+        with patch("api.workflow._resume_failed_workflow_background", new_callable=AsyncMock):
+            resp = await authed_client_with_user.post(f"{BASE}/resume-failed/{sid}")
+        assert resp.status_code == 200
+        assert resp.json()["status"] == WorkflowStatus.IN_PROGRESS.value
+        assert "failed step" in resp.json()["message"]
+
+    @pytest.mark.asyncio
+    async def test_resume_failed_wrong_status_returns_422(self, authed_client_with_user):
+        from main import app
+
+        token = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
+        sec = get_security_settings()
+        payload = jwt.decode(
+            token, sec.jwt_config["secret_key"], algorithms=[sec.jwt_config["algorithm"]]
+        )
+        uid = uuid.UUID(payload["sub"])
+        await _override_complete_user(app, uid, payload.get("email", "wf@example.com"))
+        sid = await _create_session_row(uid, status=WorkflowStatus.COMPLETED.value)
+
+        resp = await authed_client_with_user.post(f"{BASE}/resume-failed/{sid}")
+        assert resp.status_code in (400, 422)
+
+    @pytest.mark.asyncio
     async def test_generate_documents_from_analysis_complete(self, authed_client_with_user):
         from main import app
 
@@ -1518,8 +1553,7 @@ class TestWorkflowBackgroundTasksExtended:
 
         with patch("api.workflow.get_session", _session_ctx), \
              patch("api.workflow.JobApplicationWorkflow", return_value=mock_wf), \
-             patch("api.workflow.invalidate_workflow_state", AsyncMock()), \
-             patch("api.workflow.report_exception", AsyncMock()):
+             patch("api.workflow.invalidate_workflow_state", AsyncMock()):
             await _execute_workflow_background(
                 session_id=sid,
                 user_id=str(uid),

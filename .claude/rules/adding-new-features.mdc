@@ -9,7 +9,7 @@ Detail lives in the linked canonical files; checklists state only the touchpoint
 
 ## New API endpoint
 1. Router function with ownership check (load → verify `user_id` → act), rate limit (`caching-redis.mdc`), typed `APIError` only.
-2. Register in `include_routers` (`main.py`): **most** routers dual-mount (`/api/v1/…` + legacy `/api/…`, `include_in_schema=False`) — but cv-optimizer and admin are v1-only. Check `main.py` before assuming; never legacy-only.
+2. Register in `include_routers` (`main.py`) under `/api/v1/{prefix}` only (legacy `/api/*` mounts were removed after their Sunset date — do not re-add).
 3. Tests: `authed_client` vs `authed_client_with_user` fixtures (pick per what the endpoint needs); e2e `api-validation.spec.ts` / `rate-limit.spec.ts` when user-facing (`unit-testing.mdc`, `e2e-testing.mdc`).
 4. If the CLI should reach it: `rolemule_client` resource too (`cli.mdc`).
 

@@ -47,5 +47,5 @@ Rollback-failure logs should take `exc_info=True` (correct pattern: `models/sche
 Preferred: module-level validator functions assigned via `@field_validator` (CodeQL-scoped). Never `@validator("field") def validate_x(cls, v)` (v1 API). Decorator-form validators do exist live (`config/settings.py`, `api/extension_autofill_models.py`, `api/mock_interview.py`) — module-level is the preference for new API models, not a tree-wide fact; match the surrounding file. Rule: `codeql-security-scanning.mdc`.
 
 ## Background tasks & LLM calls
-- `get_session()` (canonical; `get_db_session()` also exists — prefer `get_session`), top-level: `await report_exception(exc, user_id=user_id)` + `exc_info=True` logging. Full pattern: `rolemule-core.mdc`.
+- `get_session()` (canonical; `get_db_session()` also exists — prefer `get_session`), top-level: `logger.*(..., exc_info=True)` logging. Full pattern: `rolemule-core.mdc`.
 - Non-streaming executor LLM calls wrapped in `asyncio.wait_for()` (`llm-integration.mdc` — Gemini streaming is the exception: timeout on `queue.get()`, no `wait_for` around the worker).

@@ -12,10 +12,10 @@ from fastapi import BackgroundTasks
 from sqlalchemy import select
 
 from api.cv_optimizer import (
+    _CV_HTML_CACHE,
     CvOptimizationStartRequest,
     _export_optimized_cv_file,
     _generate_cv_html_from_markdown,
-    _get_user_api_key,
     _markdown_cv_to_odt_via_libreoffice,
     delete_cv_optimization,
     download_optimized_cv_odt,
@@ -88,27 +88,7 @@ async def _cleanup(uid: uuid.UUID) -> None:
 
 
 class TestCvOptimizerDirectHandlers:
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_cfg_returns_none(self, session_bundle) -> None:
-        uid, _email, _sid = session_bundle
-        mock_db = AsyncMock()
-        from utils.error_responses import no_api_key_error
 
-        with patch(
-            "utils.llm_context.require_user_llm_context",
-            AsyncMock(side_effect=no_api_key_error()),
-        ):
-            assert await _get_user_api_key(mock_db, uid) is None
-
-    @pytest.mark.asyncio
-    async def test_get_user_api_key_generic_exception_returns_none(self, session_bundle) -> None:
-        uid, _email, _sid = session_bundle
-        mock_db = AsyncMock()
-        with patch(
-            "utils.llm_context.require_user_llm_context",
-            AsyncMock(side_effect=RuntimeError("db fail")),
-        ):
-            assert await _get_user_api_key(mock_db, uid) is None
 
     @pytest.mark.asyncio
     async def test_start_success_direct(self, session_bundle) -> None:
@@ -202,7 +182,6 @@ class TestCvOptimizerDirectHandlers:
             async with _NullSessionLocal() as db:
                 with (
                     patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-                    patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="key")),
                 ):
                     with pytest.raises(APIError) as exc:
                         await start_cv_optimization(
@@ -226,7 +205,6 @@ class TestCvOptimizerDirectHandlers:
             async with _NullSessionLocal() as db:
                 with (
                     patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-                    patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="key")),
                 ):
                     with pytest.raises(APIError) as exc:
                         await start_cv_optimization(
@@ -252,7 +230,6 @@ class TestCvOptimizerDirectHandlers:
             await db.commit()
             with (
                 patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-                patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value=None)),
                 patch("api.cv_optimizer.get_cached_cv_optimization", AsyncMock(return_value=None)),
                 patch("api.cv_optimizer._resolve_soffice_path", return_value=None),
             ):
@@ -302,6 +279,7 @@ class TestCvOptimizerDirectHandlers:
 
     @pytest.mark.asyncio
     async def test_generate_cv_html_no_html_raises(self) -> None:
+        _CV_HTML_CACHE.clear()
         mock_client = MagicMock()
         mock_client.generate = AsyncMock(return_value={"response": "plain text only", "done": True})
         with patch("utils.llm_client.get_gemini_client", AsyncMock(return_value=mock_client)):
@@ -315,7 +293,6 @@ class TestCvOptimizerDirectHandlers:
         mock_db.execute = AsyncMock(side_effect=RuntimeError("db fail"))
         with (
             patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-            patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="key")),
         ):
             with pytest.raises(APIError) as exc:
                 await start_cv_optimization(
@@ -537,7 +514,6 @@ class TestCvOptimizerDirectHandlers:
             await db.commit()
             with (
                 patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-                patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="key")),
                 patch("api.cv_optimizer.get_cached_cv_optimization", AsyncMock(return_value=None)),
                 patch(
                     "api.cv_optimizer._export_optimized_cv_file",
@@ -563,7 +539,6 @@ class TestCvOptimizerDirectHandlers:
             await db.commit()
             with (
                 patch("api.cv_optimizer.check_rate_limit", AsyncMock(return_value=(True, 9))),
-                patch("api.cv_optimizer._get_user_api_key", AsyncMock(return_value="key")),
                 patch("api.cv_optimizer.get_cached_cv_optimization", AsyncMock(return_value=None)),
                 patch(
                     "api.cv_optimizer._export_optimized_cv_file",

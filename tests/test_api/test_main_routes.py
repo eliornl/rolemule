@@ -189,6 +189,7 @@ class TestHealthEndpoint:
 
     @pytest.mark.asyncio
     async def test_health_gemini_degraded_on_check_failure(self, api_client):
+        main._gemini_health_cache["value"] = None  # bypass 60s memo from earlier tests
         with (
             patch.object(main.settings, "gemini_api_key", "server-key"),
             patch("main.check_database_health", AsyncMock(return_value=True)),
@@ -419,11 +420,12 @@ class TestMiddleware:
         assert resp.headers.get("X-API-Version") == "1"
 
     @pytest.mark.asyncio
-    async def test_legacy_deprecation_headers(self, api_client):
+    async def test_legacy_routes_removed(self, api_client):
+        """Legacy /api/* mounts were removed after their Sunset date:
+        non-v1 paths 404 and carry no deprecation headers."""
         resp = await api_client.get("/api/auth/login", follow_redirects=False)
-        if resp.status_code != 405:
-            assert resp.headers.get("Deprecation") == "true"
-            assert "successor-version" in resp.headers.get("Link", "")
+        assert resp.status_code == 404
+        assert resp.headers.get("Deprecation") is None
 
     @pytest.mark.asyncio
     async def test_invalid_content_length_returns_400(self, api_client):
@@ -579,8 +581,7 @@ class TestExceptionHandlers:
     async def test_http_500_html_template(self, error_app_client):
         transport = ASGITransport(app=error_app_client, raise_app_exceptions=False)
         async with AsyncClient(transport=transport, base_url="http://localhost") as client:
-            with patch("utils.error_reporting.report_exception", AsyncMock()):
-                resp = await client.get("/test/http-500", headers={"Accept": "text/html"})
+            resp = await client.get("/test/http-500", headers={"Accept": "text/html"})
         assert resp.status_code == 500
 
     @pytest.mark.asyncio
@@ -589,7 +590,6 @@ class TestExceptionHandlers:
         transport = ASGITransport(app=main.app)
         async with AsyncClient(transport=transport, base_url="http://localhost") as client:
             with (
-                patch("utils.error_reporting.report_exception", AsyncMock()),
                 patch("main._is_html_request", return_value=False),
             ):
                 resp = await client.get(
@@ -632,7 +632,6 @@ class TestExceptionHandlers:
             with (
                 patch.object(main, "templates", mock_templates),
                 patch("main._is_html_request", return_value=True),
-                patch("utils.error_reporting.report_exception", AsyncMock()),
             ):
                 resp = await client.get("/test/http-500", headers={"Accept": "text/html"})
         assert resp.status_code == 500
@@ -642,8 +641,7 @@ class TestExceptionHandlers:
     async def test_general_exception_handler_html_template(self, error_app_client):
         transport = ASGITransport(app=error_app_client, raise_app_exceptions=False)
         async with AsyncClient(transport=transport, base_url="http://localhost") as client:
-            with patch("utils.error_reporting.report_exception", AsyncMock()):
-                resp = await client.get("/test/crash", headers={"Accept": "text/html"})
+            resp = await client.get("/test/crash", headers={"Accept": "text/html"})
         assert resp.status_code == 500
         assert "text/html" in resp.headers.get("content-type", "")
 
@@ -652,7 +650,6 @@ class TestExceptionHandlers:
         transport = ASGITransport(app=error_app_client, raise_app_exceptions=False)
         async with AsyncClient(transport=transport, base_url="http://localhost") as client:
             with (
-                patch("utils.error_reporting.report_exception", AsyncMock()),
                 patch("main._is_html_request", return_value=False),
                 # The raw exception message is only surfaced when DEBUG=true.
                 patch.object(main.settings, "debug", True),
@@ -670,7 +667,6 @@ class TestExceptionHandlers:
             with (
                 patch.object(main, "templates", mock_templates),
                 patch("main._is_html_request", return_value=True),
-                patch("utils.error_reporting.report_exception", AsyncMock()),
             ):
                 resp = await client.get("/test/crash", headers={"Accept": "text/html"})
         assert resp.status_code == 500
@@ -790,6 +786,65 @@ class TestCleanupOrphanedSessions:
         mock_db.commit.assert_called_once()
         mock_delete.assert_awaited()
 
+    @pytest.mark.asyncio
+    async def test_failed_threads_retained_seven_days(self):
+        """Sweep: completed >1h and failed >7d are swept; young failed
+        (incl. soft-deleted application) threads are retained for resume."""
+        from models.database import JobApplication, User, WorkflowSession
+        from tests.test_api.conftest import _NullSessionLocal
+
+        now = datetime.now(timezone.utc)
+        user_id = uuid.uuid4()
+        completed_old = str(uuid.uuid4())
+        failed_young = str(uuid.uuid4())
+        failed_old = str(uuid.uuid4())
+
+        async with _NullSessionLocal() as db:
+            db.add(User(
+                id=user_id, email=f"sweep-{user_id.hex[:8]}@example.com",
+                password_hash="$2b$12$placeholder", auth_method="local",
+                full_name="Sweep Test", profile_completed=True,
+            ))
+            for sid, status, age in (
+                (completed_old, "completed", timedelta(hours=2)),
+                (failed_young, "failed", timedelta(hours=2)),
+                (failed_old, "failed", timedelta(days=8)),
+            ):
+                db.add(WorkflowSession(
+                    session_id=sid, user_id=user_id, workflow_status=status,
+                    created_at=now - age, updated_at=now - age,
+                ))
+            # Failed workflows soft-delete their application; the young one
+            # must still be excluded from the deleted-application sweep.
+            for sid in (failed_young, failed_old):
+                db.add(JobApplication(
+                    session_id=sid, user_id=user_id, job_title="T",
+                    company_name="C", deleted_at=now,
+                ))
+            await db.commit()
+
+        @asynccontextmanager
+        async def _real_session():
+            async with _NullSessionLocal() as session:
+                yield session
+
+        swept: list[str] = []
+
+        async def _fake_delete(ids):
+            swept.extend(str(i) for i in ids)
+            return len(ids)
+
+        with (
+            patch("utils.database.get_session", _real_session),
+            patch(
+                "workflows.job_application_workflow.delete_session_checkpoints",
+                _fake_delete,
+            ),
+        ):
+            await _cleanup_orphaned_sessions()
+
+        assert set(swept) == {completed_old, failed_old}
+
 
 class TestMainExtended:
     """Additional main.py coverage: lifespan, pages, middleware, handlers."""
@@ -821,7 +876,6 @@ class TestMainExtended:
             patch("main.close_database_connection", AsyncMock()),
             patch("main.close_redis_connection", AsyncMock()),
             patch("main.close_gemini_client", AsyncMock()),
-            patch("utils.tracing.setup_tracing"),
             patch("utils.redis_client.connect_to_redis", AsyncMock()),
             patch.object(Path, "mkdir"),
             patch.object(main, "templates", MagicMock()),
@@ -848,7 +902,6 @@ class TestMainExtended:
             patch("main.close_database_connection", AsyncMock()),
             patch("main.close_redis_connection", AsyncMock()),
             patch("main.close_gemini_client", AsyncMock()),
-            patch("utils.tracing.setup_tracing"),
             patch.object(Path, "mkdir"),
             patch("main.templates", MagicMock(), create=True),
             patch("main._load_asset_manifest", return_value={}),

@@ -5,6 +5,7 @@ This module sets up the web server, API routes, middleware, and application life
 
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from starlette.middleware.gzip import GZipMiddleware
 from config.settings import get_settings
 from utils.database import (
     connect_to_database,
@@ -45,7 +47,6 @@ from workflows.job_application_workflow import get_initialized_workflow
 from utils.json_utils import serialize_object_for_json
 from utils.error_responses import APIError, ErrorCode, create_error_response, not_found_error
 from utils.logging_config import request_id_var
-from utils.error_reporting import report_exception
 
 apply_bcrypt_patch()
 
@@ -72,6 +73,20 @@ logger = logging.getLogger(__name__)
 
 # Global variables
 templates: Optional[Jinja2Templates] = None
+
+# 60s in-process memo for the /health provider ping (DB check stays per-hit)
+_gemini_health_cache: Dict[str, Any] = {"value": None, "expires_at": 0.0}
+
+
+async def _check_gemini_health_cached() -> bool:
+    """Return check_gemini_health(), memoised for 60s via time.monotonic."""
+    now = time.monotonic()
+    if _gemini_health_cache["value"] is not None and now < _gemini_health_cache["expires_at"]:
+        return bool(_gemini_health_cache["value"])
+    value = await check_gemini_health()
+    _gemini_health_cache["value"] = value
+    _gemini_health_cache["expires_at"] = time.monotonic() + 60
+    return bool(value)
 
 # =============================================================================
 # ASSET MANIFEST (Vite/esbuild content-hashed output)
@@ -150,10 +165,13 @@ async def _cleanup_orphaned_sessions() -> None:
     The checkpoint sweep then deletes LangGraph threads for sessions that
     are already terminal, or whose application was deleted, but whose
     threads were never cleaned up (timeout/crash paths). Paused sessions
-    with a live application are never swept.
+    with a live application are never swept. FAILED threads are retained
+    for 7 days so the workflow can be resumed from its last checkpoint
+    (POST /workflow/resume-failed/{session_id}); COMPLETED threads sweep
+    after 1 hour.
     """
     from datetime import timedelta
-    from sqlalchemy import select, update
+    from sqlalchemy import and_, select, update
     from utils.database import get_session
     from models.database import ApplicationStatus, JobApplication, WorkflowSession
     from workflows.job_application_workflow import delete_session_checkpoints
@@ -180,7 +198,7 @@ async def _cleanup_orphaned_sessions() -> None:
                 )
                 .values(
                     workflow_status="failed",
-                    error_messages=["Session interrupted by server restart. Please re-submit your job."],
+                    error_messages=["Session interrupted by server restart. You can resume it from the failed step."],
                 )
             )
             await db.execute(
@@ -197,23 +215,39 @@ async def _cleanup_orphaned_sessions() -> None:
             )
             await db.commit()
     if orphaned_ids:
+        # Threads are retained (7-day failed retention below) so these
+        # crash-interrupted sessions stay resumable from their checkpoint.
         logger.warning("Reset %s orphaned workflow session(s) to 'failed'", sanitize_log_value(len(orphaned_ids)))
-        await delete_session_checkpoints(orphaned_ids)
 
     sweep_cutoff = now - timedelta(hours=1)
+    failed_retention_cutoff = now - timedelta(days=7)
     sweep_ids: list[str] = []
     async with get_session() as db:
-        terminal = await db.execute(
+        completed = await db.execute(
             select(WorkflowSession.session_id).where(
-                WorkflowSession.workflow_status.in_(["completed", "failed"]),
+                WorkflowSession.workflow_status == "completed",
                 WorkflowSession.updated_at < sweep_cutoff,
             ).limit(100)
         )
-        sweep_ids = [str(row[0]) for row in terminal.all()]
+        sweep_ids = [str(row[0]) for row in completed.all()]
+        failed_old = await db.execute(
+            select(WorkflowSession.session_id).where(
+                WorkflowSession.workflow_status == "failed",
+                WorkflowSession.updated_at < failed_retention_cutoff,
+            ).limit(100)
+        )
+        sweep_ids += [str(row[0]) for row in failed_old.all()]
         deleted_app = await db.execute(
             select(WorkflowSession.session_id)
             .join(JobApplication, JobApplication.session_id == WorkflowSession.session_id)
             .where(
+                # Failed sessions keep their application soft-deleted until a
+                # resume succeeds; don't sweep their threads within the
+                # 7-day resume-retention window.
+                ~and_(
+                    WorkflowSession.workflow_status == "failed",
+                    WorkflowSession.updated_at >= failed_retention_cutoff,
+                ),
                 JobApplication.deleted_at.is_not(None),
                 WorkflowSession.updated_at < sweep_cutoff,
             ).limit(100)
@@ -257,14 +291,6 @@ async def lifespan(app: FastAPI):
 
     # Startup tasks
     try:
-        # Initialise distributed tracing (no-op if OTel packages not installed)
-        from utils.tracing import setup_tracing
-        setup_tracing(
-            service_name=settings.app_name.lower().replace(" ", "-"),
-            service_version=settings.app_version,
-            environment="server" if settings.is_production else "local",
-        )
-
         # Create the runtime data directories with error handling
         from utils.runtime_secrets import get_data_dir
 
@@ -520,6 +546,11 @@ def configure_middleware(app: FastAPI):
             csp_directives.append("upgrade-insecure-requests")
         response.headers["Content-Security-Policy"] = "; ".join(csp_directives)
 
+        # Content-hashed dist assets never change at a given URL — cache hard.
+        # Only /static/dist/ (hashed); never all of /static.
+        if str(request.url.path).startswith("/static/dist/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+
         return response
     
     # X-API-Version header on all /api/v1/ responses
@@ -529,24 +560,6 @@ def configure_middleware(app: FastAPI):
         response = await call_next(request)
         if str(request.url.path).startswith("/api/v1/"):
             response.headers["X-API-Version"] = "1"
-        return response
-
-    # Deprecation headers for legacy /api/ routes (non-v1)
-    @app.middleware("http")
-    async def api_legacy_deprecation_middleware(request: Request, call_next):
-        """Warn callers hitting legacy /api/ routes to migrate to /api/v1/."""
-        response = await call_next(request)
-        path = str(request.url.path)
-        if (
-            path.startswith("/api/")
-            and not path.startswith("/api/v1/")
-            and not path.startswith("/api/health")
-            and not path.startswith("/api/ws/")
-        ):
-            v1_path = "/api/v1" + path[4:]
-            response.headers["Deprecation"] = "true"
-            response.headers["Sunset"] = "Sat, 01 Aug 2026 00:00:00 GMT"
-            response.headers["Link"] = f'<{v1_path}>; rel="successor-version"'
         return response
 
     # Global request body size limit (10 MB). Pure ASGI so the actual streamed
@@ -566,7 +579,7 @@ def configure_middleware(app: FastAPI):
             return await call_next(request)
         
         # Skip rate limiting for certain endpoints
-        skip_paths = ["/api/health", "/api/ws/", "/api/v1/auth/login", "/api/v1/auth/register"]
+        skip_paths = ["/api/health", "/api/v1/ws/", "/api/v1/auth/login", "/api/v1/auth/register"]
         if any(path.startswith(skip) for skip in skip_paths):
             return await call_next(request)
         
@@ -706,6 +719,9 @@ def configure_middleware(app: FastAPI):
             logger.warning('Using fallback hosts: %s', sanitize_log_value(fallback_hosts))
             app.add_middleware(TrustedHostMiddleware, allowed_hosts=fallback_hosts)
 
+    # Gzip responses >= 1KB (last added = outermost, compresses on the way out)
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
+
 
 def include_routers(app: FastAPI):
     """Include API routers with versioning."""
@@ -746,54 +762,61 @@ def include_routers(app: FastAPI):
     app.include_router(websocket_router, prefix=f"{API_V1_PREFIX}", tags=["WebSocket"])
     app.include_router(admin_router, prefix=f"{API_V1_PREFIX}", tags=["Admin"])
 
-    # Legacy routes (for backward compatibility - redirect to v1)
-    # These ensure existing clients continue to work
-    app.include_router(auth_router, prefix="/api/auth", tags=["Authentication (Legacy)"], include_in_schema=False)
-    app.include_router(profile_router, prefix="/api/profile", tags=["User Profile (Legacy)"], include_in_schema=False)
-    app.include_router(
-        applications_router, prefix="/api/applications", tags=["Job Applications (Legacy)"], include_in_schema=False
-    )
-    app.include_router(workflow_router, prefix="/api/workflow", tags=["Workflow (Legacy)"], include_in_schema=False)
-    app.include_router(
-        interview_prep_router, prefix="/api/interview-prep", tags=["Interview Prep (Legacy)"], include_in_schema=False
-    )
-    app.include_router(
-        hiring_outreach_router,
-        prefix="/api/hiring-outreach",
-        tags=["Hiring Outreach (Legacy)"],
-        include_in_schema=False,
-    )
-    app.include_router(
-        mock_interview_router,
-        prefix="/api/mock-interview",
-        tags=["Mock Interview (Legacy)"],
-        include_in_schema=False,
-    )
-    app.include_router(
-        tools_router, prefix="/api/tools", tags=["Career Tools (Legacy)"], include_in_schema=False
-    )
-    app.include_router(
-        extension_autofill_router,
-        prefix="/api/extension",
-        tags=["Extension (Legacy)"],
-        include_in_schema=False,
-    )
-    app.include_router(websocket_router, prefix="/api", tags=["WebSocket (Legacy)"], include_in_schema=False)
-    
+
     # Cache stats endpoint for monitoring — requires admin authentication
     from fastapi import Depends
-    from utils.auth import require_admin
+    from utils.auth import get_current_user, require_admin
 
     @app.get("/api/v1/cache/stats", tags=["Monitoring"])
-    @app.get("/api/cache/stats", tags=["Monitoring"], include_in_schema=False)
     async def cache_stats(current_user: Dict[str, Any] = Depends(require_admin)):
         """Get Redis cache statistics for monitoring. Requires admin role."""
         try:
             from utils.cache import get_cache_stats
-            return await get_cache_stats()
+
+            stats = await get_cache_stats()
+            try:
+                from utils.llm.client import get_llm_usage_stats
+
+                llm_usage = get_llm_usage_stats()
+                if hasattr(llm_usage, "__await__"):
+                    llm_usage = await llm_usage
+                stats["llm_usage"] = llm_usage if isinstance(llm_usage, dict) else {}
+            except Exception as usage_err:
+                logger.warning('Failed to get llm usage stats: %s', sanitize_log_value(usage_err))
+                stats["llm_usage"] = {}
+            return stats
         except Exception as e:
             logger.warning('Failed to get cache stats: %s', sanitize_log_value(e))
-            return {"status": "unavailable", "error": "Cache unavailable"}
+            return {"status": "unavailable", "error": "Cache unavailable", "llm_usage": {}}
+
+    @app.get("/api/v1/profile/llm-usage", tags=["Profile"])
+    @app.get("/api/profile/llm-usage", tags=["Profile"], include_in_schema=False)
+    async def llm_usage(current_user: Dict[str, Any] = Depends(get_current_user)):
+        """Per-model LLM usage counters for this server run. Authenticated."""
+        empty = {
+            "by_model": {},
+            "total_calls": 0,
+            "total_input_tokens": 0,
+            "total_output_tokens": 0,
+        }
+        try:
+            from utils.llm.client import get_llm_usage_stats
+
+            usage = get_llm_usage_stats()
+            if hasattr(usage, "__await__"):
+                usage = await usage
+            if not isinstance(usage, dict):
+                return empty
+            by_model = usage.get("by_model")
+            return {
+                "by_model": by_model if isinstance(by_model, dict) else {},
+                "total_calls": usage.get("total_calls") or 0,
+                "total_input_tokens": usage.get("total_input_tokens") or 0,
+                "total_output_tokens": usage.get("total_output_tokens") or 0,
+            }
+        except Exception as e:
+            logger.warning('Failed to get llm usage stats: %s', sanitize_log_value(e))
+            return empty
 
 
 def add_custom_routes(app: FastAPI):
@@ -829,7 +852,7 @@ def add_custom_routes(app: FastAPI):
             server_has_gemini_key = bool(getattr(settings, "gemini_api_key", None))
             if server_has_gemini_key:
                 try:
-                    gemini_healthy: bool = await check_gemini_health()
+                    gemini_healthy: bool = await _check_gemini_health_cached()
                     services_status["gemini"] = "healthy" if gemini_healthy else "degraded"
                 except Exception as e:
                     services_status["gemini"] = "degraded"
@@ -1446,8 +1469,6 @@ def add_exception_handlers(app: FastAPI):
     async def http_exception_handler(request: Request, exc: HTTPException):
         """Handle HTTP exceptions with standardized format or custom HTML pages."""
         logger.warning('HTTP %s: %s - %s', sanitize_log_value(exc.status_code), sanitize_log_value(exc.detail), sanitize_log_value(request.url))
-        if exc.status_code >= 500:
-            await report_exception(exc, request=request)
 
         # Serve custom HTML error pages for browser requests
         if _is_html_request(request) and templates is not None:
@@ -1502,7 +1523,6 @@ def add_exception_handlers(app: FastAPI):
     async def general_exception_handler(request: Request, exc: Exception):
         """Handle general exceptions with standardized format or custom HTML pages."""
         logger.error('Unhandled exception: %s - %s', sanitize_log_value(str(exc)), sanitize_log_value(request.url), exc_info=True)
-        await report_exception(exc, request=request)
 
         # Serve custom HTML error page for browser requests
         if _is_html_request(request) and templates is not None:

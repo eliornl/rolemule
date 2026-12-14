@@ -18,7 +18,6 @@ from config.settings import get_settings
 from models.database import WorkflowSession
 from utils.auth import require_admin
 from utils.database import get_session
-from utils.error_reporting import report_exception
 from utils.logging_config import sanitize_log_value
 
 _WS_MAX_MESSAGE_BYTES = 64 * 1024  # 64 KB — reject oversized client messages
@@ -434,8 +433,7 @@ async def workflow_updates(
 
                 except WebSocketDisconnect:
                     break
-        except Exception as exc:
-            await report_exception(exc, user_id=str(user_id))
+        except Exception:
             logger.error("Unexpected error in workflow WebSocket", exc_info=True)
                 
     finally:
@@ -506,8 +504,7 @@ async def user_updates(
 
                 except WebSocketDisconnect:
                     break
-        except Exception as exc:
-            await report_exception(exc, user_id=str(user_id))
+        except Exception:
             logger.error("Unexpected error in user WebSocket", exc_info=True)
                 
     finally:

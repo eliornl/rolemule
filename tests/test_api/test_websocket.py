@@ -548,11 +548,9 @@ class TestWebSocketExceptionHandling:
             patch("api.websocket._user_owns_session", AsyncMock(return_value=True)),
             patch.object(manager, "connect", AsyncMock(return_value=True)),
             patch.object(manager, "disconnect") as disconnect,
-            patch("api.websocket.report_exception", AsyncMock()) as report,
         ):
             await ws_module.workflow_updates(mock_ws, session_id=str(uuid.uuid4()), token="valid")
 
-        report.assert_awaited_once()
         disconnect.assert_called_once_with(mock_ws)
 
     @pytest.mark.asyncio
@@ -750,7 +748,7 @@ class TestConnectionManagerBranches:
         }
 
     @pytest.mark.asyncio
-    async def test_user_updates_unexpected_error_reported(self):
+    async def test_user_updates_unexpected_error_disconnects(self):
         mock_ws = AsyncMock()
         mock_ws.accept = AsyncMock()
         mock_ws.send_json = AsyncMock()
@@ -762,10 +760,7 @@ class TestConnectionManagerBranches:
             patch("api.websocket.verify_websocket_token", AsyncMock(return_value={"sub": "ws-user"})),
             patch.object(manager, "connect", AsyncMock(return_value=True)),
             patch.object(manager, "disconnect") as disconnect,
-            patch("api.websocket.report_exception", AsyncMock()) as report,
         ):
             await ws_module.user_updates(mock_ws, token="valid")
 
-        report.assert_awaited_once()
-        assert isinstance(report.await_args.args[0], RuntimeError)
         disconnect.assert_called_once_with(mock_ws)

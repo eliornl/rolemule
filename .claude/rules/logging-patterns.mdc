@@ -44,7 +44,7 @@ except Exception as exc:
     logger.error("Failed to update user %s: %s", sanitize_log_value(user_id), sanitize_log_value(str(exc)), exc_info=True)
     raise internal_error("Failed to update user")
 ```
-`logger.warning` in graceful-degradation paths does not require it. Background-task top-level handlers additionally call `report_exception` — see `rolemule-core.mdc`.
+`logger.warning` in graceful-degradation paths does not require it. Background-task top-level handlers log with `exc_info=True` — see `rolemule-core.mdc`.
 
 ## Duplicate-log prevention (non-negotiables)
 - `echo=False` on the SQLAlchemy engine (`utils/database.py`) — never `echo=True`.

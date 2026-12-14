@@ -14,9 +14,9 @@ WS /api/v1/ws/workflow/{session_id}?token=…   (session-scoped)
 WS /api/v1/ws/user?token=…                   (all user updates)
 GET /api/v1/ws/stats                          (admin only)
 ```
-Same router also mounted at legacy `/api/ws/...` (`main.py`) — that mount is why `extract_token_from_request` (`utils/auth.py`) checks `path.startswith("/api/ws/")` for query-param tokens. WS handlers never call it: they take `?token=` and call async `verify_websocket_token()`, which accepts **JWT or PAT** (`rm_pat_*` via `authenticate_pat`). Query-param token is the **only** URL-token exception in the codebase; HTTP always requires `Authorization: Bearer`.
+`extract_token_from_request` (`utils/auth.py`) allows query-param tokens only for paths starting `/api/v1/ws/`. WS handlers never call it: they take `?token=` and call async `verify_websocket_token()`, which accepts **JWT or PAT** (`rm_pat_*` via `authenticate_pat`). Query-param token is the **only** URL-token exception in the codebase; HTTP always requires `Authorization: Bearer`.
 - **Session ownership fail-closed:** `/ws/workflow/{session_id}` verifies `_user_owns_session()` before `connect()`; DB error → close 1008. A valid token must never subscribe to another user's session (PII).
-- Revocation checks are **asymmetric** — preserve exactly: blocklist (`_is_token_revoked(jti)`, only when `jti` present) fails **closed**; per-user invalidation (`user_invalidated_before:{user_id}` in `utils/auth.py`, only when `iat` **and** a user id (`sub`/`user_id`/`id`) are present) fails **open** (missing client continues silently; only exceptions debug-log and continue).
+- Revocation checks are **asymmetric** — preserve exactly: blocklist (`_is_token_revoked(jti)`, only when `jti` present) fails **closed**; per-user invalidation (`user_invalidated_before:{user_id}` in `utils/auth.py`, only when `iat` **and** a user id (`sub`/`user_id`/`id`) are present) fails **closed** on cache exception (missing client still skips — unreachable in production, `auth-patterns.mdc` canonical).
 - Limits: **5/user, 3/session**; over-limit `connect()` returns `False` → close **4429**.
 
 ## Sending
@@ -50,7 +50,6 @@ try: ...
 except WebSocketDisconnect:
     break   # disconnect happens ONLY in finally (signature takes ONLY the socket)
 except Exception as e:
-    await report_exception(e, user_id=user_id)
     logger.error("WebSocket unexpected error", exc_info=True)
 finally:
     manager.disconnect(websocket)

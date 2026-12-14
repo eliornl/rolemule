@@ -33,7 +33,6 @@ from sqlalchemy.exc import IntegrityError
 
 from utils.auth import get_current_user, get_current_user_with_complete_profile
 from utils.database import get_database, get_session
-from utils.error_reporting import report_exception
 from utils.json_utils import isoformat_utc
 from utils.llm_client import (
     is_llm_quota_or_rate_limit_exception,
@@ -1666,6 +1665,91 @@ async def continue_workflow_after_gate(
         raise internal_error("Failed to continue workflow")
 
 
+@router.post("/resume-failed/{session_id}", response_model=WorkflowContinueResponse)
+async def resume_failed_workflow(
+    session_id: str,
+    background_tasks: BackgroundTasks,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_database),
+) -> WorkflowContinueResponse:
+    """
+    Resume a failed workflow from its last pre-failure checkpoint.
+
+    Only sessions in ``failed`` status may be resumed; earlier agents that
+    already completed in earlier super-steps are not re-run.
+    """
+    try:
+        user_id = get_user_uuid(current_user)
+
+        # Rate limit: 20 resume attempts per hour per user
+        is_allowed, _remaining = await check_rate_limit(
+            identifier=f"{user_id}:workflow_resume",
+            limit=20,
+            window_seconds=3600,
+        )
+        if not is_allowed:
+            raise rate_limit_error("Too many workflow resume attempts. Please try again later.", retry_after=3600)
+
+        # Query for workflow session
+        result = await db.execute(
+            select(WorkflowSession).where(
+                and_(
+                    WorkflowSession.session_id == session_id,
+                    WorkflowSession.user_id == user_id
+                )
+            )
+        )
+        workflow_session = result.scalar_one_or_none()
+
+        if not workflow_session:
+            raise not_found_error("Workflow session not found")
+
+        # Verify workflow is in failed state
+        if workflow_session.workflow_status != WorkflowStatus.FAILED.value:
+            raise validation_error(f"Workflow is not failed. Current status: {workflow_session.workflow_status}")
+
+        # Claim the dispatch with a compare-and-swap: the UPDATE only lands
+        # if the row is still failed, so two simultaneous resumes cannot
+        # both dispatch onto the same graph thread.
+        cas_result = await db.execute(
+            update(WorkflowSession)
+            .where(
+                WorkflowSession.session_id == session_id,
+                WorkflowSession.user_id == user_id,
+                WorkflowSession.workflow_status == WorkflowStatus.FAILED.value,
+            )
+            .values(workflow_status=WorkflowStatus.IN_PROGRESS.value)
+        )
+        claimed = cas_result.rowcount
+        await db.commit()
+        if claimed != 1:
+            raise validation_error(
+                "Workflow is not failed. Current status: "
+                f"{workflow_session.workflow_status} (it may already be resuming)"
+            )
+
+        # Dispatch resume as an in-process background task.
+        background_tasks.add_task(
+            _resume_failed_workflow_background,
+            session_id=session_id,
+            user_id=str(user_id),
+        )
+
+        logger.info('Resuming failed workflow %s from the failed step', sanitize_log_value(session_id))
+
+        return WorkflowContinueResponse(
+            session_id=session_id,
+            status=WorkflowStatus.IN_PROGRESS.value,
+            message="Workflow resumed from the failed step.",
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error('Failed to resume failed workflow: %s', sanitize_log_value(e), exc_info=True)
+        raise internal_error("Failed to resume workflow")
+
+
 @router.post("/generate-documents/{session_id}", response_model=WorkflowContinueResponse)
 async def generate_documents(
     session_id: str,
@@ -1872,7 +1956,6 @@ async def _execute_workflow_background(
 
     except Exception as e:
         logger.error('Background workflow execution failed: %s', sanitize_log_value(e), exc_info=True)
-        await report_exception(e, user_id=user_id)
         # Ensure session is marked FAILED even if the inner DB session was lost
         try:
             async with get_session() as _db:
@@ -2020,7 +2103,6 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
 
     except Exception as e:
         logger.error('Background workflow continuation failed: %s', sanitize_log_value(e), exc_info=True)
-        await report_exception(e, user_id=user_id)
         try:
             # Top-level errors are pre-flight failures (load / LLM-context /
             # broadcast) — the graph never ran or its failure was already
@@ -2041,6 +2123,187 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
                 await _db.commit()
         except Exception as _update_err:
             logger.error('Workflow %s: failed to revert status after top-level continuation error: %s', sanitize_log_value(session_id), sanitize_log_value(_update_err), exc_info=True)
+
+
+async def _resume_failed_workflow_background(session_id: str, user_id: Optional[str] = None) -> None:
+    """Resume a failed workflow from its last pre-failure checkpoint."""
+    try:
+        async with get_session() as db:
+            # Get workflow session
+            result = await db.execute(
+                select(WorkflowSession).where(WorkflowSession.session_id == session_id)
+            )
+            workflow_session = result.scalar_one_or_none()
+
+            if not workflow_session:
+                logger.error('Workflow session %s not found for resume', sanitize_log_value(session_id))
+                return
+
+            # Idempotency guard: the endpoint CAS already claimed FAILED ->
+            # IN_PROGRESS, so proceed regardless of FAILED here (a direct
+            # dispatch with a still-failed row is also resumed). Only skip
+            # statuses a concurrent path may already have finalized.
+            _resume_idempotent_statuses = {
+                WorkflowStatus.COMPLETED.value,
+                WorkflowStatus.ANALYSIS_COMPLETE.value,
+                WorkflowStatus.AWAITING_CONFIRMATION.value,
+            }
+            if workflow_session.workflow_status in _resume_idempotent_statuses:
+                logger.warning("Workflow %s already in status '%s' — skipping retry resume", sanitize_log_value(session_id), sanitize_log_value(workflow_session.workflow_status))
+                return
+
+            ws_user_id = user_id or str(workflow_session.user_id)
+
+            # Notify clients that the workflow is resuming
+            await broadcast_workflow_resumed(ws_user_id, session_id)
+
+            # Resolve per-user LLM credentials (BYOK / Ollama)
+            user_api_key = None
+            if user_id:
+                try:
+                    from utils.llm_context import require_user_llm_context
+                    user_result = await db.execute(
+                        select(User).where(User.id == uuid.UUID(user_id))
+                    )
+                    user = user_result.scalar_one_or_none()
+                    _u, llm_ctx, _p = await require_user_llm_context(
+                        db, uuid.UUID(user_id), user=user
+                    )
+                    user_api_key = llm_ctx.user_api_key
+                    workflow_session.user_data = {
+                        **(workflow_session.user_data or {}),
+                        "llm_provider": llm_ctx.provider,
+                    }
+                except APIError:
+                    # CFG_6001 etc. must fail the task loudly (outer handler
+                    # reverts to FAILED + reports), not continue keyless into
+                    # the agents and fail later with a confusing error.
+                    raise
+                except Exception as e:
+                    logger.warning(
+                        "Failed to resolve LLM context for resume: %s",
+                        sanitize_log_value(e),
+                        exc_info=True,
+                    )
+
+            # Initialize workflow
+            workflow = JobApplicationWorkflow(db)
+
+            try:
+                final_state = await workflow.resume_failed_workflow(
+                    session_id=session_id,
+                    user_api_key=user_api_key,
+                )
+
+                # Update workflow session with results
+                try:
+                    await _update_workflow_session_with_state(db, session_id, final_state)
+                except Exception as session_err:
+                    logger.error('Workflow %s resume: Failed to update session: %s', sanitize_log_value(session_id), sanitize_log_value(session_err), exc_info=True)
+                    try:
+                        await db.rollback()
+                    except Exception as rb_err:
+                        logger.debug('Rollback failed (connection already closed or rolled back): %s', sanitize_log_value(rb_err))
+
+                # Update job application (independent of workflow session update)
+                duplicate_constraint_reverted = False
+                app_update_completed = False
+                try:
+                    duplicate_constraint_reverted = await _update_job_application_with_final_state(
+                        db, session_id, final_state
+                    )
+                    app_update_completed = True
+                except Exception as app_err:
+                    logger.error('Workflow %s resume: Failed to update application: %s', sanitize_log_value(session_id), sanitize_log_value(app_err), exc_info=True)
+                    try:
+                        await db.rollback()
+                    except Exception as rb_err:
+                        logger.debug('Rollback failed (connection already closed or rolled back): %s', sanitize_log_value(rb_err))
+
+                # On failure the application row was soft-deleted; a
+                # successful resume must make it visible again. The final-
+                # state helper above sets status/title/company but never
+                # clears deleted_at, so restore it here — unless it reverted
+                # for a duplicate constraint (returns True) or the run is
+                # failed again. The partial unique index
+                # uq_user_job_company_active may conflict if the user
+                # recreated the same application meanwhile; keep it hidden
+                # in that case.
+                if (
+                    app_update_completed
+                    and not duplicate_constraint_reverted
+                    and _normalize_workflow_status_string(final_state.get("workflow_status")) != WorkflowStatus.FAILED.value
+                ):
+                    try:
+                        await db.execute(
+                            update(JobApplication)
+                            .where(JobApplication.session_id == session_id)
+                            .values(deleted_at=None)
+                        )
+                        await db.commit()
+                    except IntegrityError as restore_err:
+                        logger.warning('Workflow %s resume: could not restore soft-deleted application (duplicate active application?): %s', sanitize_log_value(session_id), sanitize_log_value(restore_err), exc_info=True)
+                        try:
+                            await db.rollback()
+                        except Exception as rb_err:
+                            logger.debug('Rollback failed (connection already closed or rolled back): %s', sanitize_log_value(rb_err))
+                    except Exception as restore_err:
+                        logger.warning('Workflow %s resume: failed to restore soft-deleted application: %s', sanitize_log_value(session_id), sanitize_log_value(restore_err), exc_info=True)
+                        try:
+                            await db.rollback()
+                        except Exception as rb_err:
+                            logger.debug('Rollback failed (connection already closed or rolled back): %s', sanitize_log_value(rb_err))
+
+                if duplicate_constraint_reverted:
+                    logger.warning('Workflow %s resume: duplicate job (uq_user_job_company_active) — session reverted and application hidden', sanitize_log_value(session_id))
+                else:
+                    logger.info('Workflow %s resume completed successfully', sanitize_log_value(session_id))
+                await invalidate_workflow_state(session_id)
+
+            except Exception as e:
+                logger.error('Workflow %s resume failed: %s', sanitize_log_value(session_id), sanitize_log_value(e), exc_info=True)
+                try:
+                    await db.rollback()
+                except Exception as rb_err:
+                    logger.debug('Rollback failed (connection already closed or rolled back): %s', sanitize_log_value(rb_err))
+                try:
+                    # Only the dispatch owner may fail the session: never
+                    # overwrite a status a concurrent path already finalized.
+                    if workflow_session.workflow_status == WorkflowStatus.IN_PROGRESS.value:
+                        from sqlalchemy.orm.attributes import flag_modified
+                        workflow_session.workflow_status = WorkflowStatus.FAILED.value
+                        workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        flag_modified(workflow_session, "error_messages")
+                        _strip_agent_outputs_on_session_model(workflow_session)
+                        await _soft_delete_job_application_for_failed_workflow(db, session_id)
+                        await db.commit()
+                    else:
+                        logger.warning('Workflow %s resume failed but status is %s — not overwriting', sanitize_log_value(session_id), sanitize_log_value(workflow_session.workflow_status))
+                except Exception as rollback_err:
+                    logger.error('Workflow %s: Failed to save resume error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err), exc_info=True)
+                await invalidate_workflow_state(session_id)
+
+    except Exception as e:
+        logger.error('Background workflow resume failed: %s', sanitize_log_value(e), exc_info=True)
+        try:
+            # Top-level errors are pre-flight failures (load / LLM-context /
+            # broadcast) — the graph never ran or its failure was already
+            # handled inside. Revert to the pre-dispatch status (FAILED) so
+            # the user can retry the resume.
+            async with get_session() as _db:
+                await _db.execute(
+                    update(WorkflowSession)
+                    .where(
+                        WorkflowSession.session_id == session_id,
+                        WorkflowSession.workflow_status == WorkflowStatus.IN_PROGRESS.value,
+                    )
+                    .values(
+                        workflow_status=WorkflowStatus.FAILED.value,
+                    )
+                )
+                await _db.commit()
+        except Exception as _update_err:
+            logger.error('Workflow %s: failed to revert status after top-level resume error: %s', sanitize_log_value(session_id), sanitize_log_value(_update_err), exc_info=True)
 
 
 async def _generate_documents_background(
@@ -2157,7 +2420,6 @@ async def _generate_documents_background(
 
     except Exception as e:
         logger.error('Background document generation task failed: %s', sanitize_log_value(e), exc_info=True)
-        await report_exception(e, user_id=user_id)
         try:
             # Pre-flight failure (e.g. CFG_6001): revert to analysis_complete
             # so generation can be retried; never null a completed analysis.
