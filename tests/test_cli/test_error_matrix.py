@@ -10,7 +10,6 @@ from rolemule_client.errors import ExitCode
 @pytest.mark.parametrize(
     "args,expected_fragment",
     [
-        (("profile", "set", "notifications"), "notification flag"),
         (("profile", "workflow-preferences", "set"), "preference flag"),
         (("apps", "notes", "app-1"), "notes"),
         (("apps", "delete", "app-1"), "confirm"),
@@ -44,7 +43,6 @@ from rolemule_client.errors import ExitCode
         ),
     ],
     ids=[
-        "profile-notifications-no-flags",
         "profile-workflow-prefs-no-flags",
         "apps-notes-missing",
         "apps-delete-no-confirm",

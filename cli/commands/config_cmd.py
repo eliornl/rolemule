@@ -8,6 +8,7 @@ from typing import Optional
 
 import typer
 
+from rolemule_client.errors import ExitCode
 from cli.config import load_config, save_config
 from cli.context import CliContext
 from cli.output import emit
@@ -64,7 +65,7 @@ def config_set(
     if default_format is not None:
         if default_format not in ("human", "json"):
             typer.secho("format must be 'human' or 'json'", fg="red", err=True)
-            raise typer.Exit(code=1)
+            raise typer.Exit(code=int(ExitCode.ERROR))
         cfg.default_format = default_format
     if poll_interval is not None:
         cfg.poll_interval_seconds = poll_interval
@@ -75,7 +76,11 @@ def config_set(
 
     if base_url is None and default_format is None and poll_interval is None and poll_timeout is None and color is None:
         typer.secho("Provide at least one option to set.", fg="red", err=True)
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=int(ExitCode.ERROR))
 
-    save_config(cfg)
+    try:
+        save_config(cfg)
+    except RuntimeError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=int(ExitCode.CONFIG)) from exc
     emit(cli_ctx, {"updated": True}, human="Configuration saved.")

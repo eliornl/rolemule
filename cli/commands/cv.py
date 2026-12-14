@@ -62,7 +62,11 @@ def cv_start(
             score_threshold=threshold,
         )
     except ApiClientError as exc:
-        emit_workflow_error(cli_ctx, exc)
+        # Server conflicts (409 RES_3003) when a run is already in flight —
+        # with --wait, just poll that run instead of failing.
+        if not (wait and exc.status_code == 409):
+            emit_workflow_error(cli_ctx, exc)
+        start_data = {"status": "already_running", "message": "Already running."}
 
     if not wait:
         emit(cli_ctx, start_data, human=start_data.get("message", "CV optimization started."))

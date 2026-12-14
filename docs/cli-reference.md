@@ -2,7 +2,7 @@
 
 Command-line client for a running RoleMule server. Full API parity for auth, profile, workflows, applications, interview prep, CV optimization, career tools, extension autofill testing, and admin monitoring.
 
-**Status:** Merged / complete — 88 leaf commands, **396** mocked CLI tests + **6** ASGI integration tests.
+**Status:** Merged / complete — 87 leaf commands, **395** mocked CLI tests + **6** ASGI integration tests.
 
 ---
 
@@ -167,7 +167,6 @@ Google OAuth users: log in via the browser, then `rolemule auth token set`. For 
 | `profile set education --file` | `PUT /api/v1/profile/education` |
 | `profile set skills` | `PUT /api/v1/profile/skills-qualifications` |
 | `profile set preferences` | `PUT /api/v1/profile/career-preferences` |
-| `profile set notifications` | `PUT /api/v1/profile/notifications` |
 | `profile resume upload FILE` | `POST /api/v1/profile/parse-resume` (10 MB max) |
 | `profile resume show` | `GET /api/v1/profile/resume` |
 | `profile resume delete --confirm` | `DELETE /api/v1/profile/resume` |
@@ -386,7 +385,7 @@ apcover SESSION_ID_FROM_OUTPUT ~/cover-letters/acme.md
 ## Testing
 
 ```bash
-make cli-test                              # pytest tests/test_cli/ (396 tests)
+make cli-test                              # pytest tests/test_cli/ (395 tests)
 pytest tests/test_cli_integration/ -v      # ASGI integration (6 tests; needs DATABASE_URL set)
 ./scripts/cli_smoke.sh                     # optional live server smoke
 ```

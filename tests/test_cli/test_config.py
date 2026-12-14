@@ -58,9 +58,18 @@ def test_clear_credentials(rolemule_home: Path) -> None:
 
 
 def test_load_credentials_invalid(rolemule_home: Path) -> None:
+    # Missing token / corrupt JSON is treated as "logged out" (None) so a
+    # bad file can never crash every command — the user just logs in again.
     credentials_path().write_text(json.dumps({"email": "only"}), encoding="utf-8")
-    with pytest.raises(ValueError, match="access_token"):
-        load_credentials()
+    assert load_credentials() is None
+    credentials_path().write_text("{not json", encoding="utf-8")
+    assert load_credentials() is None
+
+
+def test_load_config_corrupt_falls_back_to_defaults(rolemule_home: Path) -> None:
+    config_path().write_text("invalid [[[", encoding="utf-8")
+    cfg = load_config()
+    assert cfg.base_url == "http://localhost:8000"
 
 
 def test_mask_token() -> None:
