@@ -2,7 +2,8 @@
 In-process key-value store with Redis-like methods.
 
 The only cache backend in the self-hosted build — no Redis server needed.
-Single process only — data is lost on restart.
+Single process only — data is lost on restart. Pipeline execution is
+atomic: queued ops run under one lock acquisition.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
 
 class _Pipeline:
-    """Queued commands executed by ``LocalKV.pipeline().execute()``."""
+    """Queued commands executed atomically by ``LocalKV.pipeline().execute()``."""
 
     def __init__(self, store: "LocalKV") -> None:
         self._store = store
@@ -41,25 +42,27 @@ class _Pipeline:
         return self
 
     def setex(self, key: str, seconds: int, value: str) -> "_Pipeline":
-        self._ops.append(("setex", key, value, seconds))
+        self._ops.append(("setex", key, seconds, value))
         return self
 
     async def execute(self) -> List[Any]:
+        store = self._store
         results: List[Any] = []
-        for op in self._ops:
-            name = op[0]
-            if name == "get":
-                results.append(await self._store.get(op[1]))
-            elif name == "ttl":
-                results.append(await self._store.ttl(op[1]))
-            elif name == "incr":
-                results.append(await self._store.incr(op[1]))
-            elif name == "expire":
-                results.append(await self._store.expire(op[1], op[2]))
-            elif name == "set":
-                results.append(await self._store.set(op[1], op[2], ex=op[3], nx=op[4]))
-            elif name == "setex":
-                results.append(await self._store.setex(op[1], op[3], op[2]))
+        async with store._lock:
+            for op in self._ops:
+                name = op[0]
+                if name == "get":
+                    results.append(store._get_core(op[1]))
+                elif name == "ttl":
+                    results.append(store._ttl_core(op[1]))
+                elif name == "incr":
+                    results.append(store._incr_core(op[1]))
+                elif name == "expire":
+                    results.append(store._expire_core(op[1], op[2]))
+                elif name == "set":
+                    results.append(store._set_core(op[1], op[2], op[3], op[4]))
+                elif name == "setex":
+                    results.append(store._set_core(op[1], op[3], op[2], False))
         self._ops.clear()
         return results
 
@@ -83,7 +86,9 @@ class LocalKV:
     def _expired(self, expires_at: Optional[float]) -> bool:
         return expires_at is not None and expires_at <= time.monotonic()
 
-    async def _purge_if_expired(self, key: str) -> None:
+    # -- Lock-free cores: caller must hold ``self._lock``. -------------------
+
+    def _purge_key(self, key: str) -> None:
         entry = self._data.get(key)
         if entry and self._expired(entry[1]):
             del self._data[key]
@@ -115,6 +120,69 @@ class LocalKV:
             self._purge_expired()
             self._evict_overflow()
 
+    def _get_core(self, key: str) -> Optional[str]:
+        self._purge_key(key)
+        entry = self._data.get(key)
+        if entry is None:
+            self._misses += 1
+            return None
+        self._hits += 1
+        return entry[0]
+
+    def _set_core(
+        self, key: str, value: Any, ex: Optional[int], nx: bool
+    ) -> Optional[bool]:
+        text = value if isinstance(value, str) else str(value)
+        expires_at = time.monotonic() + ex if ex else None
+        self._purge_key(key)
+        if nx and key in self._data:
+            return None
+        self._data[key] = (text, expires_at)
+        self._after_write()
+        return True
+
+    def _delete_core(self, *keys: str) -> int:
+        removed = 0
+        for key in keys:
+            self._purge_key(key)
+            if self._data.pop(key, None) is not None:
+                removed += 1
+        return removed
+
+    def _getdel_core(self, key: str) -> Optional[str]:
+        self._purge_key(key)
+        entry = self._data.pop(key, None)
+        return entry[0] if entry else None
+
+    def _incr_core(self, key: str) -> int:
+        self._purge_key(key)
+        entry = self._data.get(key)
+        current = int(entry[0]) if entry else 0
+        new_val = current + 1
+        expires_at = entry[1] if entry else None
+        self._data[key] = (str(new_val), expires_at)
+        self._after_write()
+        return new_val
+
+    def _expire_core(self, key: str, seconds: int) -> bool:
+        self._purge_key(key)
+        entry = self._data.get(key)
+        if entry is None:
+            return False
+        self._data[key] = (entry[0], time.monotonic() + seconds)
+        return True
+
+    def _ttl_core(self, key: str) -> int:
+        self._purge_key(key)
+        entry = self._data.get(key)
+        if entry is None:
+            return -2
+        if entry[1] is None:
+            return -1
+        return max(0, int(entry[1] - time.monotonic()))
+
+    # -- Public async API -----------------------------------------------------
+
     async def purge_expired(self) -> int:
         """Remove expired entries immediately (used by tests and maintenance)."""
         async with self._lock:
@@ -125,13 +193,7 @@ class LocalKV:
 
     async def get(self, key: str) -> Optional[str]:
         async with self._lock:
-            await self._purge_if_expired(key)
-            entry = self._data.get(key)
-            if entry is None:
-                self._misses += 1
-                return None
-            self._hits += 1
-            return entry[0]
+            return self._get_core(key)
 
     async def set(
         self,
@@ -141,64 +203,32 @@ class LocalKV:
         nx: bool = False,
         **_kwargs: Any,
     ) -> Optional[bool]:
-        text = value if isinstance(value, str) else str(value)
-        expires_at = time.monotonic() + ex if ex else None
         async with self._lock:
-            await self._purge_if_expired(key)
-            if nx and key in self._data:
-                return None
-            self._data[key] = (text, expires_at)
-            self._after_write()
-            return True
+            return self._set_core(key, value, ex, nx)
 
     async def setex(self, key: str, seconds: int, value: Any) -> bool:
         await self.set(key, value, ex=seconds)
         return True
 
     async def delete(self, *keys: str) -> int:
-        removed = 0
         async with self._lock:
-            for key in keys:
-                await self._purge_if_expired(key)
-                if self._data.pop(key, None) is not None:
-                    removed += 1
-        return removed
+            return self._delete_core(*keys)
 
     async def getdel(self, key: str) -> Optional[str]:
         async with self._lock:
-            await self._purge_if_expired(key)
-            entry = self._data.pop(key, None)
-            return entry[0] if entry else None
+            return self._getdel_core(key)
 
     async def incr(self, key: str) -> int:
         async with self._lock:
-            await self._purge_if_expired(key)
-            entry = self._data.get(key)
-            current = int(entry[0]) if entry else 0
-            new_val = current + 1
-            expires_at = entry[1] if entry else None
-            self._data[key] = (str(new_val), expires_at)
-            self._after_write()
-            return new_val
+            return self._incr_core(key)
 
     async def expire(self, key: str, seconds: int) -> bool:
         async with self._lock:
-            await self._purge_if_expired(key)
-            entry = self._data.get(key)
-            if entry is None:
-                return False
-            self._data[key] = (entry[0], time.monotonic() + seconds)
-            return True
+            return self._expire_core(key, seconds)
 
     async def ttl(self, key: str) -> int:
         async with self._lock:
-            await self._purge_if_expired(key)
-            entry = self._data.get(key)
-            if entry is None:
-                return -2
-            if entry[1] is None:
-                return -1
-            return max(0, int(entry[1] - time.monotonic()))
+            return self._ttl_core(key)
 
     async def scan(
         self,

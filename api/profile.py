@@ -30,6 +30,7 @@ from utils.cache import (
     cache_user_profile,
     invalidate_user_profile,
     invalidate_user_llm_cache,
+    invalidate_workflow_state,
     check_rate_limit,
     get_rate_limit_remaining,
     increment_rate_limit,
@@ -2754,6 +2755,14 @@ async def delete_user_account(
         # commit so a rollback cannot leave the DB pointing at a gone file.
         resume_rel_path = resume_asset.storage_relative_path if resume_asset else None
 
+        # Capture session ids now; their LangGraph checkpoint threads live
+        # in checkpoints.db (not covered by the bulk SQL deletes) and are
+        # erased after commit.
+        session_id_rows = await db.execute(
+            select(WorkflowSession.session_id).where(WorkflowSession.user_id == user_id)
+        )
+        checkpoint_session_ids = [str(row[0]) for row in session_id_rows.all()]
+
         # Bulk-delete in child-to-parent order to respect FK constraints.
         # Every table is explicit (no reliance on FK cascade firing).
         await db.execute(sa_delete(JobApplication).where(JobApplication.user_id == user_id))
@@ -2776,7 +2785,17 @@ async def delete_user_account(
                     exc_info=True,
                 )
 
-        # Invalidate all cached data for this user (best-effort, post-commit)
+        # Erase checkpoint threads + per-session caches (best-effort,
+        # post-commit). Payload-hash tool-result cache entries are not
+        # user-scoped and simply expire by TTL.
+        if checkpoint_session_ids:
+            from workflows.job_application_workflow import delete_session_checkpoints
+
+            await delete_session_checkpoints(checkpoint_session_ids)
+            for _sid in checkpoint_session_ids:
+                await invalidate_workflow_state(_sid)
+
+        # Invalidate cached data for this user (best-effort, post-commit)
         try:
             await invalidate_user_profile(str(user_id))
             await invalidate_user_llm_cache(str(user_id))
@@ -2860,9 +2879,21 @@ async def clear_user_data(
         )
         session_count: int = session_count_result.scalar_one() or 0
 
+        session_id_rows = await db.execute(
+            select(WorkflowSession.session_id).where(WorkflowSession.user_id == user_id)
+        )
+        checkpoint_session_ids = [str(row[0]) for row in session_id_rows.all()]
+
         await db.execute(sa_delete(JobApplication).where(JobApplication.user_id == user_id))
         await db.execute(sa_delete(WorkflowSession).where(WorkflowSession.user_id == user_id))
         await db.commit()
+
+        if checkpoint_session_ids:
+            from workflows.job_application_workflow import delete_session_checkpoints
+
+            await delete_session_checkpoints(checkpoint_session_ids)
+            for _sid in checkpoint_session_ids:
+                await invalidate_workflow_state(_sid)
 
         logger.info('Data cleared for user: %s - Deleted %s applications, %s workflow sessions', sanitize_log_value(masked_user_email), sanitize_log_value(application_count), sanitize_log_value(session_count))
 

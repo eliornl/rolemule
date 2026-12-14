@@ -3,6 +3,7 @@ Main FastAPI application for RoleMule.
 This module sets up the web server, API routes, middleware, and application lifecycle.
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -137,36 +138,104 @@ def _template_response(
 
 async def _cleanup_orphaned_sessions() -> None:
     """
-    Reset workflow sessions stuck in an active state from a previous server instance.
-    Sessions in INITIALIZED or IN_PROGRESS state that are older than 2 hours are
-    assumed to be orphaned (no background task is still running for them) and are
-    marked as FAILED so users receive clear feedback.
+    Reset workflow sessions stuck in an active state from a previous server
+    instance, and sweep leaked checkpoint threads.
+
+    Sessions in INITIALIZED or IN_PROGRESS whose last update is over 2 hours
+    old are assumed orphaned (no background task is still running — the
+    graph itself times out at 10 minutes) and are marked FAILED, mirroring
+    the normal failure path: the linked application is soft-deleted so it
+    stops blocking resubmission of the same job via the dedupe index.
+
+    The checkpoint sweep then deletes LangGraph threads for sessions that
+    are already terminal, or whose application was deleted, but whose
+    threads were never cleaned up (timeout/crash paths). Paused sessions
+    with a live application are never swept.
     """
     from datetime import timedelta
-    from sqlalchemy import update
+    from sqlalchemy import select, update
     from utils.database import get_session
-    from models.database import WorkflowSession
+    from models.database import ApplicationStatus, JobApplication, WorkflowSession
+    from workflows.job_application_workflow import delete_session_checkpoints
 
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=2)
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=2)
     orphaned_statuses = ["initialized", "in_progress"]
 
+    orphaned_ids: list[str] = []
     async with get_session() as db:
         result = await db.execute(
-            update(WorkflowSession)
-            .where(
+            select(WorkflowSession.session_id).where(
                 WorkflowSession.workflow_status.in_(orphaned_statuses),
-                WorkflowSession.created_at < cutoff,
-            )
-            .values(
-                workflow_status="failed",
-                error_messages=["Session interrupted by server restart. Please re-submit your job."],
-            )
-            .returning(WorkflowSession.session_id)
+                WorkflowSession.updated_at < cutoff,
+            ).limit(100)
         )
-        rows = result.fetchall()
-        await db.commit()
-        if rows:
-            logger.warning("Startup: reset %s orphaned workflow session(s) to 'failed'", sanitize_log_value(len(rows)))
+        orphaned_ids = [str(row[0]) for row in result.all()]
+        if orphaned_ids:
+            await db.execute(
+                update(WorkflowSession)
+                .where(
+                    WorkflowSession.session_id.in_(orphaned_ids),
+                    WorkflowSession.workflow_status.in_(orphaned_statuses),
+                )
+                .values(
+                    workflow_status="failed",
+                    error_messages=["Session interrupted by server restart. Please re-submit your job."],
+                )
+            )
+            await db.execute(
+                update(JobApplication)
+                .where(
+                    JobApplication.session_id.in_(orphaned_ids),
+                    JobApplication.deleted_at.is_(None),
+                )
+                .values(
+                    deleted_at=now,
+                    status=ApplicationStatus.FAILED.value,
+                    updated_at=now,
+                )
+            )
+            await db.commit()
+    if orphaned_ids:
+        logger.warning("Reset %s orphaned workflow session(s) to 'failed'", sanitize_log_value(len(orphaned_ids)))
+        await delete_session_checkpoints(orphaned_ids)
+
+    sweep_cutoff = now - timedelta(hours=1)
+    sweep_ids: list[str] = []
+    async with get_session() as db:
+        terminal = await db.execute(
+            select(WorkflowSession.session_id).where(
+                WorkflowSession.workflow_status.in_(["completed", "failed"]),
+                WorkflowSession.updated_at < sweep_cutoff,
+            ).limit(100)
+        )
+        sweep_ids = [str(row[0]) for row in terminal.all()]
+        deleted_app = await db.execute(
+            select(WorkflowSession.session_id)
+            .join(JobApplication, JobApplication.session_id == WorkflowSession.session_id)
+            .where(
+                JobApplication.deleted_at.is_not(None),
+                WorkflowSession.updated_at < sweep_cutoff,
+            ).limit(100)
+        )
+        sweep_ids += [str(row[0]) for row in deleted_app.all()]
+    sweep_ids = list(dict.fromkeys(sweep_ids))
+    if sweep_ids:
+        deleted = await delete_session_checkpoints(sweep_ids)
+        if deleted:
+            logger.debug('Swept %s leaked checkpoint thread(s)', sanitize_log_value(deleted))
+
+
+async def _periodic_cleanup_loop() -> None:
+    """Run orphan/checkpoint cleanup every 10 minutes for the process life."""
+    while True:
+        await asyncio.sleep(600)
+        try:
+            await _cleanup_orphaned_sessions()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.warning('Periodic orphan cleanup failed (non-fatal): %s', sanitize_log_value(e), exc_info=True)
 
 
 @asynccontextmanager
@@ -245,10 +314,17 @@ async def lifespan(app: FastAPI):
         logger.error('Startup failed: %s', sanitize_log_value(e), exc_info=True)
         raise
 
+    cleanup_task = asyncio.create_task(_periodic_cleanup_loop())
+
     yield
 
     # Shutdown tasks
     logger.info("Shutting down RoleMule...")
+    cleanup_task.cancel()
+    try:
+        await cleanup_task
+    except asyncio.CancelledError:
+        pass
     try:
         # Close database connections
         await close_database_connection()

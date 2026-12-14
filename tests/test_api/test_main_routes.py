@@ -764,6 +764,7 @@ class TestCleanupOrphanedSessions:
         session_id = str(uuid.uuid4())
         datetime.now(timezone.utc) - timedelta(hours=3)
         mock_result = MagicMock()
+        mock_result.all.return_value = [(session_id,)]
         mock_result.fetchall.return_value = [(session_id,)]
 
         mock_db = AsyncMock()
@@ -774,11 +775,20 @@ class TestCleanupOrphanedSessions:
         async def _fake_session():
             yield mock_db
 
-        with patch("utils.database.get_session", _fake_session):
+        with (
+            patch("utils.database.get_session", _fake_session),
+            patch(
+                "workflows.job_application_workflow.delete_session_checkpoints",
+                AsyncMock(return_value=1),
+            ) as mock_delete,
+        ):
             await _cleanup_orphaned_sessions()
 
-        mock_db.execute.assert_called_once()
+        # Orphan select + session update + application update, then the
+        # checkpoint sweep selects; exactly one commit for the orphan fix.
+        assert mock_db.execute.await_count >= 3
         mock_db.commit.assert_called_once()
+        mock_delete.assert_awaited()
 
 
 class TestMainExtended:

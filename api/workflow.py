@@ -1598,15 +1598,25 @@ async def continue_workflow_after_gate(
         if workflow_session.workflow_status != WorkflowStatus.AWAITING_CONFIRMATION.value:
             raise validation_error(f"Workflow is not awaiting confirmation. Current status: {workflow_session.workflow_status}")
 
-        # Update ONLY the status using direct SQL to avoid overwriting other fields
-        # This prevents race conditions where the ORM object might have stale data
-        from sqlalchemy import update
-        await db.execute(
+        # Claim the dispatch with a compare-and-swap: the UPDATE only lands
+        # if the row is still awaiting confirmation, so two simultaneous
+        # continues cannot both dispatch onto the same graph thread.
+        cas_result = await db.execute(
             update(WorkflowSession)
-            .where(WorkflowSession.session_id == session_id)
+            .where(
+                WorkflowSession.session_id == session_id,
+                WorkflowSession.user_id == user_id,
+                WorkflowSession.workflow_status == WorkflowStatus.AWAITING_CONFIRMATION.value,
+            )
             .values(workflow_status=WorkflowStatus.IN_PROGRESS.value)
         )
+        claimed = cas_result.rowcount
         await db.commit()
+        if claimed != 1:
+            raise validation_error(
+                "Workflow is not awaiting confirmation. Current status: "
+                f"{workflow_session.workflow_status} (it may already be continuing)"
+            )
 
         # Dispatch continuation as an in-process background task.
         background_tasks.add_task(
@@ -1679,13 +1689,25 @@ async def generate_documents(
                 f"Current status: {workflow_session.workflow_status}"
             )
 
-        # Mark as in_progress so the UI shows a spinner
-        await db.execute(
+        # Claim the dispatch with a CAS (see continue_workflow_after_gate):
+        # only one of two simultaneous generate-documents calls proceeds.
+        cas_result = await db.execute(
             update(WorkflowSession)
-            .where(WorkflowSession.session_id == session_id)
+            .where(
+                WorkflowSession.session_id == session_id,
+                WorkflowSession.user_id == user_id,
+                WorkflowSession.workflow_status == WorkflowStatus.ANALYSIS_COMPLETE.value,
+            )
             .values(workflow_status=WorkflowStatus.IN_PROGRESS.value)
         )
+        claimed = cas_result.rowcount
         await db.commit()
+        if claimed != 1:
+            raise validation_error(
+                "Documents can only be generated from 'analysis_complete' status. "
+                f"Current status: {workflow_session.workflow_status} "
+                "(generation may already be running)"
+            )
 
         background_tasks.add_task(
             _generate_documents_background,
@@ -1954,13 +1976,18 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
                 except Exception as rb_err:
                     logger.debug('Rollback failed (connection already closed or rolled back): %s', sanitize_log_value(rb_err))
                 try:
-                    from sqlalchemy.orm.attributes import flag_modified
-                    workflow_session.workflow_status = WorkflowStatus.FAILED.value
-                    workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
-                    flag_modified(workflow_session, "error_messages")
-                    _strip_agent_outputs_on_session_model(workflow_session)
-                    await _soft_delete_job_application_for_failed_workflow(db, session_id)
-                    await db.commit()
+                    # Only the dispatch owner may fail the session: never
+                    # overwrite a status a concurrent path already finalized.
+                    if workflow_session.workflow_status == WorkflowStatus.IN_PROGRESS.value:
+                        from sqlalchemy.orm.attributes import flag_modified
+                        workflow_session.workflow_status = WorkflowStatus.FAILED.value
+                        workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        flag_modified(workflow_session, "error_messages")
+                        _strip_agent_outputs_on_session_model(workflow_session)
+                        await _soft_delete_job_application_for_failed_workflow(db, session_id)
+                        await db.commit()
+                    else:
+                        logger.warning('Workflow %s continuation failed but status is %s — not overwriting', sanitize_log_value(session_id), sanitize_log_value(workflow_session.workflow_status))
                 except Exception as rollback_err:
                     logger.error('Workflow %s: Failed to save continuation error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err), exc_info=True)
                 await invalidate_workflow_state(session_id)
@@ -1969,6 +1996,11 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
         logger.error('Background workflow continuation failed: %s', sanitize_log_value(e), exc_info=True)
         await report_exception(e, user_id=user_id)
         try:
+            # Top-level errors are pre-flight failures (load / LLM-context /
+            # broadcast) — the graph never ran or its failure was already
+            # handled inside. Revert to the pre-dispatch status so the user
+            # can retry (e.g. after adding an API key) instead of destroying
+            # a completed analysis.
             async with get_session() as _db:
                 await _db.execute(
                     update(WorkflowSession)
@@ -1977,18 +2009,12 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
                         WorkflowSession.workflow_status == WorkflowStatus.IN_PROGRESS.value,
                     )
                     .values(
-                        workflow_status=WorkflowStatus.FAILED.value,
-                        job_analysis=None,
-                        company_research=None,
-                        profile_matching=None,
-                        resume_recommendations=None,
-                        cover_letter=None,
+                        workflow_status=WorkflowStatus.AWAITING_CONFIRMATION.value,
                     )
                 )
-                await _soft_delete_job_application_for_failed_workflow(_db, session_id)
                 await _db.commit()
         except Exception as _update_err:
-            logger.error('Workflow %s: failed to set FAILED status after top-level continuation error: %s', sanitize_log_value(session_id), sanitize_log_value(_update_err), exc_info=True)
+            logger.error('Workflow %s: failed to revert status after top-level continuation error: %s', sanitize_log_value(session_id), sanitize_log_value(_update_err), exc_info=True)
 
 
 async def _generate_documents_background(
@@ -2088,13 +2114,18 @@ async def _generate_documents_background(
                 except Exception as rb_err:
                     logger.debug('Rollback failed (connection already closed or rolled back): %s', sanitize_log_value(rb_err))
                 try:
-                    from sqlalchemy.orm.attributes import flag_modified
-                    workflow_session.workflow_status = WorkflowStatus.FAILED.value
-                    workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
-                    flag_modified(workflow_session, "error_messages")
-                    _strip_agent_outputs_on_session_model(workflow_session)
-                    await _soft_delete_job_application_for_failed_workflow(db, session_id)
-                    await db.commit()
+                    # Document generation failed, but the analysis phase already
+                    # succeeded once: revert to analysis_complete (retryable)
+                    # and keep outputs instead of failing + stripping the
+                    # completed analysis.
+                    if workflow_session.workflow_status == WorkflowStatus.IN_PROGRESS.value:
+                        from sqlalchemy.orm.attributes import flag_modified
+                        workflow_session.workflow_status = WorkflowStatus.ANALYSIS_COMPLETE.value
+                        workflow_session.error_messages = (workflow_session.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        flag_modified(workflow_session, "error_messages")
+                        await db.commit()
+                    else:
+                        logger.warning('Session %s doc-gen failed but status is %s — not overwriting', sanitize_log_value(session_id), sanitize_log_value(workflow_session.workflow_status))
                 except Exception as rollback_err:
                     logger.error('Session %s: failed to persist error state: %s', sanitize_log_value(session_id), sanitize_log_value(rollback_err), exc_info=True)
 
@@ -2102,23 +2133,22 @@ async def _generate_documents_background(
         logger.error('Background document generation task failed: %s', sanitize_log_value(e), exc_info=True)
         await report_exception(e, user_id=user_id)
         try:
+            # Pre-flight failure (e.g. CFG_6001): revert to analysis_complete
+            # so generation can be retried; never null a completed analysis.
             async with get_session() as _db:
                 await _db.execute(
                     update(WorkflowSession)
-                    .where(WorkflowSession.session_id == session_id)
+                    .where(
+                        WorkflowSession.session_id == session_id,
+                        WorkflowSession.workflow_status == WorkflowStatus.IN_PROGRESS.value,
+                    )
                     .values(
-                        workflow_status=WorkflowStatus.FAILED.value,
-                        job_analysis=None,
-                        company_research=None,
-                        profile_matching=None,
-                        resume_recommendations=None,
-                        cover_letter=None,
+                        workflow_status=WorkflowStatus.ANALYSIS_COMPLETE.value,
                     )
                 )
-                await _soft_delete_job_application_for_failed_workflow(_db, session_id)
                 await _db.commit()
         except Exception as _update_err:
-            logger.error('Session %s: failed to set FAILED status after top-level doc gen error: %s', sanitize_log_value(session_id), sanitize_log_value(_update_err), exc_info=True)
+            logger.error('Session %s: failed to revert status after top-level doc gen error: %s', sanitize_log_value(session_id), sanitize_log_value(_update_err), exc_info=True)
 
 
 async def _update_workflow_session_with_state(

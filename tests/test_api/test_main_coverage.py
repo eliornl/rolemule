@@ -266,6 +266,7 @@ class TestMainUtilities:
     async def test_cleanup_orphaned_sessions_no_rows(self) -> None:
         mock_db = AsyncMock()
         mock_result = MagicMock()
+        mock_result.all.return_value = []
         mock_result.fetchall.return_value = []
         mock_db.execute = AsyncMock(return_value=mock_result)
         mock_db.commit = AsyncMock()
@@ -276,7 +277,8 @@ class TestMainUtilities:
 
         with patch("utils.database.get_session", _fake):
             await _cleanup_orphaned_sessions()
-        mock_db.commit.assert_called_once()
+        # No orphans found -> no writes, no commit (sweep selects only).
+        mock_db.commit.assert_not_called()
 
 
 class TestMainBranchCoverage:

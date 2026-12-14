@@ -1508,23 +1508,18 @@ async def check_rate_limit(
             return allowed, remaining
 
         key = f"{CACHE_PREFIX_RATE_LIMIT}:{identifier}"
-        
-        # Get current count
-        current = await redis.get(key)
-        current_count = int(current) if current else 0
-        
-        if current_count >= limit:
+
+        # Atomic incr-first: the increment itself is the admission decision,
+        # so concurrent callers cannot all observe count < limit and slip
+        # through (the previous get-then-incr was a check-then-act race).
+        new_count = await redis.incr(key)
+        if new_count == 1:
+            await redis.expire(key, window_seconds)
+        if new_count > limit:
             logger.warning('Rate limit exceeded for %s', sanitize_log_value(_safe_log_identifier(identifier)))
             return False, 0
-            
-        # Increment counter
-        pipe = redis.pipeline()
-        pipe.incr(key)
-        if current_count == 0:
-            pipe.expire(key, window_seconds)
-        await pipe.execute()
-        
-        remaining = limit - current_count - 1
+
+        remaining = max(0, limit - new_count)
         return True, remaining
         
     except Exception as e:
@@ -1567,19 +1562,15 @@ async def check_rate_limit_with_headers(
             )
 
         key = f"{CACHE_PREFIX_RATE_LIMIT}:{identifier}"
-        
-        # Get current count and TTL
-        pipe = redis.pipeline()
-        pipe.get(key)
-        pipe.ttl(key)
-        results = await pipe.execute()
-        
-        current = results[0]
-        ttl = results[1]
-        current_count = int(current) if current else 0
+
+        # Atomic incr-first (see check_rate_limit): incr decides admission.
+        new_count = await redis.incr(key)
+        if new_count == 1:
+            await redis.expire(key, window_seconds)
+        ttl = await redis.ttl(key)
         reset_seconds = ttl if ttl and ttl > 0 else window_seconds
-        
-        if current_count >= limit:
+
+        if new_count > limit:
             logger.warning('Rate limit exceeded for %s', sanitize_log_value(_safe_log_identifier(identifier)))
             return RateLimitResult(
                 allowed=False,
@@ -1587,20 +1578,13 @@ async def check_rate_limit_with_headers(
                 remaining=0,
                 reset_seconds=reset_seconds,
             )
-            
-        # Increment counter
-        pipe = redis.pipeline()
-        pipe.incr(key)
-        if current_count == 0:
-            pipe.expire(key, window_seconds)
-        await pipe.execute()
-        
-        remaining = limit - current_count - 1
+
+        remaining = max(0, limit - new_count)
         return RateLimitResult(
             allowed=True,
             limit=limit,
             remaining=remaining,
-            reset_seconds=reset_seconds if ttl and ttl > 0 else window_seconds,
+            reset_seconds=reset_seconds,
         )
         
     except Exception as e:

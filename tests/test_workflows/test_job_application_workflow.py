@@ -811,31 +811,24 @@ class TestStateToDict:
 
 class TestGetInitializedWorkflow:
     @pytest.mark.asyncio
-    async def test_singleton_reuse(self, mock_ws):
+    async def test_fresh_instance_per_call(self, mock_ws):
+        """No shared singleton: each call returns its own initialized
+        instance so concurrent background tasks never share ``.db``."""
         from workflows import job_application_workflow as jaw
 
-        jaw._workflow_instance = None
-        try:
-            with patch.object(JobApplicationWorkflow, "initialize", AsyncMock()):
-                w1 = await jaw.get_initialized_workflow()
-                w2 = await jaw.get_initialized_workflow()
-                assert w1 is w2
-        finally:
-            jaw._workflow_instance = None
+        with patch.object(JobApplicationWorkflow, "initialize", AsyncMock()):
+            w1 = await jaw.get_initialized_workflow()
+            w2 = await jaw.get_initialized_workflow()
+            assert w1 is not w2
 
     @pytest.mark.asyncio
-    async def test_singleton_updates_db(self, mock_ws):
+    async def test_db_passed_through(self, mock_ws):
         from workflows import job_application_workflow as jaw
 
-        existing = JobApplicationWorkflow()
-        jaw._workflow_instance = existing
-        try:
-            sentinel_db = MagicMock()
+        sentinel_db = MagicMock()
+        with patch.object(JobApplicationWorkflow, "initialize", AsyncMock()):
             result = await jaw.get_initialized_workflow(sentinel_db)
-            assert result is existing
-            assert existing.db is sentinel_db
-        finally:
-            jaw._workflow_instance = None
+            assert result.db is sentinel_db
 
 
 # ---------------------------------------------------------------------------

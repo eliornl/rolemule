@@ -143,8 +143,44 @@ AGENT_CONFIG: Dict[str, Dict[str, Any]] = {
 logger: logging.Logger = logging.getLogger(__name__)
 structured_logger = get_structured_logger(__name__)
 
-# Global workflow singleton instance
-_workflow_instance: Optional["JobApplicationWorkflow"] = None
+@asynccontextmanager
+async def _open_checkpoint_saver() -> AsyncIterator[Any]:
+    """Yield an ``AsyncSqliteSaver`` on ``<data_dir>/checkpoints.db``."""
+    checkpoint_file = get_data_dir() / "checkpoints.db"
+    checkpoint_file.parent.mkdir(parents=True, exist_ok=True)
+    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_file)) as saver:
+        await saver.setup()
+        yield saver
+
+
+async def delete_session_checkpoints(session_ids) -> int:
+    """Delete checkpoint threads for many sessions in one saver session.
+
+    Best-effort: returns how many deletions were attempted before any
+    failure. Used when the owning DB state goes away (account deletion,
+    clear-data, application deletion, orphan sweep) so paused-thread
+    state — profile snapshot + job content — does not outlive the row.
+    """
+    ids = [str(s) for s in session_ids if s]
+    if not ids:
+        return 0
+    checkpoint_file = get_data_dir() / "checkpoints.db"
+    if not checkpoint_file.exists():
+        return 0
+    deleted = 0
+    try:
+        async with _open_checkpoint_saver() as saver:
+            for sid in ids:
+                await saver.adelete_thread(sid)
+                deleted += 1
+    except Exception as exc:
+        logger.debug('Checkpoint thread deletion skipped: %s', sanitize_log_value(exc), exc_info=True)
+    return deleted
+
+
+async def delete_session_checkpoint(session_id: str) -> bool:
+    """Delete one session's LangGraph checkpoint thread (best-effort)."""
+    return bool(await delete_session_checkpoints([session_id]))
 
 
 # =============================================================================
@@ -357,11 +393,7 @@ class JobApplicationWorkflow:
         if self._checkpointer is not None:
             yield self._checkpointer
             return
-        checkpoint_file = get_data_dir() / "checkpoints.db"
-        checkpoint_file.parent.mkdir(parents=True, exist_ok=True)
-        checkpoint_path = str(checkpoint_file)
-        async with AsyncSqliteSaver.from_conn_string(checkpoint_path) as saver:
-            await saver.setup()
+        async with _open_checkpoint_saver() as saver:
             yield saver
 
     # =========================================================================
@@ -448,6 +480,13 @@ class JobApplicationWorkflow:
                     )
                 except asyncio.TimeoutError:
                     logger.error('Workflow timed out after %ss (session=%s...)', sanitize_log_value(_WORKFLOW_TOTAL_TIMEOUT_SECONDS), sanitize_log_value(safe_session), exc_info=True)
+                    await self._delete_thread_quietly(saver, session_id)
+                    raise
+                except Exception:
+                    # The caller marks the DB row FAILED; the checkpoint
+                    # thread must not outlive a terminal failure (a later
+                    # retry re-seeds from the DB row if ever needed).
+                    await self._delete_thread_quietly(saver, session_id)
                     raise
                 await self._cleanup_thread_if_terminal(saver, session_id, final_state)
 
@@ -522,6 +561,7 @@ class JobApplicationWorkflow:
                     )
                 except asyncio.TimeoutError:
                     logger.error('Continuation workflow timed out after %ss', sanitize_log_value(_WORKFLOW_TOTAL_TIMEOUT_SECONDS), exc_info=True)
+                    await self._delete_thread_quietly(saver, session_id)
                     raise
             finally:
                 clear_request_context(context_tokens)
@@ -583,11 +623,22 @@ class JobApplicationWorkflow:
                     graph.ainvoke(Command(resume=True), config, context=context),
                     timeout=_WORKFLOW_TOTAL_TIMEOUT_SECONDS,
                 )
+            except asyncio.TimeoutError:
+                logger.error('Document generation timed out after %ss', sanitize_log_value(_WORKFLOW_TOTAL_TIMEOUT_SECONDS), exc_info=True)
+                await self._delete_thread_quietly(saver, session_id)
+                raise
             finally:
                 clear_request_context(context_tokens)
             await self._cleanup_thread_if_terminal(saver, session_id, final_state)
 
         return self._state_to_dict(final_state)
+
+    async def _delete_thread_quietly(self, saver: Any, session_id: str) -> None:
+        """Best-effort checkpoint-thread deletion; never raises."""
+        try:
+            await saver.adelete_thread(str(session_id))
+        except Exception as exc:
+            logger.debug('Checkpoint thread cleanup skipped: %s', sanitize_log_value(exc), exc_info=True)
 
     async def _cleanup_thread_if_terminal(
         self, saver: Any, session_id: str, final_state: Dict[str, Any]
@@ -600,10 +651,7 @@ class JobApplicationWorkflow:
         status_value = status.value if hasattr(status, "value") else str(status)
         if status_value not in (WorkflowStatus.COMPLETED.value, WorkflowStatus.FAILED.value):
             return
-        try:
-            await saver.adelete_thread(str(session_id))
-        except Exception as exc:
-            logger.debug('Checkpoint thread cleanup skipped: %s', sanitize_log_value(exc), exc_info=True)
+        await self._delete_thread_quietly(saver, session_id)
 
     async def _seed_thread_from_db(
         self,
@@ -1514,7 +1562,13 @@ class JobApplicationWorkflow:
 
 async def get_initialized_workflow(db: Optional[AsyncSession] = None) -> "JobApplicationWorkflow":
     """
-    Get or create a globally initialized workflow instance.
+    Create and initialize a fresh workflow instance.
+
+    Historically this returned a process singleton whose ``.db`` was mutated
+    per call — unsafe under concurrent background tasks. Callers (lifespan
+    warmup) only need an initialized instance, so each call builds its own.
+    Initialization is cheap after the first call (shared LLM client/cache
+    singletons; the graph builder is plain data).
 
     Args:
         db: Optional database session
@@ -1525,12 +1579,6 @@ async def get_initialized_workflow(db: Optional[AsyncSession] = None) -> "JobApp
     Raises:
         RuntimeError: If workflow initialization fails
     """
-    global _workflow_instance
-
-    if _workflow_instance is None:
-        _workflow_instance = JobApplicationWorkflow(db)
-        await _workflow_instance.initialize()
-    elif db is not None:
-        _workflow_instance.db = db
-
-    return _workflow_instance
+    workflow = JobApplicationWorkflow(db)
+    await workflow.initialize()
+    return workflow

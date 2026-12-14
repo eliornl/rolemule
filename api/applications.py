@@ -515,7 +515,15 @@ async def delete_application(
 
         # Soft delete — preserves workflow data for audit purposes
         existing_app.deleted_at = datetime.now(timezone.utc)
+        deleted_session_id = str(existing_app.session_id)
         await db.commit()
+
+        # The application can no longer be viewed or resumed, so its
+        # LangGraph checkpoint thread (profile snapshot + job content)
+        # is erased best-effort; the DB row remains for audit.
+        from workflows.job_application_workflow import delete_session_checkpoint
+
+        await delete_session_checkpoint(deleted_session_id)
 
         logger.info('Soft-deleted application %s for user %s', sanitize_log_value(application_id), mask_email(current_user['email']))
 

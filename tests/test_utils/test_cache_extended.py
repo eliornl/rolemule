@@ -158,12 +158,9 @@ async def test_check_rate_limit_redis_exception_uses_fallback() -> None:
 
 @pytest.mark.asyncio
 async def test_check_rate_limit_with_headers_exceeded(mock_redis) -> None:
-    mock_redis.get = AsyncMock(return_value="10")
-    pipe = MagicMock()
-    pipe.get = MagicMock(return_value=pipe)
-    pipe.ttl = MagicMock(return_value=pipe)
-    pipe.execute = AsyncMock(return_value=["10", 45])
-    mock_redis.pipeline = MagicMock(return_value=pipe)
+    mock_redis.incr = AsyncMock(return_value=11)
+    mock_redis.expire = AsyncMock(return_value=True)
+    mock_redis.ttl = AsyncMock(return_value=45)
     with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=mock_redis)):
         result = await check_rate_limit_with_headers("u:blocked", limit=5, window_seconds=60)
         assert result.allowed is False
@@ -173,7 +170,7 @@ async def test_check_rate_limit_with_headers_exceeded(mock_redis) -> None:
 @pytest.mark.asyncio
 async def test_check_rate_limit_with_headers_exception_fallback() -> None:
     redis = AsyncMock()
-    redis.pipeline = MagicMock(side_effect=RuntimeError("pipe fail"))
+    redis.incr = AsyncMock(side_effect=RuntimeError("incr fail"))
     with patch("utils.cache.get_redis_or_none", AsyncMock(return_value=redis)):
         result = await check_rate_limit_with_headers("fb:hdr", limit=3, window_seconds=60)
         assert isinstance(result, RateLimitResult)

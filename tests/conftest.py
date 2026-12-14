@@ -13,7 +13,7 @@ from typing import AsyncGenerator, Dict, Any
 import jwt
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
-from sqlalchemy import delete
+from sqlalchemy import delete, text
 
 # Load environment variables before importing app modules.
 # Test-DB isolation: unless DATABASE_URL was explicitly provided in the
@@ -40,7 +40,8 @@ def pytest_sessionfinish(session, exitstatus) -> None:
 
 
 from main import app
-from models.database import User, AuthMethod
+from models.database import Base, User, AuthMethod
+from models.schema_version import CURRENT_VERSION
 from utils.database import get_database
 from config.settings import get_settings, get_security_settings
 
@@ -83,6 +84,21 @@ async def get_test_database() -> AsyncGenerator[AsyncSession, None]:
 
 # Override the database dependency
 app.dependency_overrides[get_database] = get_test_database
+
+
+@pytest_asyncio.fixture(scope="session", autouse=True)
+async def _create_test_schema():
+    """Create + stamp the schema once in the (possibly throwaway) test DB.
+
+    The throwaway DB starts empty on every run; without this the first
+    fixture would hit ``no such table`` (the dev DB used to mask this by
+    already having tables). Stamping user_version makes
+    ``ensure_schema`` a no-op for request-handling code paths that call
+    the real ``connect_to_database`` (middleware sessions)."""
+    async with test_engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text(f"PRAGMA user_version = {CURRENT_VERSION}"))
+    yield
 
 
 # =============================================================================

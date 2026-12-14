@@ -13,7 +13,12 @@ from .state_schema import (
     WorkflowStatus,
     AgentStatus,
 )
-from .job_application_workflow import JobApplicationWorkflow, get_initialized_workflow
+from .job_application_workflow import (
+    JobApplicationWorkflow,
+    delete_session_checkpoint,
+    delete_session_checkpoints,
+    get_initialized_workflow,
+)
 
 __all__ = [
     "WorkflowState",
@@ -23,5 +28,7 @@ __all__ = [
     "WorkflowStatus",
     "AgentStatus",
     "JobApplicationWorkflow",
+    "delete_session_checkpoint",
+    "delete_session_checkpoints",
     "get_initialized_workflow",
 ]
