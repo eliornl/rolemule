@@ -223,10 +223,11 @@ class TestExtensionAutofillMap:
         assert resp.json().get("error_code") == "RES_3001"
 
     @pytest.mark.asyncio
-    async def test_legacy_prefix_same_behavior_422(self, authed_client):
+    async def test_legacy_prefix_removed_404(self, authed_client):
+        """Legacy /api/* mounts were removed; only /api/v1/* serves."""
         body = {"page_url": "bad", "fields": [{"field_uid": "0", "tag": "input", "input_type": "text", "label_text": "x"}]}
         resp = await authed_client.post(f"{LEGACY_BASE}/autofill/map", json=body)
-        assert resp.status_code == 422
+        assert resp.status_code == 404
 
     @pytest.mark.asyncio
     async def test_cache_hit_filters_unknown_field_uid(self, authed_client_with_user):
