@@ -62,6 +62,8 @@ export function resultBannerClass(stopReason: string | null | undefined): string
       return 'apply-review';
     case 'api_rate_limit':
       return 'apply-review';
+    case 'parse_error':
+      return 'apply-poor';
     case 'score_decrease':
       return 'apply-poor';
     default:
@@ -77,6 +79,8 @@ export function resultBannerIcon(stopReason: string | null | undefined): string 
       return 'fa-pause-circle';
     case 'api_rate_limit':
       return 'fa-hourglass-half';
+    case 'parse_error':
+      return 'fa-exclamation-circle';
     case 'score_decrease':
       return 'fa-arrow-down';
     default:
@@ -94,6 +98,8 @@ export function stopReasonLabel(stopReason: string | null | undefined): string {
       return 'Score plateaued';
     case 'api_rate_limit':
       return 'AI rate limit reached — best progress saved';
+    case 'parse_error':
+      return 'Could not parse the AI response — best version kept';
     case 'max_iterations':
       return 'Max iterations reached';
     default:

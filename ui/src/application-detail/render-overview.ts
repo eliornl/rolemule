@@ -190,7 +190,7 @@ export function renderMainContent(
                             <span class="stat-value">${escapeHtml(strField(company.company_size) || 'Not specified')}</span>
                         </div>
                         ${strField(company.headquarters) ? `<div class="company-stat"><span class="stat-label">Location</span><span class="stat-value">${escapeHtml(strField(company.headquarters))}</span></div>` : ''}
-                        ${_validWebsite ? `<div class="company-stat"><span class="stat-label">Website</span><span class="stat-value"><a href="${safeWebsiteHref}" target="_blank" rel="noopener noreferrer" style="color: var(--accent-primary);">${safeWebsiteLabel}</a></span></div>` : ''}
+                        ${_validWebsite ? `<div class="company-stat"><span class="stat-label">Website</span><span class="stat-value"><a href="${safeWebsiteHref}" target="_blank" rel="noopener noreferrer" class="accent-link">${safeWebsiteLabel}</a></span></div>` : ''}
                         ${company.founded_year ? `<div class="company-stat"><span class="stat-label">Founded</span><span class="stat-value">${escapeHtml(String(company.founded_year))}</span></div>` : ''}
                         ${strField(company.hiring_timeline) ? `<div class="company-stat"><span class="stat-label">Hiring Timeline</span><span class="stat-value">${escapeHtml(strField(company.hiring_timeline))} <span class="stat-estimated">(estimated)</span></span></div>` : ''}
                     </div>
@@ -225,8 +225,8 @@ export function renderMainContent(
                 <div class="section-subtitle">Market Context</div>
                 ${competitors.length ? `<div class="context-row"><span class="context-label">Competitors</span><div class="tags-grid inline">${competitors.slice(0, 6).map(c => `<span class="tag competitor">${escapeHtml(String(c))}</span>`).join('')}</div></div>` : ''}
                 ${strField(company.market_position) ? `<div class="context-row"><span class="context-label">Position</span><span class="context-value">${escapeHtml(strField(company.market_position))}</span></div>` : ''}
-                ${competitiveAdvantages.length ? `<ul class="content-list" style="margin-top:0.5rem">${competitiveAdvantages.slice(0, 4).map(a => `<li><i class="fas fa-shield-alt green"></i><span>${escapeHtml(String(a))}</span></li>`).join('')}</ul>` : ''}
-                ${growthOpportunities.length ? `<div class="section-subtitle" style="margin-top:0.75rem">Growth Opportunities</div><ul class="content-list">${growthOpportunities.slice(0, 3).map(g => `<li><i class="fas fa-chart-line green"></i><span>${escapeHtml(String(g))}</span></li>`).join('')}</ul>` : ''}
+                ${competitiveAdvantages.length ? `<ul class="content-list mt-05">${competitiveAdvantages.slice(0, 4).map(a => `<li><i class="fas fa-shield-alt green"></i><span>${escapeHtml(String(a))}</span></li>`).join('')}</ul>` : ''}
+                ${growthOpportunities.length ? `<div class="section-subtitle mt-075">Growth Opportunities</div><ul class="content-list">${growthOpportunities.slice(0, 3).map(g => `<li><i class="fas fa-chart-line green"></i><span>${escapeHtml(String(g))}</span></li>`).join('')}</ul>` : ''}
                 ${strField(company.recent_developments) ? `<div class="recent-dev-box"><i class="fas fa-newspaper"></i><div><div class="recent-dev-label">Recent Developments${strField(company.research_date) ? ` <span class="recent-dev-date">as of ${escapeHtml(strField(company.research_date))}</span>` : ''}</div><div class="recent-dev-text">${escapeHtml(strField(company.recent_developments))}</div></div></div>` : ''}
                 ` : ''}
                 ${whatToEmphasize.length ? `<div class="section-subtitle">What They Look For</div><ul class="content-list">${whatToEmphasize.slice(0, 6).map(w => `<li><i class="fas fa-crosshairs orange"></i><span>${escapeHtml(String(w))}</span></li>`).join('')}</ul>` : ''}
@@ -268,6 +268,7 @@ export function renderMainContent(
     const confidenceLevel = strField(exec['confidence_level']).toUpperCase();
 
     // Apply decision data
+    const decisionScoreUsed = Boolean(match['decision_score_used'] ?? qa['decision_score_used']);
     const shouldApply = appStrategy['should_apply'];
     const applyPriority = strField(appStrategy['application_priority']).toUpperCase();
     const successProb = strField(appStrategy['success_probability']).toUpperCase();
@@ -344,6 +345,7 @@ export function renderMainContent(
                 ${applyPriority ? `<span class="fit-badge badge-${priorityClass(applyPriority)}"><i class="fas fa-flag"></i> Priority: ${applyPriority.charAt(0) + applyPriority.slice(1).toLowerCase()}</span>` : ''}
                 ${successProb ? `<span class="fit-badge badge-${probClass(successProb)}"><i class="fas fa-chart-line"></i> Success: ${successProb.replace('_', ' ').charAt(0) + successProb.replace('_', ' ').slice(1).toLowerCase()}</span>` : ''}
                 ${confidenceLevel ? `<span class="fit-badge badge-muted"><i class="fas fa-brain"></i> Confidence: ${confidenceLevel.charAt(0) + confidenceLevel.slice(1).toLowerCase()}</span>` : ''}
+                ${decisionScoreUsed ? `<span class="fit-badge badge-muted" title="CV score computed by the decision model (pilot) instead of the LLM score"><i class="fas fa-robot"></i> Decision-model score</span>` : ''}
             </div>
         </div>` : ''}
 
@@ -373,7 +375,7 @@ export function renderMainContent(
                     ${breakdownScoreHtml('Education', eduA['score'], 'Degree level, field of study, and certification alignment with stated requirements')}
                 </div>
                 ${skillGapNote ? `<div class="skill-gap-note"><i class="fas fa-info-circle"></i> ${escapeHtml(skillGapNote)}</div>` : ''}
-                ${missingCerts.length ? `<div class="section-subtitle" style="margin-top:0.75rem">Missing Certifications</div><ul class="content-list">${missingCerts.slice(0, 4).map((c) => `<li><i class="fas fa-certificate orange"></i><span>${escapeHtml(String(c))}</span></li>`).join('')}</ul>` : ''}`;
+                ${missingCerts.length ? `<div class="section-subtitle mt-075">Missing Certifications</div><ul class="content-list">${missingCerts.slice(0, 4).map((c) => `<li><i class="fas fa-certificate orange"></i><span>${escapeHtml(String(c))}</span></li>`).join('')}</ul>` : ''}`;
             })()}
 
             ${(() => {
@@ -573,7 +575,7 @@ export function renderMainContent(
                     }).join('')}
                 </div>` : ''}
                 ${roleRisks.length ? `
-                <div class="section-subtitle" style="margin-top:1rem">Risks for You</div>
+                <div class="section-subtitle mt-10">Risks for You</div>
                 <div class="risk-list">
                     ${roleRisks.slice(0, 3).map((rawR) => {
                         const r = asResumeRecord(rawR);
@@ -587,7 +589,7 @@ export function renderMainContent(
                     }).join('')}
                 </div>` : ''}
                 ${yellowFlagsForCandidate.length ? `
-                <div class="section-subtitle" style="margin-top:1rem">Things to Investigate</div>
+                <div class="section-subtitle mt-10">Things to Investigate</div>
                 <div class="investigate-list">${yellowFlagsForCandidate.slice(0, 4).map(f => `<div class="investigate-item"><i class="fas fa-search"></i><span>${escapeHtml(String(f))}</span></div>`).join('')}</div>` : ''}
             </div>`;
     }

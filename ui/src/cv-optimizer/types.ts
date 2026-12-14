@@ -13,6 +13,7 @@ export interface CvOptimizationResult {
   best_score?: number;
   best_iteration?: number;
   stop_reason?: string;
+  status?: string;
   completed_at?: string;
   gap_analysis?: string[];
   iteration_history?: IterationHistoryRow[];

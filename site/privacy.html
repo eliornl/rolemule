@@ -227,7 +227,7 @@
     </nav>
 
 <section class="legal-page">
-        <div class="page-container">
+        <div class="page-container" role="main" aria-label="Privacy Policy">
             <div class="legal-content">
                 <h1>Privacy Policy</h1>
                 <p class="last-updated">Last Updated: July 16, 2026</p>
@@ -259,7 +259,7 @@
                     <li><strong>Account Information:</strong> Email address, name, and password when you create an account</li>
                     <li><strong>Profile Data:</strong> Professional information including work experience, education, skills, and career preferences — entered manually or extracted from a resume you upload</li>
                     <li><strong>Job Application Data:</strong> Job postings and job descriptions you submit for analysis</li>
-                    <li><strong>API Keys:</strong> If you use Bring Your Own Key (BYOK), encrypted API keys for the providers you configure (Gemini, OpenAI, and/or Anthropic) are stored in the local database. Ollama uses no API key.</li>
+                    <li><strong>API Keys:</strong> If you use Bring Your Own Key (BYOK), encrypted API keys for the provider you configure (Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face) are stored in the local database. Ollama uses no API key.</li>
                 </ul>
 
                 <h3>1.2 Log Data</h3>
@@ -283,7 +283,7 @@
                 </ul>
 
                 <div class="highlight-box">
-                    <p><strong>Your data never leaves this instance</strong> except when job descriptions and profile data are sent to the AI provider you (or the instance operator) configured — Gemini, OpenAI, Anthropic, or a local Ollama server (see Section 4). No data is sent to the project authors.</p>
+                    <p><strong>Your data never leaves this instance</strong> except when job descriptions and profile data are sent to the AI provider you selected in Settings — Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or a local Ollama server (see Section 4). No data is sent to the project authors.</p>
                 </div>
 
                 <h2 id="data-storage">3. Data Storage and Security</h2>
@@ -298,11 +298,12 @@
                 <h2 id="third-party">4. Third-Party Services</h2>
                 <p>Depending on how this instance is configured, the following external services may be contacted:</p>
                 <ul>
-                    <li><strong>AI providers (BYOK or operator-configured):</strong> Job descriptions, profile data, and related prompts are sent to the provider selected in Settings → AI Setup (or the operator’s server default) to generate analysis and tools output:
+                    <li><strong>AI providers (BYOK):</strong> Job descriptions, profile data, and related prompts are sent to the provider you selected in Settings → AI Setup (your own API key, or a local Ollama server) to generate analysis and tools output:
                         <ul>
                             <li><strong>Google Gemini</strong> — governed by <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google's Privacy Policy</a></li>
                             <li><strong>OpenAI</strong> — governed by <a href="https://openai.com/policies/privacy-policy" target="_blank" rel="noopener noreferrer">OpenAI's Privacy Policy</a></li>
                             <li><strong>Anthropic</strong> — governed by <a href="https://www.anthropic.com/privacy" target="_blank" rel="noopener noreferrer">Anthropic's Privacy Policy</a></li>
+                            <li><strong>DeepSeek, GLM (Z.ai), Meta, Kimi (Moonshot), and Hugging Face</strong> — governed by each provider's own privacy policy</li>
                             <li><strong>Ollama (local)</strong> — requests stay on the machine or network where Ollama is running; no cloud API key is used</li>
                         </ul>
                         Your own encrypted BYOK keys are used for AI providers.
@@ -314,7 +315,7 @@
                 <p>Because all data is stored locally on your instance, you have direct control:</p>
 
                 <h3>5.1 Access and Export</h3>
-                <p>Use the "Export My Data" feature in <strong>Dashboard → Settings</strong> to download everything stored about you in JSON format.</p>
+                <p>Use the "Export My Data" feature in <strong>Dashboard → Settings</strong> to download your data in JSON format (profile, applications, and generated content; encrypted API keys and credential hashes are excluded).</p>
 
                 <h3>5.2 Correction</h3>
                 <p>Update or correct your personal information at any time through your profile settings.</p>

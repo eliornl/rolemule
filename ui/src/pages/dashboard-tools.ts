@@ -5,7 +5,7 @@ import { requireLogin } from '../shared/auth';
 import { copyAllScripts } from '../dashboard-tools/salary';
 import { copyToClipboard } from '../dashboard-tools/clipboard';
 import { toggleJob3 } from '../dashboard-tools/comparison';
-import { copyFollowupEmail } from '../dashboard-tools/followup';
+import { copyFollowupEmail, loadFollowupStages } from '../dashboard-tools/followup';
 import { attachEventListeners } from '../dashboard-tools/listeners';
 import { showTool } from '../dashboard-tools/navigation';
 import { copyReferenceEmail } from '../dashboard-tools/reference';
@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   attachEventListeners();
+  void loadFollowupStages();
 });
 
 window.copyAllScripts = copyAllScripts;

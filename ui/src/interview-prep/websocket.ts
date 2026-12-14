@@ -1,4 +1,4 @@
-import { getAuthToken } from '../shared/auth';
+import { getApiBase, getAuthToken } from '../shared/auth';
 import {
   getSessionId,
   getWs,
@@ -64,7 +64,7 @@ export function connectWs(): void {
 
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
   const url =
-    `${proto}://${window.location.host}/api/v1/ws/workflow/` +
+    `${proto}://${window.location.host}${getApiBase()}/ws/workflow/` +
     `${encodeURIComponent(sessionId)}?token=${encodeURIComponent(token)}`;
 
   let socket: WebSocket;
@@ -97,7 +97,7 @@ export function connectWs(): void {
   socket.onclose = (event) => {
     setWs(null);
     const noRetry =
-      event.code === 1000 || event.code === 1008 || event.code === 4001;
+      event.code === 1000 || event.code === 1008 || event.code === 4001 || event.code === 4429; // 4429 = WS rate-limited
     if (!noRetry && getWsReconnectAttempts() < WS_MAX_RECONNECT_ATTEMPTS) {
       const delay = Math.min(
         WS_RECONNECT_BASE_MS * 2 ** getWsReconnectAttempts(),

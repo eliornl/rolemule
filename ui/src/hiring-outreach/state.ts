@@ -25,6 +25,8 @@ export interface HoOutreachData {
   summary?: string;
   contacts?: HoContact[];
   fallback?: HoFallback;
+  /** True when generation degraded (filtered/unparseable) — draft is fallback-labelled. */
+  degraded?: boolean;
   generated_at?: string;
 }
 

@@ -37,7 +37,7 @@ function displayRejectionResult(data: Record<string, unknown>): void {
                 `<div class="rejection-positive-card"><i class="fas fa-star"></i><span>${escapeHtml(String(s))}</span></div>`,
             )
             .join('')
-        : '<span style="color:var(--text-muted);font-size:0.875rem;">No specific positive signals identified.</span>';
+        : '<span class="text-muted-sm">No specific positive signals identified.</span>';
   }
 
   const followUpSection = el('followUpSection');

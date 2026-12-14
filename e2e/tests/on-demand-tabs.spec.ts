@@ -263,3 +263,34 @@ test.describe('Regenerate flows', () => {
     await expect(page.locator('#pane-resume')).not.toContainText('Good match. Tailor keywords.', { timeout: 10000 });
   });
 });
+
+test.describe('Lazy tab bundles', () => {
+  const LAZY_BUNDLE_RE = /\/(cv-optimizer|mock-interview|hiring-outreach)\.[a-z0-9]+\.js(\?.*)?$/;
+
+  test('no lazy bundle is requested before its tab is opened', async ({ page }) => {
+    const requested: string[] = [];
+    page.on('request', (req) => {
+      if (LAZY_BUNDLE_RE.test(new URL(req.url()).pathname)) requested.push(req.url());
+    });
+    await openApplication(page);
+    await mockApplication(page);
+    await page.goto(PAGE_URL);
+    await page.locator('#coverLetterText').waitFor({ state: 'attached', timeout: 10000 });
+    await expect(page.locator('#coverLetterText')).toContainText('Original cover letter', { timeout: 10000 });
+    await page.waitForTimeout(500);
+    expect(requested).toEqual([]);
+    await clickTab(page, 'optimize', 'pane-optimize');
+    await expect
+      .poll(() => requested.some((u) => u.includes('/cv-optimizer.')), { timeout: 10000 })
+      .toBe(true);
+  });
+
+  test('failed bundle load shows a toast instead of a silent blank pane', async ({ page }) => {
+    await openApplication(page);
+    await mockApplication(page);
+    await page.route('**/cv-optimizer.*.js', (route) => route.abort());
+    await page.goto(PAGE_URL);
+    await page.locator(`[data-tab="optimize"]`).click();
+    await expect(page.getByText(/Could not load this tab/)).toBeVisible({ timeout: 10000 });
+  });
+});

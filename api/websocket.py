@@ -319,6 +319,23 @@ async def verify_websocket_token(token: str) -> Optional[Dict[str, Any]]:
             logger.warning('WebSocket user invalidation check failed (cache error): %s — rejecting token', sanitize_log_value(e))
             return None
 
+    # Mirror the HTTP validator: pre-verification register tokens must not
+    # authenticate when the operator requires email verification.
+    if user_id_str and not settings.disable_email_verification:
+        try:
+            from models.database import User
+            from utils.database import get_session as _ws_get_session
+
+            async with _ws_get_session() as db:
+                result = await db.execute(select(User.email_verified).where(User.id == uuid.UUID(user_id_str)))
+                email_verified = result.scalar_one_or_none()
+            if email_verified is not True:
+                logger.warning('WebSocket rejected: unverified or unknown user')
+                return None
+        except Exception as e:
+            logger.warning('WebSocket rejected: email-verification check failed: %s', sanitize_log_value(e))
+            return None
+
     return payload
 
 

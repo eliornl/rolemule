@@ -1,4 +1,5 @@
 import { getApiBase } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { getAuthHeaders } from './api';
 import { loadInterviewPrep } from './load';
 import {
@@ -40,10 +41,11 @@ export function startPollingFallback(): void {
     attempts += 1;
     try {
       const response = await fetch(
-        `${getApiBase()}/interview-prep/${sessionId}/status`,
+        `${getApiBase()}/interview-prep/${encodeURIComponent(sessionId)}/status`,
         { headers: getAuthHeaders(), signal },
       );
       if (signal.aborted) return;
+      redirectIfUnauthorized(response);
       if (response.ok) {
         const data = (await response.json()) as { has_interview_prep?: boolean };
         if (data.has_interview_prep) {

@@ -1,5 +1,6 @@
 import { escapeHtml } from '../shared/dom-security';
 import { getApiBase, getAuthToken, getLoginUrl } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { el, inputEl } from './dom';
 import { loadModelPreference, populateModelSelect } from './preferences';
 import { showAlert } from './notify';
@@ -80,26 +81,48 @@ export async function loadLlmUsage(): Promise<void> {
     const response = await fetch(`${getApiBase()}/profile/llm-usage`, {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
-    if (!response.ok) return;
+    redirectIfUnauthorized(response);
+    if (!response.ok) {
+      card.classList.remove('is-hidden');
+      body.innerHTML =
+        '<span class="text-danger">Could not load LLM usage.</span> ' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="llmUsageRetry">Retry</button>';
+      document.getElementById('llmUsageRetry')?.addEventListener('click', () => {
+        void loadLlmUsage();
+      });
+      return;
+    }
     const data = (await response.json()) as LlmUsageResponse;
-    const fmt = (n: number | undefined): string => (n ?? 0).toLocaleString();
+    const fmt = (n: number | undefined): string =>
+      (typeof n === 'number' && Number.isFinite(n) ? n : 0).toLocaleString();
     const rows = Object.entries(data.by_model ?? {})
+      .sort(([, a], [, b]) => (b.calls ?? 0) - (a.calls ?? 0))
       .map(
         ([model, entry]) =>
           `<div class="d-flex justify-content-between gap-3">` +
           `<span>${escapeHtml(model)}</span>` +
-          `<span class="text-muted">${fmt(entry.calls)} calls · ${fmt(entry.input_tokens)} in · ${fmt(entry.output_tokens)} out</span>` +
-          `</div>`,
+          `<span class="text-muted">${fmt(entry.calls)} calls · ${fmt(entry.input_tokens)} in · ${fmt(entry.output_tokens)} out` +
+          (entry.cached_tokens ? ` · ${fmt(entry.cached_tokens)} cached` : '') +
+          `</span></div>`,
       )
       .join('');
+    const cached = fmt(data.total_cached_tokens);
     body.innerHTML =
       `<div class="mb-2"><strong>${fmt(data.total_calls)}</strong> calls · ` +
       `<strong>${fmt(data.total_input_tokens)}</strong> input tokens · ` +
-      `<strong>${fmt(data.total_output_tokens)}</strong> output tokens</div>` +
+      `<strong>${fmt(data.total_output_tokens)}</strong> output tokens` +
+      (Number(data.total_cached_tokens) > 0 ? ` · <strong>${cached}</strong> cached tokens` : '') +
+      `</div>` +
       (rows || '<div class="text-muted">No LLM calls recorded yet.</div>');
     card.classList.remove('is-hidden');
   } catch {
-    card.classList.add('is-hidden');
+    card.classList.remove('is-hidden');
+    body.innerHTML =
+      '<span class="text-danger">Could not load LLM usage.</span> ' +
+      '<button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="llmUsageRetry">Retry</button>';
+    document.getElementById('llmUsageRetry')?.addEventListener('click', () => {
+      void loadLlmUsage();
+    });
   }
 }
 
@@ -298,7 +321,7 @@ export async function handleApiKeySave(event: Event): Promise<void> {
   const provider =
     (inputEl('preferredProviderSelect') as HTMLSelectElement | null)?.value || '';
   if (!provider || provider === 'ollama') {
-    showAlert('Select Gemini, OpenAI, or Anthropic before saving a key.', 'warning');
+    showAlert('Select a cloud provider before saving a key.', 'warning');
     return;
   }
   if (!apiKey) {

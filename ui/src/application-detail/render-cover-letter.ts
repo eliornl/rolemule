@@ -49,7 +49,7 @@ export function renderCoverLetter(
 
   const wordCount = letter.trim().split(/\s+/).filter(Boolean).length;
   const generatedAt = cover.generated_at
-    ? new Date(cover.generated_at).toLocaleDateString('en-US', {
+    ? new Date(cover.generated_at).toLocaleDateString(undefined, {
         month: 'short',
         day: 'numeric',
         year: 'numeric',
@@ -58,6 +58,14 @@ export function renderCoverLetter(
 
   coverEl.innerHTML = `
     <div class="cover-letter-wrapper">
+      ${
+        cover.degraded
+          ? `<div class="alert alert-warning d-flex align-items-center gap-2" role="status">
+               <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+               <span><strong>Template letter:</strong> the AI draft was unavailable, so a template was used. Review it carefully or regenerate.</span>
+             </div>`
+          : ''
+      }
       <div class="cover-letter-box">
         <div class="cover-letter-body" id="coverLetterText"></div>
         <div class="cover-letter-box-footer">

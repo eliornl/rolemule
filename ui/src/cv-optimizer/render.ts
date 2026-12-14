@@ -10,7 +10,8 @@ import {
   stopReasonLabel,
 } from './labels';
 import { showSection } from './dom';
-import { getAuthToken } from '../shared/auth';
+import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { getSessionId, setCoverLetter, setOptimizedCv, getCoverLetter, getOptimizedCv } from './state-access';
 import type { CvOptimizationResult, CvOptimizerResultResponse } from './types';
 
@@ -115,7 +116,9 @@ export function renderResults(result: CvOptimizationResult): void {
   if (noticeText) {
     noticeText.textContent = result.stop_reason === 'api_rate_limit'
       ? 'The AI quota or rate limit was reached before the run could finish. The results below show your best progress so far — try again later or review your API key under Settings \u2192 AI Setup.'
-      : 'Review carefully before submitting — verify every claim matches your profile and experience.';
+      : result.stop_reason === 'parse_error'
+        ? 'The AI response could not be read before the run finished. The results below show the best version completed so far — review carefully and run again if anything looks off.'
+        : 'Review carefully before submitting — verify every claim matches your profile and experience.';
   }
 
   const chartEl = el('cvo-score-chart');
@@ -199,13 +202,14 @@ export async function fetchAndRenderResult(): Promise<void> {
 
   try {
     const res = await fetch(
-      `/api/v1/cv-optimizer/${encodeURIComponent(sessionId)}`,
+      `${getApiBase()}/cv-optimizer/${encodeURIComponent(sessionId)}`,
       {
         credentials: 'same-origin',
         headers: { Authorization: `Bearer ${getAuthToken()}` },
       },
     );
 
+    redirectIfUnauthorized(res);
     if (!res.ok) return;
 
     const data = (await res.json()) as CvOptimizerResultResponse;
@@ -241,7 +245,7 @@ export function formatGeneratedDate(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export function updateDocFooterMeta(

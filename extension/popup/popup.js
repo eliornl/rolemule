@@ -7,7 +7,10 @@
 // CONFIGURATION
 // =============================================================================
 
-// ⚠️  BEFORE PUBLISHING: Set IS_DEV = false and fill in PRODUCTION_URL below.
+// Self-hosted by default: http://localhost:8000. Users can point the popup
+// at a LAN/custom-domain server (Server URL field -> jaa_api_url override,
+// with a runtime host-permission request). PRODUCTION_URL is only for a
+// hosted instance; set IS_DEV = false and fill it in when publishing one.
 const IS_DEV = true;
 const DEV_URL = 'http://localhost:8000';
 const PRODUCTION_URL = 'https://YOUR_CLOUD_RUN_URL.a.run.app';
@@ -372,6 +375,7 @@ const elements = {
   loginPassword: document.getElementById('loginPassword'),
   loginSubmitBtn: document.getElementById('loginSubmitBtn'),
   loginError: document.getElementById('loginError'),
+  serverUrl: document.getElementById('serverUrl'),
   openRegisterBtn: document.getElementById('openRegisterBtn'),
 
   // User info
@@ -462,6 +466,8 @@ async function handleLogin(email, password) {
   elements.loginError.classList.add('hidden');
 
   try {
+    const applied = await applyServerUrl(elements.serverUrl?.value ?? '');
+    if (!applied) throw new Error(elements.loginError.textContent || 'Server URL not permitted');
     const response = await fetch(`${CONFIG.API_BASE_URL}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -507,6 +513,67 @@ async function handleLogin(email, password) {
 }
 
 // =============================================================================
+// SERVER URL (self-hosted / LAN / custom domain)
+// =============================================================================
+
+/** `http://192.168.1.10:8000` -> `http://192.168.1.10:8000/*` match pattern. */
+function originPatternFor(serverBase) {
+  try {
+    const u = new URL(serverBase);
+    return `${u.protocol}//${u.host}/*`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Apply the popup "Server URL" field: persist `jaa_api_url`, update CONFIG,
+ * and request host permission for LAN/custom origins (manifest declares them
+ * optional). Empty input resets to the built-in default. Returns false when
+ * the origin permission was denied but the URL is custom (default origins
+ * are always permitted via manifest host_permissions).
+ */
+async function applyServerUrl(rawValue) {
+  const value = (rawValue || '').trim().replace(/\/+$/, '');
+  if (!value) {
+    await chrome.storage.local.remove(CONFIG.STORAGE_KEYS.API_URL);
+    CONFIG.API_BASE_URL = `${BASE_URL}/api/v1`;
+    CONFIG.APP_URL = BASE_URL;
+    CONFIG.DASHBOARD_URL = `${BASE_URL}/dashboard`;
+    return true;
+  }
+  let base;
+  try {
+    base = new URL(value).toString().replace(/\/+$/, '');
+  } catch {
+    elements.loginError.textContent = 'Server URL must be a valid URL, e.g. http://192.168.1.10:8000';
+    elements.loginError.classList.remove('hidden');
+    return false;
+  }
+  const apiBase = `${base}/api/v1`;
+  const pattern = originPatternFor(base);
+  let granted = true;
+  if (pattern && chrome.permissions?.request) {
+    try {
+      const has = await chrome.permissions.contains({ origins: [pattern] });
+      granted = has || (await chrome.permissions.request({ origins: [pattern] }));
+    } catch (e) {
+      console.warn('Host permission request failed:', e);
+    }
+  }
+  await chrome.storage.local.set({ [CONFIG.STORAGE_KEYS.API_URL]: apiBase });
+  CONFIG.API_BASE_URL = apiBase;
+  CONFIG.APP_URL = base;
+  CONFIG.DASHBOARD_URL = `${base}/dashboard`;
+  if (!granted) {
+    elements.loginError.textContent =
+      'Permission for this server host was not granted — the extension cannot reach it. Allow site access and try again.';
+    elements.loginError.classList.remove('hidden');
+  }
+  return granted;
+}
+
+// =============================================================================
 // CREDENTIALS MANAGEMENT
 // =============================================================================
 
@@ -522,6 +589,7 @@ async function loadStoredCredentials() {
       CONFIG.API_BASE_URL = result[CONFIG.STORAGE_KEYS.API_URL];
       CONFIG.APP_URL = CONFIG.API_BASE_URL.replace(/\/api\/v1$/, '').replace(/\/api$/, '');
       CONFIG.DASHBOARD_URL = `${CONFIG.APP_URL}/dashboard`;
+      if (elements.serverUrl) elements.serverUrl.value = CONFIG.APP_URL;
     }
 
     if (result[CONFIG.STORAGE_KEYS.TOKEN]) {

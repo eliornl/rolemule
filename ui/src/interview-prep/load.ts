@@ -1,4 +1,5 @@
 import { getApiBase } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { getAuthHeaders } from './api';
 import {
   getSessionId,
@@ -15,9 +16,10 @@ export async function loadJobInfo(): Promise<void> {
   const sessionId = getSessionId();
   if (!sessionId) return;
   try {
-    const response = await fetch(`${getApiBase()}/workflow/results/${sessionId}`, {
+    const response = await fetch(`${getApiBase()}/workflow/results/${encodeURIComponent(sessionId)}`, {
       headers: getAuthHeaders(),
     });
+    redirectIfUnauthorized(response);
     if (response.ok) {
       const data = (await response.json()) as WorkflowResultsResponse;
       if (data.job_analysis) {
@@ -39,9 +41,10 @@ export async function loadInterviewPrep(): Promise<void> {
   if (!sessionId) return;
   showState('loading');
   try {
-    const response = await fetch(`${getApiBase()}/interview-prep/${sessionId}`, {
+    const response = await fetch(`${getApiBase()}/interview-prep/${encodeURIComponent(sessionId)}`, {
       headers: getAuthHeaders(),
     });
+    redirectIfUnauthorized(response);
     if (!response.ok) {
       if (response.status === 404) {
         showError('Session not found');

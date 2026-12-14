@@ -1,4 +1,5 @@
-import { getAuthToken } from '../shared/auth';
+import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import {
   getHasAiConfigured,
   getUiState,
@@ -9,10 +10,11 @@ import { el, setHidden } from './dom';
 
 export async function checkApiKeyStatus(): Promise<void> {
   try {
-    const res = await fetch('/api/v1/profile/api-key/status', {
+    const res = await fetch(`${getApiBase()}/profile/api-key/status`, {
       credentials: 'same-origin',
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
+    redirectIfUnauthorized(res);
     if (!res.ok) return;
 
     const data = (await res.json()) as Record<string, unknown>;

@@ -4,6 +4,12 @@ import { getCurrentSessionId } from './state';
 import type { CompanyResearch, InterviewPrep, JobAnalysis } from './types';
 import { ensureArray } from './utils';
 
+function fullInterviewPrepLink(): string {
+  const sid = getCurrentSessionId();
+  if (!sid) return '';
+  return `<a class="interview-fullpage-link" href="/dashboard/interview-prep/${encodeURIComponent(sid)}">Open full Interview Prep page <i class="fas fa-arrow-right" aria-hidden="true"></i></a>`;
+}
+
 export function renderInterviewPrep(company: CompanyResearch, _job?: JobAnalysis) {
     const prep = company.interview_preparation;
     if (prep && !prep.parse_error) {
@@ -64,7 +70,7 @@ export function renderInterviewPrep(company: CompanyResearch, _job?: JobAnalysis
                     <div class="iv-basic-notice-desc">Generate AI-powered prep for predicted questions with STAR story guidance, personalized answer strategies, a day-before checklist, and more — all tailored to your profile.</div>
                 </div>
             </div>
-            <button class="regen-btn" data-action="gen-interview" aria-label="Generate full interview prep" style="flex-shrink:0">
+            <button class="regen-btn iv-no-shrink" data-action="gen-interview" aria-label="Generate full interview prep">
                 <span class="spinner"></span>
                 <span class="btn-text"><i class="fas fa-magic"></i> Generate Full Prep</span>
             </button>
@@ -124,7 +130,9 @@ export function renderInterviewPrep(company: CompanyResearch, _job?: JobAnalysis
 
     // No bottom button — the generate prompt is already at the top of the Process pane
     const irgEl = document.getElementById('interviewRegenBtn');
-    if (irgEl) irgEl.innerHTML = '';
+    if (irgEl) irgEl.innerHTML = fullInterviewPrepLink()
+      ? `<div class="interview-regen-wrap">${fullInterviewPrepLink()}</div>`
+      : '';
 }
 
 export function renderRichInterviewPrep(prep: InterviewPrep): void {
@@ -173,12 +181,10 @@ export function renderRichInterviewPrep(prep: InterviewPrep): void {
 
     // ── Category badge helper ───────────────────────────────────
     const catBadge = (cat: string): string => {
-        const colors: Record<string, string> = {
-            behavioral: '#667eea', technical: '#f093fb',
-            'role-specific': '#4facfe', 'company-specific': '#43e97b', situational: '#fda085',
-        };
-        const c = escapeHtml(colors[cat.toLowerCase()] ?? '#8b8fa8');
-        return `<span class="iv-cat-badge" style="background:${c}22;color:${c}">${escapeHtml(cat.toUpperCase())}</span>`;
+        const known = ['behavioral', 'technical', 'role-specific', 'company-specific', 'situational'];
+        const key = cat.toLowerCase();
+        const cls = known.includes(key) ? `iv-cat-${key}` : 'iv-cat-default';
+        return `<span class="iv-cat-badge ${cls}">${escapeHtml(cat.toUpperCase())}</span>`;
     };
 
     // ===== SUB-PANE 1: PROCESS ==============================================
@@ -488,15 +494,15 @@ export function renderRichInterviewPrep(prep: InterviewPrep): void {
         }
         prepHtml += `</div>`;
         if (logItems.length) {
-            prepHtml += `<div class="iv-logistics-label" style="margin:0.75rem 0 0.35rem">What to Bring</div>
+            prepHtml += `<div class="iv-logistics-label iv-logistics-gap">What to Bring</div>
             <ul class="iv-bring-list">${logItems.map(b => `<li><i class="fas fa-check-circle"></i> ${escapeHtml(String(b))}</li>`).join('')}</ul>`;
         }
         if (virtTips.length) {
-            prepHtml += `<div class="iv-logistics-label" style="margin:0.75rem 0 0.35rem">Virtual Interview Tips</div>
+            prepHtml += `<div class="iv-logistics-label iv-logistics-gap">Virtual Interview Tips</div>
             <ul class="iv-bring-list">${virtTips.map(t => `<li><i class="fas fa-video"></i> ${escapeHtml(String(t))}</li>`).join('')}</ul>`;
         }
         if (postInter['thank_you_note'] || postInter['follow_up_timeline']) {
-            prepHtml += `<div class="iv-logistics-label" style="margin:0.75rem 0 0.35rem">After the Interview</div>
+            prepHtml += `<div class="iv-logistics-label iv-logistics-gap">After the Interview</div>
             <div class="iv-post-interview">`;
             if (postInter['thank_you_note']) prepHtml += `<div class="iv-logistics-item"><i class="fas fa-envelope"></i><div><div class="iv-logistics-label">Thank-you note</div><div>${escapeHtml(strField(postInter['thank_you_note']))}</div></div></div>`;
             if (postInter['follow_up_timeline']) prepHtml += `<div class="iv-logistics-item"><i class="fas fa-calendar-check"></i><div><div class="iv-logistics-label">Follow up</div><div>${escapeHtml(strField(postInter['follow_up_timeline']))}</div></div></div>`;
@@ -529,11 +535,12 @@ export function renderRichInterviewPrep(prep: InterviewPrep): void {
     // Regenerate button
     const richIrbEl = document.getElementById('interviewRegenBtn');
     if (richIrbEl) richIrbEl.innerHTML = `
-        <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+        <div class="interview-regen-wrap">
             <button class="regen-btn" data-action="gen-interview" aria-label="Regenerate interview prep">
                 <span class="spinner"></span>
                 <span class="btn-text"><i class="fas fa-sync-alt"></i> Regenerate</span>
             </button>
+            ${fullInterviewPrepLink()}
         </div>`;
 }
 

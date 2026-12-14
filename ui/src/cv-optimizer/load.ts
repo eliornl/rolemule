@@ -1,4 +1,5 @@
-import { getAuthToken } from '../shared/auth';
+import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { getSessionId, setUiState } from './state-access';
 import { showSection } from './dom';
 import { updateAiSetupUi } from './setup';
@@ -11,17 +12,15 @@ export async function loadCvOptimizationStatus(): Promise<void> {
 
   try {
     const res = await fetch(
-      `/api/v1/cv-optimizer/${encodeURIComponent(sessionId)}/status`,
+      `${getApiBase()}/cv-optimizer/${encodeURIComponent(sessionId)}/status`,
       {
         credentials: 'same-origin',
         headers: { Authorization: `Bearer ${getAuthToken()}` },
       },
     );
 
-    if (!res.ok) {
-      if (res.status === 401) return;
-      return;
-    }
+    redirectIfUnauthorized(res);
+    if (!res.ok) return;
 
     const data = (await res.json()) as Record<string, unknown>;
 

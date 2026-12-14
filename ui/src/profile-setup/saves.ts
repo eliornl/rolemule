@@ -43,7 +43,6 @@ export async function saveBasicInfo(): Promise<boolean> {
 
         await makeAuthenticatedApiCall('/profile/basic-info', 'PUT', payload);
 
-        console.log("Basic info saved successfully");
         return true; // Ensure we return true for success
     } catch (error) {
         console.error("Error saving basic info:", error);
@@ -165,7 +164,6 @@ export async function saveWorkExperience() {
 
         await makeAuthenticatedApiCall("/profile/work-experience", "PUT", requestData);
 
-        console.log("Work experience saved successfully with", workExperienceToSave.length, "entries");
         return true; // Ensure we return true for success
     } catch (error) {
         console.error("Error saving work experience:", error);

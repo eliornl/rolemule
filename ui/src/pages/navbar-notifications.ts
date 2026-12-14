@@ -66,7 +66,7 @@ function connectWs(): void {
 
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(
-    `${proto}://${window.location.host}/api/v1/ws/user?token=${encodeURIComponent(token)}`,
+    `${proto}://${window.location.host}${getApiBase()}/ws/user?token=${encodeURIComponent(token)}`,
   );
 
   ws.onopen = () => {
@@ -95,7 +95,7 @@ function connectWs(): void {
 
   ws.onclose = (event) => {
     ws = null;
-    const noRetry = [1000, 1008, 4001];
+    const noRetry = [1000, 1008, 4001, 4429]; // 4429 = WS rate-limited — polling fallback covers updates
     if (noRetry.includes(event.code) || wsReconnectAttempts >= WS_MAX_RECONNECT) return;
     const delay = Math.min(1000 * 2 ** wsReconnectAttempts, 30000);
     wsReconnectAttempts += 1;

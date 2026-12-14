@@ -1,4 +1,5 @@
 import {
+  deleteHiringOutreach,
   fetchHiringOutreach,
   fetchHiringOutreachStatus,
   generateHiringOutreach,
@@ -120,6 +121,30 @@ async function clipboardWrite(text: string, successMsg: string): Promise<void> {
   }
 }
 
+async function handleDelete(): Promise<void> {
+  const sessionId = getSessionId();
+  if (!sessionId || getIsBusy()) return;
+  const showConfirm = window.showConfirm;
+  if (showConfirm) {
+    const confirmed = await showConfirm({
+      title: 'Delete Hiring Outreach',
+      message: 'This will permanently delete the generated contacts and drafts for this application.',
+      confirmText: 'Delete',
+      type: 'danger',
+    });
+    if (!confirmed) return;
+  }
+  try {
+    await deleteHiringOutreach(sessionId);
+    setCachedOutreach(null);
+    showSection('setup');
+    updateAiSetupUi();
+    notify('Hiring outreach deleted.', 'success');
+  } catch (err) {
+    notify(err instanceof Error ? err.message : 'Could not delete hiring outreach.', 'error');
+  }
+}
+
 async function handleGenerate(regenerate: boolean): Promise<void> {
   const sessionId = getSessionId();
   if (!sessionId || getIsBusy()) return;
@@ -237,6 +262,8 @@ export function attachEventListeners(): void {
       void handleGenerate(false);
     } else if (action === 'regenerateHiringOutreach') {
       void handleGenerate(true);
+    } else if (action === 'deleteHiringOutreach') {
+      void handleDelete();
     } else if (action === 'copyHoShort') {
       const index = parseInt(actionEl.dataset['index'] || '-1', 10);
       const contact = getContactAt(index);

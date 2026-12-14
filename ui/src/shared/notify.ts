@@ -7,6 +7,8 @@ export interface NotifyOptions {
   scrollTop?: boolean;
   /** Replace #alertContainer contents instead of appending (new-application page). */
   replace?: boolean;
+  /** Show a spinner icon (long-running ops like export/resume parsing). */
+  loading?: boolean;
 }
 
 function normalizeNotifyType(type: NotifyType): 'success' | 'error' | 'warning' | 'info' {
@@ -47,8 +49,9 @@ export function notify(
   if (!c) return;
 
   const alertClass = notifType === 'error' ? 'danger' : notifType;
-  const icon =
-    notifType === 'error'
+  const icon = opts.loading
+    ? 'circle-notch fa-spin'
+    : notifType === 'error'
       ? 'exclamation-triangle'
       : notifType === 'success'
         ? 'check-circle'

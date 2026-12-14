@@ -8,6 +8,8 @@ export function notify(message: string, type?: NotifyType): void {
   }
   const dismissMs = toastType === 'success' ? 4000 : 8000;
   const toast = document.createElement('div');
+  toast.setAttribute('role', toastType === 'error' ? 'alert' : 'status');
+  toast.setAttribute('aria-live', toastType === 'error' ? 'assertive' : 'polite');
   toast.style.cssText =
     'position:fixed;bottom:20px;right:20px;max-width:min(420px,calc(100vw - 2rem));' +
     'line-height:1.5;background:' +

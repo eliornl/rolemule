@@ -1,4 +1,5 @@
 import { getApiBase } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { getAuthHeaders } from './api';
 import { getSessionId } from './state-access';
 import { connectWs, disconnectWs } from './websocket';
@@ -12,9 +13,10 @@ export async function generateInterviewPrep(): Promise<void> {
   connectWs();
   try {
     const response = await fetch(
-      `${getApiBase()}/interview-prep/${sessionId}/generate`,
+      `${getApiBase()}/interview-prep/${encodeURIComponent(sessionId)}/generate`,
       { method: 'POST', headers: getAuthHeaders() },
     );
+    redirectIfUnauthorized(response);
     if (!response.ok) {
       const errData = (await response.json()) as { message?: string; detail?: string };
       throw new Error(
@@ -29,6 +31,37 @@ export async function generateInterviewPrep(): Promise<void> {
     stopPolling();
     showError(`Failed to generate: ${err.message}`);
     showState('generate');
+  }
+}
+
+export async function deleteInterviewPrep(): Promise<void> {
+  const sessionId = getSessionId();
+  if (!sessionId) return;
+  const showConfirm = window.showConfirm;
+  if (!showConfirm) return;
+  const confirmed = await showConfirm({
+    title: 'Delete Interview Prep',
+    message: 'This will permanently delete the generated interview preparation for this application.',
+    confirmText: 'Delete',
+    type: 'danger',
+  });
+  if (!confirmed) return;
+  try {
+    const response = await fetch(
+      `${getApiBase()}/interview-prep/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE', headers: getAuthHeaders() },
+    );
+    redirectIfUnauthorized(response);
+    if (!response.ok && response.status !== 204) {
+      throw new Error('Failed to delete interview prep');
+    }
+    stopPolling();
+    disconnectWs();
+    showState('generate');
+  } catch (error) {
+    const err = error as Error;
+    console.error('Error deleting interview prep:', err);
+    showError(`Failed to delete: ${err.message}`);
   }
 }
 
@@ -48,9 +81,10 @@ export async function regenerateInterviewPrep(): Promise<void> {
   connectWs();
   try {
     const response = await fetch(
-      `${getApiBase()}/interview-prep/${sessionId}/generate?regenerate=true`,
+      `${getApiBase()}/interview-prep/${encodeURIComponent(sessionId)}/generate?regenerate=true`,
       { method: 'POST', headers: getAuthHeaders() },
     );
+    redirectIfUnauthorized(response);
     if (!response.ok) {
       const errData = (await response.json()) as { message?: string; detail?: string };
       throw new Error(errData.message || errData.detail || 'Failed to regenerate');

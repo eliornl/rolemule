@@ -101,6 +101,10 @@ export function parseOAuthErrorMessages(error: string, message: string | null): 
     userinfo_failed: 'Could not retrieve your account information.',
     missing_user_info: 'Required account information is missing.',
     oauth_error: message ? `Error: ${message}` : 'An error occurred during authentication.',
+    oauth_email_unverified:
+      'That Google account email is not verified — verify it with Google, or sign in with a password.',
+    service_unavailable: 'Google sign-in is temporarily unavailable. Please try again.',
+    invalid_state: 'Sign-in expired. Please try again.',
   };
   return messages[error] ?? 'Authentication failed. Please try again.';
 }

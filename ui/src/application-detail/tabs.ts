@@ -1,10 +1,15 @@
 export function switchTab(tabId: string | null | undefined): void {
   if (!tabId) return;
   document.querySelectorAll('.page-tab').forEach((btn) => {
-    btn.classList.toggle('active', (btn as HTMLElement).dataset.tab === tabId);
+    const el = btn as HTMLElement;
+    const selected = el.dataset.tab === tabId;
+    el.classList.toggle('active', selected);
+    el.setAttribute('aria-selected', String(selected));
+    el.tabIndex = selected ? 0 : -1;
   });
   document.querySelectorAll('.tab-pane').forEach((pane) => {
     pane.classList.toggle('active', pane.id === `pane-${tabId}`);
+    pane.setAttribute('aria-hidden', String(pane.id !== `pane-${tabId}`));
   });
 }
 

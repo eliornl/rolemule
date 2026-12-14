@@ -113,7 +113,7 @@ export function renderResumeTips(resume: ResumeRecommendations): void {
     }
 
     if (quickWins.length) {
-        overviewHtml += `<div class="section-title" style="margin-top:1.5rem"><i class="fas fa-bolt"></i> Quick Wins</div>`;
+        overviewHtml += `<div class="section-title mt-15"><i class="fas fa-bolt"></i> Quick Wins</div>`;
         overviewHtml += quickWins.slice(0, 5).map((w) => {
             const rec = asResumeRecord(w);
             const action = escapeHtml(fieldStr(w, 'action') || String(w ?? ''));
@@ -123,14 +123,14 @@ export function renderResumeTips(resume: ResumeRecommendations): void {
                 : '';
             return `<div class="quick-win">
                 <div class="quick-win-icon"><i class="fas fa-check"></i></div>
-                <div class="quick-win-text" style="flex:1">${action}</div>
-                ${impact ? `<div style="display:flex;align-items:center;flex-shrink:0">${impact}</div>` : ''}
+                <div class="quick-win-text flex-grow-1">${action}</div>
+                ${impact ? `<div class="impact-wrap">${impact}</div>` : ''}
             </div>`;
         }).join('');
     }
 
     if (redFlags.length) {
-        overviewHtml += `<div class="section-title" style="margin-top:1.5rem"><i class="fas fa-exclamation-circle"></i> Fix Before Applying</div>`;
+        overviewHtml += `<div class="section-title mt-15"><i class="fas fa-exclamation-circle"></i> Fix Before Applying</div>`;
         overviewHtml += redFlags.slice(0, 4).map((r) => {
             const rec = asResumeRecord(r);
             const issue = escapeHtml(fieldStr(r, 'issue', 'flag') || String(r ?? ''));
@@ -167,13 +167,13 @@ export function renderResumeTips(resume: ResumeRecommendations): void {
             </div>`;
         }
         if (rolesToMinimize.length) {
-            expHtml += `<div class="resume-flat-label" style="margin-top:0.75rem">De-emphasize These Roles</div>
+            expHtml += `<div class="resume-flat-label mt-075">De-emphasize These Roles</div>
             <div class="resume-flat-tags">${rolesToMinimize.slice(0, 4).map(r => `<span class="resume-flat-tag muted">${escapeHtml(String(r))}</span>`).join('')}</div>`;
         }
     }
 
     if (rolesToHighlight.length) {
-        expHtml += `<div class="section-title" style="margin-top:1.5rem"><i class="fas fa-pencil-alt"></i> Bullet Rewrites by Role</div>`;
+        expHtml += `<div class="section-title mt-15"><i class="fas fa-pencil-alt"></i> Bullet Rewrites by Role</div>`;
         expHtml += rolesToHighlight.map((role) => {
             const rec = asResumeRecord(role);
             const roleTitle = escapeHtml(fieldStr(role, 'role', 'title'));
@@ -212,7 +212,7 @@ export function renderResumeTips(resume: ResumeRecommendations): void {
     }
 
     if (missingKeywords.length) {
-        kwHtml += `<div class="section-title" style="margin-top:1.5rem"><i class="fas fa-search"></i> Missing Keywords</div>`;
+        kwHtml += `<div class="section-title mt-15"><i class="fas fa-search"></i> Missing Keywords</div>`;
         kwHtml += missingKeywords.slice(0, 6).map((k) => {
             const rec = asResumeRecord(k);
             const keyword = escapeHtml(fieldStr(k, 'keyword') || String(k ?? ''));
@@ -223,21 +223,21 @@ export function renderResumeTips(resume: ResumeRecommendations): void {
     }
 
     if (atsOpt['keyword_density_issues']) {
-        kwHtml += `<div class="resume-flat-callout neutral" style="margin-top:0.75rem"><i class="fas fa-balance-scale"></i> <strong>Keyword Density:</strong> ${escapeHtml(strField(atsOpt['keyword_density_issues']))}</div>`;
+        kwHtml += `<div class="resume-flat-callout neutral mt-075"><i class="fas fa-balance-scale"></i> <strong>Keyword Density:</strong> ${escapeHtml(strField(atsOpt['keyword_density_issues']))}</div>`;
     }
 
     if (formatRecs.length) {
-        kwHtml += `<div class="section-title" style="margin-top:1.5rem"><i class="fas fa-robot"></i> ATS Format Tips</div>`;
+        kwHtml += `<div class="section-title mt-15"><i class="fas fa-robot"></i> ATS Format Tips</div>`;
         kwHtml += `<ul class="resume-format-tips">${formatRecs.slice(0, 4).map(f => `<li><i class="fas fa-check-circle"></i> ${escapeHtml(String(f))}</li>`).join('')}</ul>`;
     }
 
     if (sectionOrder.length) {
-        kwHtml += `<div class="section-title" style="margin-top:1.5rem"><i class="fas fa-list-ol"></i> Recommended Section Order</div>`;
+        kwHtml += `<div class="section-title mt-15"><i class="fas fa-list-ol"></i> Recommended Section Order</div>`;
         kwHtml += `<div class="resume-section-order">${sectionOrder.map((s, i) => `<span class="section-order-item"><span class="section-order-num">${i + 1}</span>${escapeHtml(String(s))}</span>`).join('<i class="fas fa-arrow-right section-order-arrow"></i>')}</div>`;
     }
 
     if (skillsToAdd.length || skillsToRemove.length) {
-        kwHtml += `<div class="section-title" style="margin-top:1.5rem"><i class="fas fa-tools"></i> Skills to Update</div>`;
+        kwHtml += `<div class="section-title mt-15"><i class="fas fa-tools"></i> Skills to Update</div>`;
         kwHtml += `<div class="resume-skills-cols">`;
         if (skillsToAdd.length) {
             kwHtml += `<div class="resume-skills-col add">
@@ -278,13 +278,13 @@ export function renderResumeTips(resume: ResumeRecommendations): void {
         }
         const keyElements = ensureArray(profSummary['key_elements_included']);
         if (keyElements.length) {
-            summaryHtml += `<div class="resume-flat-label" style="margin-top:0.75rem">Key elements in this summary</div>`;
+            summaryHtml += `<div class="resume-flat-label mt-075">Key elements in this summary</div>`;
             summaryHtml += `<div class="resume-flat-tags">${keyElements.slice(0, 6).map(e => `<span class="resume-flat-tag sm">${escapeHtml(String(e))}</span>`).join('')}</div>`;
         }
     }
 
     if (checklistItems.length || fileFormat || fileNaming) {
-        summaryHtml += `<div class="section-title" style="margin-top:1.5rem"><i class="fas fa-check-circle"></i> Before You Submit</div>`;
+        summaryHtml += `<div class="section-title mt-15"><i class="fas fa-check-circle"></i> Before You Submit</div>`;
         if (fileFormat || fileNaming) {
             summaryHtml += `<div class="resume-submission-meta">`;
             if (fileFormat) summaryHtml += `<div class="resume-submission-item"><i class="fas fa-file-pdf"></i><span><strong>File format:</strong> ${escapeHtml(fileFormat)}</span></div>`;

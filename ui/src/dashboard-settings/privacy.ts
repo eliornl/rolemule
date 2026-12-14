@@ -56,7 +56,29 @@ export async function exportData(): Promise<void> {
       throw new Error(message);
     }
 
-    const blob = await response.blob();
+    // Stream the export (backend is a StreamingResponse) with progress,
+    // instead of buffering opaquely via blob().
+    let blob: Blob;
+    if (response.body) {
+      const total = Number(response.headers.get('Content-Length') || 0);
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let received = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        chunks.push(value);
+        received += value.byteLength;
+        if (total > 0) {
+          const pct = Math.min(100, Math.round((received / total) * 100));
+          showAlert(`Preparing your export… ${pct}%`, 'info', { loading: true });
+        }
+      }
+      blob = new Blob(chunks as BlobPart[], { type: 'application/json' });
+    } else {
+      blob = await response.blob();
+    }
     if (!blob.size) {
       throw new Error('Export file was empty. Please try again.');
     }
@@ -106,7 +128,7 @@ export async function clearAllData(): Promise<void> {
     });
     if (res.ok) {
       const stats = (await res.json()) as ApplicationStatsOverview;
-      if ((stats.total_applications || 0) === 0) {
+      if ((stats.total || 0) === 0) {
         showAlert('You have no applications to clear.', 'info');
         return;
       }
@@ -144,7 +166,13 @@ async function performDataClear(): Promise<void> {
         window.location.href = '/dashboard';
       }, 2000);
     } else if (response.status === 429) {
-      throw new Error('You have no applications to clear.');
+      const errData = (await response.json().catch(() => ({}))) as {
+        message?: string;
+        detail?: string;
+      };
+      throw new Error(
+        errData.message || errData.detail || 'Too many clear requests. Please try again later.',
+      );
     } else {
       const errData = (await response.json().catch(() => ({}))) as {
         message?: string;

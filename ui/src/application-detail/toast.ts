@@ -32,6 +32,8 @@ export function showApplicationToast(
   }
 
   const toast = document.createElement('div');
+  toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
   const bg = type === 'success' ? '#10b981' : '#ef4444';
   toast.style.cssText =
     'position:fixed;bottom:20px;right:20px;max-width:min(420px,calc(100vw - 2rem));' +
@@ -60,16 +62,7 @@ export function showApplicationToast(
 }
 
 export function installToastAnimations(): void {
-  const style = document.createElement('style');
-  style.textContent = `
-    @keyframes slideIn {
-      from { transform: translateX(100%); opacity: 0; }
-      to { transform: translateX(0); opacity: 1; }
-    }
-    @keyframes slideOut {
-      from { transform: translateX(0); opacity: 1; }
-      to { transform: translateX(100%); opacity: 0; }
-    }
-  `;
-  document.head.appendChild(style);
+  // Keyframes now live in css/app.css (@keyframes slideIn/slideOut).
+  // A JS-injected <style> is blocked by the nonce CSP, so this is a no-op
+  // kept for call-site compatibility.
 }

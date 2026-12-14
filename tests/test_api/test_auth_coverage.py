@@ -49,7 +49,6 @@ from api.auth import (
     resend_verification_email,
     reset_password,
     unlink_google_account,
-    verify_email,
     verify_email_code,
     pwd_context,
     _SQLIntegrityError,
@@ -1343,51 +1342,6 @@ class TestVerificationCoverage:
             await _delete_user(uid)
 
     @pytest.mark.asyncio
-    async def test_verify_email_token_user_not_found(self, patch_redis):
-        patch_redis._store["email_verification:tok1"] = "ghost@example.com"
-        with pytest.raises(Exception) as exc:
-            await verify_email(token="tok1", db=_NullSessionLocal())
-        assert exc.value.status_code == 422
-
-    @pytest.mark.asyncio
-    async def test_verify_email_already_verified(self, patch_redis):
-        uid, email = await _create_user(email_verified=True)
-        token = "tok-ver"
-        patch_redis._store[f"email_verification:{token}"] = email
-        try:
-            result = await verify_email(token=token, db=_NullSessionLocal())
-            assert result["email_verified"] is True
-        finally:
-            await _delete_user(uid)
-
-    @pytest.mark.asyncio
-    async def test_verify_email_welcome_email_failure(self, patch_redis):
-        uid, email = await _create_user(email_verified=False)
-        token = "tok-wel"
-        patch_redis._store[f"email_verification:{token}"] = email
-        try:
-            with patch("utils.email_service.get_email_service", side_effect=RuntimeError("smtp")):
-                async with _NullSessionLocal() as db:
-                    result = await verify_email(token=token, db=db)
-            assert result["email_verified"] is True
-        finally:
-            await _delete_user(uid)
-
-    @pytest.mark.asyncio
-    async def test_verify_email_internal_error(self, patch_redis):
-        uid, email = await _create_user(email_verified=False)
-        token = "tok-err"
-        patch_redis._store[f"email_verification:{token}"] = email
-        try:
-            async with _NullSessionLocal() as db:
-                with patch.object(db, "commit", AsyncMock(side_effect=RuntimeError("db"))):
-                    with pytest.raises(Exception) as exc:
-                        await verify_email(token=token, db=db)
-            assert exc.value.status_code == 500
-        finally:
-            await _delete_user(uid)
-
-    @pytest.mark.asyncio
     async def test_resend_verification_rate_limited(self):
         # Rate limiting is keyed by the submitted email (checked before any
         # user lookup), so a 429 here leaks nothing about account existence.
@@ -1844,30 +1798,6 @@ class TestAuthCoverageRemaining:
                         db,
                     )
             assert result["access_token"]
-        finally:
-            await _delete_user(uid)
-
-    @pytest.mark.asyncio
-    async def test_verify_email_invalid_token(self, patch_redis):
-        async with _NullSessionLocal() as db:
-            with pytest.raises(Exception) as exc:
-                await verify_email(token="missing-token", db=db)
-        assert exc.value.status_code == 422
-
-    @pytest.mark.asyncio
-    async def test_verify_email_welcome_email_sent(self, patch_redis):
-        uid, email = await _create_user(email_verified=False)
-        token = "wel-tok"
-        patch_redis._store[f"email_verification:{token}"] = email
-        try:
-            with patch("utils.email_service.get_email_service") as mock_svc:
-                svc = MagicMock()
-                svc.is_configured.return_value = True
-                svc.send_welcome_email = AsyncMock(return_value=True)
-                mock_svc.return_value = svc
-                async with _NullSessionLocal() as db:
-                    result = await verify_email(token=token, db=db)
-            assert result["email_verified"] is True
         finally:
             await _delete_user(uid)
 

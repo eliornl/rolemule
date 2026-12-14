@@ -5,7 +5,7 @@
  * 3) Merge vite-manifest.json over legacy manifest (TS wins on same key)
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, unlinkSync, rmSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, unlinkSync, rmSync, readdirSync, renameSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,26 +22,51 @@ function run(command, args) {
     shell: false,
   });
   if (result.status !== 0) {
-    process.exit(result.status ?? 1);
+    throw new Error(`Build step failed (${command} ${args.join(' ')}): exit ${result.status ?? 1}`);
   }
 }
 
-// 0) Drop stale hashed outputs (including old sourcemaps) before rebuilding,
-// so only the current build's files remain in dist.
-rmSync(join(OUT_DIR, 'js'), { recursive: true, force: true });
-rmSync(join(OUT_DIR, 'css'), { recursive: true, force: true });
+// 0) Stash the previous build so a mid-build failure can restore it —
+// deleting dist up front would leave the manifest pointing at 404s.
+const BACKUP = {
+  js: join(OUT_DIR, '.backup-js'),
+  css: join(OUT_DIR, '.backup-css'),
+  manifest: join(OUT_DIR, '.backup-manifest.json'),
+};
+for (const b of Object.values(BACKUP)) rmSync(b, { recursive: true, force: true });
+if (existsSync(join(OUT_DIR, 'js'))) renameSync(join(OUT_DIR, 'js'), BACKUP.js);
+if (existsSync(join(OUT_DIR, 'css'))) renameSync(join(OUT_DIR, 'css'), BACKUP.css);
+if (existsSync(MANIFEST)) renameSync(MANIFEST, BACKUP.manifest);
 
-// 1) CSS pipeline (legacy esbuild)
-run(process.execPath, ['build.mjs']);
-
-// 2) Vite TS entries
-run(process.execPath, ['scripts/build-vite.mjs']);
-
-// 2b) Drop sourcemaps: Vite emits them hidden (no sourceMappingURL), so
-// browsers never fetch them; shipping them only bloats dist/wheel/image.
-for (const file of readdirSync(join(OUT_DIR, 'js'))) {
-  if (file.endsWith('.map')) unlinkSync(join(OUT_DIR, 'js', file));
+function restoreBackup() {
+  rmSync(join(OUT_DIR, 'js'), { recursive: true, force: true });
+  rmSync(join(OUT_DIR, 'css'), { recursive: true, force: true });
+  rmSync(MANIFEST, { force: true });
+  if (existsSync(BACKUP.js)) renameSync(BACKUP.js, join(OUT_DIR, 'js'));
+  if (existsSync(BACKUP.css)) renameSync(BACKUP.css, join(OUT_DIR, 'css'));
+  if (existsSync(BACKUP.manifest)) renameSync(BACKUP.manifest, MANIFEST);
 }
+
+try {
+  // 1) CSS pipeline (legacy esbuild)
+  run(process.execPath, ['build.mjs']);
+
+  // 2) Vite TS entries
+  run(process.execPath, ['scripts/build-vite.mjs']);
+
+  // 2b) Drop sourcemaps: Vite emits them hidden (no sourceMappingURL), so
+  // browsers never fetch them; shipping them only bloats dist/wheel/image.
+  for (const file of readdirSync(join(OUT_DIR, 'js'))) {
+    if (file.endsWith('.map')) unlinkSync(join(OUT_DIR, 'js', file));
+  }
+} catch (err) {
+  console.error(`✗ ${err.message}\n  Restoring previous dist so the app keeps serving.`);
+  restoreBackup();
+  process.exit(1);
+}
+
+// Build succeeded — drop the stashed previous outputs (stale hashed files).
+for (const b of Object.values(BACKUP)) rmSync(b, { recursive: true, force: true });
 
 function readJsonOrEmpty(filePath) {
   try {

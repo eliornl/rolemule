@@ -163,7 +163,7 @@ async function performLogin(credentials: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const result = (await response.json()) as LoginResponse & { detail?: string };
+  const result = (await response.json()) as LoginResponse & { message?: string; detail?: string };
 
   if (!response.ok) {
     if (response.status === 403) {
@@ -173,7 +173,7 @@ async function performLogin(credentials: {
     }
     let errorMessage = 'Invalid email or password';
     if (response.status === 423) {
-      errorMessage = result.detail || 'Account temporarily locked. Please try again later.';
+      errorMessage = result.message || result.detail || 'Account temporarily locked. Please try again later.';
     } else if (response.status === 422 || response.status === 400) {
       errorMessage = 'Please enter both email and password';
     } else if (response.status === 500) {
@@ -215,7 +215,7 @@ function checkOAuthErrors(): void {
 
 function handleGoogleLogin(): void {
   const redirectUrl = new URLSearchParams(window.location.search).get('redirect') || '/dashboard';
-  window.location.href = `/api/v1/auth/google?redirect_url=${encodeURIComponent(redirectUrl)}`;
+  window.location.href = `${getApiBase()}/auth/google?redirect_url=${encodeURIComponent(redirectUrl)}`;
 }
 
 async function checkGoogleOAuthStatus(): Promise<void> {

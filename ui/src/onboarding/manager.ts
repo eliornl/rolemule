@@ -1,4 +1,4 @@
-import { getAuthToken } from '../shared/auth';
+import { getApiBase, getAuthToken } from '../shared/auth';
 import { ALL_STEPS } from './steps';
 import { getActiveSteps, setActiveSteps } from './state';
 import {
@@ -45,8 +45,8 @@ function createOverlay(controller: OnboardingController): void {
   const overlay = document.createElement('div');
   overlay.id = 'onboarding-overlay';
   overlay.innerHTML = `
-                <div class="onboarding-modal" id="onboarding-modal">
-                    <div class="onboarding-image" id="onboarding-image"></div>
+                <div class="onboarding-modal" id="onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+                    <div class="onboarding-image" id="onboarding-image" aria-hidden="true"></div>
                     <div class="onboarding-content">
                         <h2 class="onboarding-title" id="onboarding-title"></h2>
                         <div class="onboarding-body" id="onboarding-body"></div>
@@ -89,8 +89,33 @@ function createOverlay(controller: OnboardingController): void {
     }
   });
 
+  overlay.addEventListener('keydown', (e) => {
+    const ev = e as KeyboardEvent;
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      controller.skip();
+      return;
+    }
+    if (ev.key !== 'Tab') return;
+    // Simple focus trap: cycle Tab within the modal's buttons.
+    const focusable = Array.from(
+      overlay.querySelectorAll<HTMLElement>('button:not([style*="hidden"])'),
+    ).filter((b) => b.offsetParent !== null || b === document.activeElement);
+    if (!focusable.length) return;
+    const first = focusable[0]!;
+    const last = focusable[focusable.length - 1]!;
+    if (ev.shiftKey && document.activeElement === first) {
+      ev.preventDefault();
+      last.focus();
+    } else if (!ev.shiftKey && document.activeElement === last) {
+      ev.preventDefault();
+      first.focus();
+    }
+  });
+
   window.setTimeout(() => {
     overlay.classList.add('visible');
+    document.getElementById('onboarding-next')?.focus();
   }, 10);
 }
 
@@ -113,10 +138,14 @@ function renderStep(controller: OnboardingController): void {
   titleEl.textContent = step.title;
   bodyEl.innerHTML = step.content;
 
+  progressEl.setAttribute(
+    'aria-label',
+    `Step ${controller.currentStep + 1} of ${steps.length}`,
+  );
   progressEl.innerHTML = steps
     .map(
       (s, i) =>
-        `<span class="progress-dot ${i === controller.currentStep ? 'active' : ''} ${i < controller.currentStep ? 'completed' : ''}"></span>`,
+        `<span class="progress-dot ${i === controller.currentStep ? 'active' : ''} ${i < controller.currentStep ? 'completed' : ''}" aria-hidden="true"></span>`,
     )
     .join('');
 
@@ -138,12 +167,12 @@ async function userHasExistingApplications(): Promise<boolean> {
   try {
     const token = getAuthToken();
     if (!token) return false;
-    const res = await fetch('/api/v1/applications/stats/overview', {
+    const res = await fetch(`${getApiBase()}/applications/stats/overview`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return false;
     const stats = (await res.json()) as ApplicationStatsOverview;
-    return (stats.total_applications || 0) > 0;
+    return (stats.total || 0) > 0;
   } catch (e) {
     console.warn('Could not check application stats for onboarding:', e);
     return false;
@@ -153,7 +182,7 @@ async function userHasExistingApplications(): Promise<boolean> {
 async function checkServerApiKey(): Promise<boolean> {
   try {
     const token = getAuthToken();
-    const res = await fetch('/api/v1/profile/api-key/status', {
+    const res = await fetch(`${getApiBase()}/profile/api-key/status`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) return false;

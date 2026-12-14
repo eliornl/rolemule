@@ -43,17 +43,23 @@ export interface LlmUsageResponse {
   total_calls?: number;
   total_input_tokens?: number;
   total_output_tokens?: number;
+  total_tokens?: number;
+  total_cached_tokens?: number;
 }
 
 export interface UserProfilePayload {
   user_info?: {
     auth_method?: string;
     has_password?: boolean;
+    has_google_linked?: boolean;
   };
 }
 
 export interface ApplicationStatsOverview {
-  total_applications?: number;
+  total?: number;
+  applied?: number;
+  interviews?: number;
+  response_rate?: number;
 }
 
 export type AlertType = 'success' | 'danger' | 'warning' | 'info';

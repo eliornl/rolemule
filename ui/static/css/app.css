@@ -27,6 +27,49 @@
     background: var(--accent-secondary);
 }
 
+/* Application-detail toast slide (was JS-injected <style>, CSP-blocked) */
+@keyframes slideIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+@keyframes slideOut {
+    from { transform: translateX(0); opacity: 1; }
+    to { transform: translateX(100%); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bg-glow, .bg-glow-1, .bg-glow-2 { animation: none !important; }
+}
+
+/* Utilities replacing CSP-blocked inline style= in TS templates */
+.mt-05 { margin-top: 0.5rem; }
+.mt-075 { margin-top: 0.75rem; }
+.mt-10 { margin-top: 1rem; }
+.mt-15 { margin-top: 1.5rem; }
+.iv-logistics-gap { margin: 0.75rem 0 0.35rem; }
+.impact-wrap { display: flex; align-items: center; flex-shrink: 0; }
+.accent-link { color: var(--accent-primary); }
+.text-muted-sm { color: var(--text-muted); font-size: 0.875rem; }
+.comp-head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.75rem; }
+.comp-job-title-text.comp-job-title-text { margin: 0; }
+.comp-company-sub { font-weight: 400; font-size: 0.82rem; color: var(--text-muted); }
+.comp-score-badge-shrink { flex-shrink: 0; }
+.iv-cat-behavioral { background: #667eea22; color: #667eea; }
+.iv-cat-technical { background: #f093fb22; color: #f093fb; }
+.iv-cat-role-specific { background: #4facfe22; color: #4facfe; }
+.iv-cat-company-specific { background: #43e97b22; color: #43e97b; }
+.iv-cat-situational { background: #fda08522; color: #fda085; }
+.iv-cat-default { background: #8b8fa822; color: #8b8fa8; }
+
+/* Interview tab regen footer + full-page link (was inline style=, CSP-blocked) */
+.interview-regen-wrap {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-color);
+}
+.iv-no-shrink { flex-shrink: 0; }
+.interview-fullpage-link { margin-left: 0.75rem; }
+
 /* Shared page container — matches dashboard width exactly */
 .page-container {
     max-width: 1200px;
@@ -39,6 +82,17 @@
 /* RoleMule mark in navbars — transparent so it matches any page bg (not favicon) */
 .brand-icon {
     background: transparent;
+}
+
+/* Brand wordmark (profile/setup omits landing.css; landing copies are identical) */
+.brand-text {
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.brand-accent {
+    color: var(--accent-primary);
 }
 
 .brand-icon img {
@@ -742,4 +796,13 @@
     top: 0;
     opacity: 0;
     pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }

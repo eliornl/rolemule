@@ -55,7 +55,6 @@
     "src/app/**/*.ts",
     "src/**/*.test.ts",
     "src/vite-env.d.ts",
-    "src/placeholder.ts",
     "vite.config.ts",
     "vitest.config.ts"
   ],

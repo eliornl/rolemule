@@ -1,7 +1,42 @@
 import { escapeHtml } from '../shared/dom-security';
+import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { copyEmailParts } from './clipboard';
 import { el, getVal, showOutput } from './dom';
 import { postTool, splitCommaList } from './tool-request';
+
+/**
+ * Populate the stage dropdown from GET /tools/followup-stages so the list
+ * can't drift from the backend enum. Hardcoded HTML options remain as the
+ * no-fetch fallback (replaced only on a successful response).
+ */
+export async function loadFollowupStages(): Promise<void> {
+  const select = el('followupStage') as HTMLSelectElement | null;
+  if (!select) return;
+  try {
+    const response = await fetch(`${getApiBase()}/tools/followup-stages`, {
+      headers: { Authorization: `Bearer ${getAuthToken()}` },
+    });
+    redirectIfUnauthorized(response);
+    if (!response.ok) return;
+    const data = (await response.json()) as {
+      stages?: Array<{ id: string; name: string; description?: string }>;
+    };
+    if (!data.stages?.length) return;
+    const current = select.value;
+    select.innerHTML = '<option value="">Select stage...</option>';
+    for (const stage of data.stages) {
+      const opt = document.createElement('option');
+      opt.value = stage.id;
+      opt.textContent = stage.name;
+      if (stage.description) opt.title = stage.description;
+      select.appendChild(opt);
+    }
+    if (current) select.value = current;
+  } catch {
+    /* keep hardcoded fallback options */
+  }
+}
 
 function displayFollowupResult(data: Record<string, unknown>): void {
   const subjEl = el('followupSubject');

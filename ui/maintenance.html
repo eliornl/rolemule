@@ -153,7 +153,7 @@
         // Also check via API every 10 seconds
         setInterval(async () => {
             try {
-                const response = await fetch('/api/health');
+                const response = await fetch('/health');
                 if (response.ok) {
                     const data = await response.json();
                     if (data.status === 'healthy' && !data.maintenance) {

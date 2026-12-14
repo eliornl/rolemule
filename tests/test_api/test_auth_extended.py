@@ -412,16 +412,17 @@ class TestResendVerification:
 
 
 class TestVerifyEmailToken:
+    """GET /verify-email removed — verification is code-based (POST /verify-code)."""
+
     @pytest.mark.asyncio
-    async def test_verify_email_token_success(self, patch_redis):
+    async def test_verify_email_get_is_gone(self, patch_redis):
         uid, email = await _create_user(email_verified=False)
         token = "verify-token-abc"
         patch_redis._store[f"email_verification:{token}"] = email
         try:
             async with _make_client() as client:
                 resp = await client.get(f"{BASE}/verify-email", params={"token": token})
-            assert resp.status_code == 200
-            assert resp.json()["email_verified"] is True
+            assert resp.status_code == 404
         finally:
             await _delete_user(uid)
 

@@ -733,7 +733,7 @@ function setAuthToken(token: string | null): void {
 
         const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
         _ws = new WebSocket(
-            `${proto}://${window.location.host}/api/v1/ws/user?token=${encodeURIComponent(token)}`
+            `${proto}://${window.location.host}${API_BASE}/ws/user?token=${encodeURIComponent(token)}`
         );
 
         _ws.onopen = () => { _wsReconnectAttempts = 0; };
@@ -745,7 +745,7 @@ function setAuthToken(token: string | null): void {
 
         _ws.onclose = (event) => {
             _ws = null;
-            const noRetry = [1000, 1008, 4001];
+            const noRetry = [1000, 1008, 4001, 4429]; // 4429 = WS rate-limited (backend cap) — polling fallback covers updates
             if (noRetry.includes(event.code) || _wsReconnectAttempts >= WS_MAX_RECONNECT) return;
             const delay = Math.min(1000 * Math.pow(2, _wsReconnectAttempts), 30000);
             _wsReconnectAttempts++;
@@ -758,7 +758,10 @@ function setAuthToken(token: string | null): void {
     async function handleUserWsMessage(msg: Record<string, unknown>): Promise<void> {
         const type      = String(msg.type || '');
         const sessionId = String(msg.session_id || '');
-        if (type !== 'workflow_complete' && type !== 'workflow_error' && type !== 'agent_update') return;
+        if (
+            type !== 'workflow_complete' && type !== 'workflow_error' && type !== 'agent_update' &&
+            type !== 'gate_decision' && type !== 'workflow_resumed' && type !== 'document_generation_started'
+        ) return;
 
         const appBefore = _loadedApps.find(
             (a) => String(a.workflow_session_id || a.id) === sessionId,
@@ -773,6 +776,17 @@ function setAuthToken(token: string | null): void {
             }
             loadApplications(true);
             loadStats();
+            return;
+        }
+
+        // Gate reached / resumed / documents generating: refresh cards now
+        // (polling would catch up within seconds; WS makes it instant).
+        if (type === 'gate_decision' || type === 'workflow_resumed' || type === 'document_generation_started') {
+            await loadApplications(true);
+            loadStats();
+            if (type === 'gate_decision') {
+                notify('An analysis needs your confirmation to continue — open it to review the match score.', 'info', true);
+            }
             return;
         }
 

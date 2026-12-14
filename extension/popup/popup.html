@@ -45,6 +45,13 @@
             <input type="password" id="loginPassword" class="form-input"
               placeholder="Your password" required autocomplete="current-password">
           </div>
+          <details class="form-group">
+            <summary>Self-hosted server (LAN / custom domain)</summary>
+            <label for="serverUrl">Server URL</label>
+            <input type="url" id="serverUrl" class="form-input"
+              placeholder="http://192.168.1.10:8000" inputmode="url" autocomplete="off">
+            <p class="text-muted">Leave empty for the default local server (http://localhost:8000). A custom host asks for site-access permission when you sign in.</p>
+          </details>
           <div id="loginError" class="login-error hidden"></div>
           <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-block">
             Sign In

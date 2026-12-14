@@ -1,4 +1,7 @@
 import { getApiBase, getAuthToken, getLoginUrl } from '../shared/auth';
+import { escapeHtml } from '../shared/dom-security';
+import { formatWorkflowFailureDetail } from '../shared/workflow-errors';
+import { showApplicationToast } from './toast';
 import { renderHeader } from './render-header';
 import { renderCoverLetter } from './render-cover-letter';
 import { renderInterviewPrep } from './render-interview';
@@ -114,6 +117,58 @@ function scheduleProcessingRefresh(): void {
   );
 }
 
+async function resumeFailedWorkflow(): Promise<void> {
+  const sessionId = getCurrentSessionId();
+  if (!sessionId) return;
+  try {
+    const res = await fetch(
+      `${API_BASE}/workflow/resume-failed/${encodeURIComponent(sessionId)}`,
+      { method: 'POST', headers: { Authorization: `Bearer ${getAuthToken()}` } },
+    );
+    if (res.status === 401) {
+      window.location.href = getLoginUrl();
+      return;
+    }
+    if (res.status === 409) {
+      showApplicationToast('This analysis is already resuming. Please wait a moment.', 'error');
+      pollProcessing = true;
+      showProcessing(null);
+      return;
+    }
+    if (!res.ok) throw new Error('Could not resume this analysis.');
+    pollProcessing = true;
+    showApplicationToast('Resuming analysis from the failed step…');
+    showProcessing(null);
+  } catch {
+    showApplicationToast('Could not resume this analysis. Please try again.', 'error');
+  }
+}
+
+function renderFailedBanner(data: WorkflowResults): void {
+  const banner = document.getElementById('failedBanner');
+  if (!banner) return;
+  if (data.status !== 'failed') {
+    banner.classList.add('is-hidden');
+    banner.innerHTML = '';
+    return;
+  }
+  const detail = formatWorkflowFailureDetail(data.error_messages?.[0]);
+  banner.innerHTML = `
+    <div class="alert alert-danger d-flex flex-wrap align-items-center gap-3" role="alert">
+      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+      <div class="flex-grow-1">
+        <strong>Analysis failed.</strong>
+        ${detail ? `<span>${escapeHtml(detail)}</span>` : ''}
+        <span>Completed steps are kept — you can resume from where it stopped.</span>
+      </div>
+      <button type="button" class="btn btn-danger btn-sm" id="resumeFailedBtn">Resume Analysis</button>
+    </div>`;
+  banner.classList.remove('is-hidden');
+  document.getElementById('resumeFailedBtn')?.addEventListener('click', () => {
+    void resumeFailedWorkflow();
+  });
+}
+
 export function renderApplication(): void {
   const ls = document.getElementById('loadingState');
   const mc = document.getElementById('mainContent');
@@ -122,6 +177,7 @@ export function renderApplication(): void {
 
   const data = getApplicationData();
   if (!data) return;
+  renderFailedBanner(data);
 
   const job = buildJobView(data);
   const match = (data.profile_matching as ProfileMatching | undefined) ?? {};
@@ -146,6 +202,7 @@ export function renderApplication(): void {
 
 let loadInFlight = false;
 let loadPending = false;
+let pollProcessing = false;
 
 export async function loadApplicationData(): Promise<void> {
   if (loadInFlight) {
@@ -171,15 +228,17 @@ async function loadApplicationDataOnce(): Promise<void> {
     return;
   }
 
-  // Hidden tab: skip the fetch but keep the processing poll re-armed so it
-  // resumes on its own once the tab is visible again.
+  // Hidden tab: skip the fetch. Only keep re-arming while a workflow is
+  // actually processing — otherwise a hidden terminal page would poll
+  // forever without ever learning it finished. visibilitychange (wired in
+  // pages/application-detail.ts) kicks an immediate reload on return.
   if (document.hidden) {
-    scheduleProcessingRefresh();
+    if (pollProcessing) scheduleProcessingRefresh();
     return;
   }
 
   try {
-    const statusRes = await fetch(`${API_BASE}/workflow/status/${sessionId}`, {
+    const statusRes = await fetch(`${API_BASE}/workflow/status/${encodeURIComponent(sessionId)}`, {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
 
@@ -196,18 +255,27 @@ async function loadApplicationDataOnce(): Promise<void> {
     const statusData = (await statusRes.json()) as WorkflowStatusResponse;
     setWorkflowStatus(statusData.status ?? null);
 
-    if (statusData.status && PROCESSING_STATUSES.has(statusData.status)) {
+    pollProcessing = Boolean(statusData.status && PROCESSING_STATUSES.has(statusData.status));
+    if (pollProcessing) {
       setApplicationData(statusData as WorkflowResults);
       showProcessing(statusData.current_agent ?? null);
       return;
     }
 
-    const resultsRes = await fetch(`${API_BASE}/workflow/results/${sessionId}`, {
+    const resultsRes = await fetch(`${API_BASE}/workflow/results/${encodeURIComponent(sessionId)}`, {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
 
     if (resultsRes.ok) {
-      setApplicationData((await resultsRes.json()) as WorkflowResults);
+      const results = (await resultsRes.json()) as WorkflowResults;
+      // Results payload may omit status; preserve failed/processing state
+      // fetched above so renderApplication can show the right banner.
+      if (statusData.status && !results.status) results.status = statusData.status;
+      const statusErrors = statusData.error_messages as string[] | undefined;
+      if (!results.error_messages?.length && statusErrors?.length) {
+        results.error_messages = statusErrors;
+      }
+      setApplicationData(results);
     } else {
       setApplicationData(statusData as WorkflowResults);
     }

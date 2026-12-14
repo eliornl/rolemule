@@ -12,16 +12,16 @@
     "typecheck": "tsc --noEmit -p tsconfig.ci.json",
     "typecheck:all": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
-  },
-  "dependencies": {
-    "@fortawesome/fontawesome-free": "^7.3.1"
   }
 }

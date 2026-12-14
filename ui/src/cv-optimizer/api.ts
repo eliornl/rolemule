@@ -1,4 +1,5 @@
-import { getAuthToken } from '../shared/auth';
+import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import { decodeEntities } from '../shared/dom-security';
 import {
   getApiKeyStatusLoaded,
@@ -56,7 +57,7 @@ export async function handleStart(): Promise<void> {
 
   try {
     const res = await fetch(
-      `/api/v1/cv-optimizer/${encodeURIComponent(getSessionId()!)}/start`,
+      `${getApiBase()}/cv-optimizer/${encodeURIComponent(getSessionId()!)}/start`,
       {
         method: 'POST',
         credentials: 'same-origin',
@@ -71,6 +72,7 @@ export async function handleStart(): Promise<void> {
       },
     );
 
+    redirectIfUnauthorized(res);
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (!res.ok) {
@@ -120,14 +122,15 @@ export async function handleClear(): Promise<void> {
   if (!getSessionId()) return;
 
   try {
-    await fetch(
-      `/api/v1/cv-optimizer/${encodeURIComponent(getSessionId()!)}`,
+    const clearRes = await fetch(
+      `${getApiBase()}/cv-optimizer/${encodeURIComponent(getSessionId()!)}`,
       {
         method: 'DELETE',
         credentials: 'same-origin',
         headers: { Authorization: `Bearer ${getAuthToken()}` },
       },
     );
+    redirectIfUnauthorized(clearRes);
   } catch (err) {
     console.error('[cv-optimizer] clear failed', err);
   }
@@ -176,13 +179,14 @@ export async function handleDownloadOdt(): Promise<void> {
 
   try {
     const res = await fetch(
-      `/api/v1/cv-optimizer/${encodeURIComponent(getSessionId()! )}/download-cv`,
+      `${getApiBase()}/cv-optimizer/${encodeURIComponent(getSessionId()!)}/download-cv`,
       {
         credentials: 'same-origin',
         headers: { Authorization: `Bearer ${getAuthToken()}` },
       },
     );
 
+    redirectIfUnauthorized(res);
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as Record<
         string,

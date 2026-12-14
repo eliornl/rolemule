@@ -39,7 +39,7 @@ Most `pages/*.ts` entries are thin bootstraps (`readyState`/DOMContentLoaded gua
 - Null-safety: typed `window` augmentation in `vite-env.d.ts`; `error as Error` in catches; no `@ts-ignore`/`/** @type */` JSDoc idioms in new TS.
 
 ## Styles/CSP boundary
-No `style=` attributes **in templates** (verified zero), no JS-injected `<style>` (CSP nonce) — full rules + `.is-hidden` specificity: `security-middleware.mdc` (canonical). ⚠️ Known debt, not patterns to copy: TS template strings in places still emit `style="…"` attributes (e.g. `dashboard-tools/comparison.ts`, `application-detail/render-*.ts`), and `application-detail/toast.ts installToastAnimations()` injects a `<style>` element.
+No `style=` attributes **in templates or TS template strings** (verified zero in `ui/src` — static styles moved to utility/category classes in `css/app.css`, dynamic colors to category classes), no JS-injected `<style>` (CSP nonce; toast keyframes live in `app.css`, `installToastAnimations()` is a no-op compat shim) — full rules + `.is-hidden` specificity: `security-middleware.mdc` (canonical).
 
 ## Profile-setup invariants (compressed; feature code canonical)
 - Validate **all steps first**, then save (interleaved validate/save looks hung on step-4 errors).

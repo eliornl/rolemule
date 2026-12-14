@@ -62,6 +62,8 @@ export interface CoverLetter {
   letter?: string;
   cover_letter?: string;
   generated_at?: string;
+  /** True when the template fallback was used instead of an AI letter. */
+  degraded?: boolean;
   [key: string]: unknown;
 }
 

@@ -261,7 +261,7 @@ test.describe('1. Dashboard Home', () => {
     });
 
     test('"New Application" button contains correct heading', async ({ page }) => {
-      await expect(page.locator('.action-btn[href="/dashboard/new-application"] h5')).toContainText(/New Application/i);
+      await expect(page.locator('.action-btn[href="/dashboard/new-application"] h3')).toContainText(/New Application/i);
     });
 
     test('"Career Tools" action button is visible', async ({ page }) => {
@@ -270,7 +270,7 @@ test.describe('1. Dashboard Home', () => {
     });
 
     test('"Career Tools" button contains correct heading', async ({ page }) => {
-      await expect(page.locator('.action-btn[href="/dashboard/tools"] h5')).toContainText(/Career Tools/i);
+      await expect(page.locator('.action-btn[href="/dashboard/tools"] h3')).toContainText(/Career Tools/i);
     });
   });
 
@@ -282,7 +282,7 @@ test.describe('1. Dashboard Home', () => {
     });
 
     test('applications section heading is present', async ({ page }) => {
-      await expect(page.locator('.applications-section h4')).toBeVisible();
+      await expect(page.locator('.applications-section h3')).toBeVisible();
     });
 
     test('date filter dropdown has all expected options', async ({ page }) => {
@@ -599,7 +599,10 @@ test.describe('3. Settings Page', () => {
   test.describe('3A. Page Structure & Nav', () => {
     test.beforeEach(async ({ page }) => {
       await setupAuth(page);
-      await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_credentials: false, has_user_key: false, providers: {}, models: {} }) }));
+      await page.route('**/api/v1/profile/llm-usage**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ by_model: {}, total_calls: 0, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0, total_cached_tokens: 0 }) }));
+      await page.route('**/api/v1/auth/tokens**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tokens: [] }) }));
       await page.goto('/dashboard/settings');
       await page.waitForLoadState('domcontentloaded');
     });
@@ -640,7 +643,10 @@ test.describe('3. Settings Page', () => {
   test.describe('3B. Profile Section', () => {
     test.beforeEach(async ({ page }) => {
       await setupAuth(page);
-      await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_credentials: false, has_user_key: false, providers: {}, models: {} }) }));
+      await page.route('**/api/v1/profile/llm-usage**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ by_model: {}, total_calls: 0, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0, total_cached_tokens: 0 }) }));
+      await page.route('**/api/v1/auth/tokens**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tokens: [] }) }));
       await page.goto('/dashboard/settings');
       await page.waitForLoadState('domcontentloaded');
     });
@@ -663,7 +669,10 @@ test.describe('3. Settings Page', () => {
   test.describe('3C. Section Switching', () => {
     test.beforeEach(async ({ page }) => {
       await setupAuth(page);
-      await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_credentials: false, has_user_key: false, providers: {}, models: {} }) }));
+      await page.route('**/api/v1/profile/llm-usage**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ by_model: {}, total_calls: 0, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0, total_cached_tokens: 0 }) }));
+      await page.route('**/api/v1/auth/tokens**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tokens: [] }) }));
       await page.goto('/dashboard/settings');
       await page.waitForLoadState('domcontentloaded');
     });
@@ -692,7 +701,10 @@ test.describe('3. Settings Page', () => {
   test.describe('3D. API Keys Section', () => {
     test.beforeEach(async ({ page }) => {
       await setupAuth(page);
-      await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_credentials: false, has_user_key: false, providers: {}, models: {} }) }));
+      await page.route('**/api/v1/profile/llm-usage**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ by_model: {}, total_calls: 0, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0, total_cached_tokens: 0 }) }));
+      await page.route('**/api/v1/auth/tokens**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tokens: [] }) }));
       await page.goto('/dashboard/settings');
       await page.waitForLoadState('domcontentloaded');
     });
@@ -722,7 +734,10 @@ test.describe('3. Settings Page', () => {
   test.describe('3E. Preferences Section', () => {
     test.beforeEach(async ({ page }) => {
       await setupAuth(page);
-      await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_credentials: false, has_user_key: false, providers: {}, models: {} }) }));
+      await page.route('**/api/v1/profile/llm-usage**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ by_model: {}, total_calls: 0, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0, total_cached_tokens: 0 }) }));
+      await page.route('**/api/v1/auth/tokens**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tokens: [] }) }));
       await page.goto('/dashboard/settings');
       await page.waitForLoadState('domcontentloaded');
     });
@@ -747,7 +762,10 @@ test.describe('3. Settings Page', () => {
   test.describe('3F. Account Section', () => {
     test.beforeEach(async ({ page }) => {
       await setupAuth(page);
-      await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_credentials: false, has_user_key: false, providers: {}, models: {} }) }));
+      await page.route('**/api/v1/profile/llm-usage**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ by_model: {}, total_calls: 0, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0, total_cached_tokens: 0 }) }));
+      await page.route('**/api/v1/auth/tokens**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tokens: [] }) }));
       await page.goto('/dashboard/settings');
       await page.waitForLoadState('domcontentloaded');
     });
@@ -1224,7 +1242,10 @@ test.describe('1K. Dashboard Stat Values & Viewport', () => {
 test.describe('3H. Settings — Privacy Section', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuth(page);
-    await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+    await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_credentials: false, has_user_key: false, providers: {}, models: {} }) }));
+      await page.route('**/api/v1/profile/llm-usage**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ by_model: {}, total_calls: 0, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0, total_cached_tokens: 0 }) }));
+      await page.route('**/api/v1/auth/tokens**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tokens: [] }) }));
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('[data-section="privacy"]').click();
@@ -1255,7 +1276,10 @@ test.describe('3H. Settings — Privacy Section', () => {
 test.describe('3I. Settings — Account Section Extended', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuth(page);
-    await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+    await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_credentials: false, has_user_key: false, providers: {}, models: {} }) }));
+      await page.route('**/api/v1/profile/llm-usage**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ by_model: {}, total_calls: 0, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0, total_cached_tokens: 0 }) }));
+      await page.route('**/api/v1/auth/tokens**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tokens: [] }) }));
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('[data-section="account"]').click();
@@ -1306,11 +1330,15 @@ test.describe('3J. Settings — API Keys Extended', () => {
   });
 
   test('preferred model select has options', async ({ page }) => {
+    // No provider chosen yet -> select starts empty (populated per-provider).
+    await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_credentials: true, has_user_key: true, preferred_provider: 'gemini', providers: { gemini: { has_key: true, key_preview: '••••1234' } }, models: { gemini: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'] } }) }));
+    await page.reload();
+    await page.waitForLoadState('domcontentloaded');
+    await page.locator('[data-section="apiKeys"]').click();
     const select = page.locator('#preferredModelSelect');
-    if (await select.count() > 0) {
-      const options = await select.locator('option').count();
-      expect(options).toBeGreaterThanOrEqual(1);
-    }
+    await expect(select).toBeVisible({ timeout: 10000 });
+    const options = await select.locator('option').count();
+    expect(options).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -1320,7 +1348,10 @@ test.describe('3J. Settings — API Keys Extended', () => {
 test.describe('3K. Settings — Preferences Extended', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuth(page);
-    await page.route('**/api/v1/settings**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+    await page.route('**/api/v1/profile/preferences**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }));
+      await page.route('**/api/v1/profile/api-key/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ has_credentials: false, has_user_key: false, providers: {}, models: {} }) }));
+      await page.route('**/api/v1/profile/llm-usage**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ by_model: {}, total_calls: 0, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0, total_cached_tokens: 0 }) }));
+      await page.route('**/api/v1/auth/tokens**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tokens: [] }) }));
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('domcontentloaded');
     await page.locator('[data-section="preferences"]').click();

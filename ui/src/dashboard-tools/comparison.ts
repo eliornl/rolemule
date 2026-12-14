@@ -49,9 +49,9 @@ function displayComparisonResult(data: Record<string, unknown>): void {
         return `
                 <div class="comp-job-card${isRec ? ' comp-job-card--recommended' : ''}">
                     <div class="comp-job-body">
-                        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;margin-bottom:0.75rem;">
-                            <div class="comp-job-title-text" style="margin:0;">${escapeHtml(title)} <span style="font-weight:400;font-size:0.82rem;color:var(--text-muted);">(${escapeHtml(company)})</span></div>
-                            <span class="comp-job-score-badge" style="flex-shrink:0;">${score}/100</span>
+                        <div class="comp-head-row">
+                            <div class="comp-job-title-text">${escapeHtml(title)} <span class="comp-company-sub">(${escapeHtml(company)})</span></div>
+                            <span class="comp-job-score-badge comp-score-badge-shrink">${score}/100</span>
                         </div>
                         <div class="comp-pros-header"><i class="fas fa-plus"></i> Pros</div>
                         <ul class="comp-job-list">${pros.map((p) => `<li>${escapeHtml(String(p))}</li>`).join('')}</ul>
@@ -83,7 +83,7 @@ function displayComparisonResult(data: Record<string, unknown>): void {
                     </div>`;
             })
             .join('')
-        : '<span style="color:var(--text-muted);font-size:0.875rem;">No decision factors available.</span>';
+        : '<span class="text-muted-sm">No decision factors available.</span>';
   }
 
   const qEl = el('questionsToAsk');

@@ -51,36 +51,74 @@ const lazyBundlePromises = new Map<LazyTabInitName, Promise<void>>();
  * Load a lazily-deferred tab bundle (see data-bundle-src placeholders in
  * dashboard/application.html) the first time its tab is opened.
  */
-async function ensureBundle(initName: LazyTabInitName): Promise<void> {
-  if (typeof window[initName] === 'function') return;
+const initInFlight = new Set<LazyTabInitName>();
+
+async function ensureBundle(initName: LazyTabInitName): Promise<boolean> {
+  if (typeof window[initName] === 'function') return true;
   const inFlight = lazyBundlePromises.get(initName);
   if (inFlight) {
-    // The initiating caller reports load failures; concurrent clicks just wait.
-    await inFlight.catch(() => undefined);
-    return;
+    // Concurrent clicks just wait; the initiating caller reports failures.
+    return inFlight.then(() => typeof window[initName] === 'function').catch(() => false);
   }
   const bundleKey = LAZY_BUNDLE_KEYS[initName];
-  const placeholder = document.querySelector<HTMLScriptElement>(
-    `script[data-bundle-src*="${bundleKey}"]`,
+  // Match by exact data-bundle-src suffix key first, fall back to substring.
+  const placeholders = Array.from(
+    document.querySelectorAll<HTMLScriptElement>('script[data-bundle-src]'),
   );
+  const placeholder =
+    placeholders.find((el) => el.dataset.bundleSrc?.includes(`/${bundleKey}.`)) ??
+    placeholders.find((el) => el.dataset.bundleSrc?.includes(bundleKey));
   const src = placeholder?.dataset.bundleSrc;
-  if (!src) return;
+  if (!src) return false;
   const promise = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script');
+    const timer = window.setTimeout(
+      () => reject(new Error(`Timed out loading ${bundleKey} bundle`)),
+      15000,
+    );
     script.src = src;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`Failed to load ${bundleKey} bundle`));
+    script.onload = () => {
+      window.clearTimeout(timer);
+      // onload fires even if the IIFE threw before assigning its global.
+      if (typeof window[initName] === 'function') resolve();
+      else reject(new Error(`${bundleKey} bundle did not initialise`));
+    };
+    script.onerror = () => {
+      window.clearTimeout(timer);
+      reject(new Error(`Failed to load ${bundleKey} bundle`));
+    };
     document.head.appendChild(script);
   });
   lazyBundlePromises.set(initName, promise);
   try {
     await promise;
+    return true;
   } catch {
-    notify('Could not load this tab. Please refresh the page.', 'error');
+    // showApplicationToast creates DOM directly — shared notify() has no
+    // sink (no #alertContainer / window.app) on this page.
+    showToast('Could not load this tab. Please refresh the page.', 'error');
+    return false;
   } finally {
     if (lazyBundlePromises.get(initName) === promise) {
       lazyBundlePromises.delete(initName);
     }
+  }
+}
+
+function setPaneLoading(tabId: string, loading: boolean): void {
+  const pane = document.getElementById(`pane-${tabId}`);
+  if (!pane) return;
+  pane.toggleAttribute('aria-busy', loading);
+  let spinner = pane.querySelector<HTMLElement>('.lazy-tab-loading');
+  if (loading && !spinner) {
+    spinner = document.createElement('div');
+    spinner.className = 'lazy-tab-loading';
+    spinner.setAttribute('role', 'status');
+    spinner.innerHTML =
+      '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading…';
+    pane.prepend(spinner);
+  } else if (!loading && spinner) {
+    spinner.remove();
   }
 }
 
@@ -109,7 +147,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (!getCurrentSessionId() || sessionId !== getCurrentSessionId()) return;
 
-    if (type === 'workflow_complete' || type === 'workflow_error') {
+    if (
+      type === 'workflow_complete' ||
+      type === 'workflow_error' ||
+      type === 'gate_decision' ||
+      type === 'workflow_resumed' ||
+      type === 'document_generation_started' ||
+      type === 'interview_prep_started' ||
+      type === 'mock_interview_started'
+    ) {
       const timer = getProcessingRefreshTimer();
       if (timer !== null) {
         clearTimeout(timer);
@@ -126,6 +172,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void loadApplicationData();
+  });
+
   window.addEventListener('beforeunload', () => {
     const procTimer = getProcessingRefreshTimer();
     if (procTimer !== null) clearTimeout(procTimer);
@@ -135,29 +185,57 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (toastRemove !== null) clearTimeout(toastRemove);
   });
 
+  const lazyTabs: Record<string, { init: LazyTabInitName; fn: () => void }> = {
+    optimize: {
+      init: 'initCvOptimizerTab',
+      fn: () => window.initCvOptimizerTab?.(getCurrentSessionId()),
+    },
+    practice: {
+      init: 'initMockInterviewTab',
+      fn: () => window.initMockInterviewTab?.(getCurrentSessionId()),
+    },
+    outreach: {
+      init: 'initHiringOutreachTab',
+      fn: () => window.initHiringOutreachTab?.(getCurrentSessionId()),
+    },
+  };
   document.querySelectorAll('.page-tab').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const tabId = (btn as HTMLElement).dataset.tab;
       switchTab(tabId);
-      if (tabId === 'optimize') {
-        await ensureBundle('initCvOptimizerTab');
-        if (typeof window.initCvOptimizerTab === 'function') {
-          window.initCvOptimizerTab(getCurrentSessionId());
-        }
-      }
-      if (tabId === 'practice') {
-        await ensureBundle('initMockInterviewTab');
-        if (typeof window.initMockInterviewTab === 'function') {
-          window.initMockInterviewTab(getCurrentSessionId());
-        }
-      }
-      if (tabId === 'outreach') {
-        await ensureBundle('initHiringOutreachTab');
-        if (typeof window.initHiringOutreachTab === 'function') {
-          window.initHiringOutreachTab(getCurrentSessionId());
-        }
+      if (!tabId) return;
+      const lazy = lazyTabs[tabId];
+      if (!lazy) return;
+      // Only concurrent clicks dedupe; sequential re-clicks refresh data
+      // (init*Tab re-loads its pane), so release the guard afterwards.
+      if (initInFlight.has(lazy.init)) return;
+      initInFlight.add(lazy.init);
+      setPaneLoading(tabId, true);
+      try {
+        const ready = await ensureBundle(lazy.init);
+        if (ready) lazy.fn();
+      } finally {
+        initInFlight.delete(lazy.init);
+        setPaneLoading(tabId, false);
       }
     });
+  });
+
+  // Roving-tabindex keyboard support (ArrowLeft/ArrowRight/Home/End).
+  document.querySelector('.page-tabs')?.addEventListener('keydown', (e) => {
+    const ev = e as KeyboardEvent;
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(ev.key)) return;
+    const tabs = Array.from(document.querySelectorAll<HTMLElement>('.page-tab'));
+    const idx = tabs.indexOf(document.activeElement as HTMLElement);
+    if (idx < 0) return;
+    ev.preventDefault();
+    let next = idx;
+    if (ev.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+    if (ev.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+    if (ev.key === 'Home') next = 0;
+    if (ev.key === 'End') next = tabs.length - 1;
+    tabs[next]?.focus();
+    tabs[next]?.click();
   });
 
   document.querySelectorAll('.sub-tab').forEach((btn) => {
@@ -187,7 +265,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             btn.innerHTML = '<i class="fas fa-copy"></i> Copy';
           }, 2000);
         })
-        .catch(() => notify('Could not copy to clipboard', 'error'));
+        .catch(() => showToast('Could not copy to clipboard', 'error'));
     }
   };
 

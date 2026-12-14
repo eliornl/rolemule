@@ -1,4 +1,5 @@
-import { getAuthToken } from '../shared/auth';
+import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import {
   getPollAbortController,
   getPollTimeoutId,
@@ -38,13 +39,14 @@ export function startPolling(): void {
     attempts++;
     try {
       const res = await fetch(
-        `/api/v1/cv-optimizer/${encodeURIComponent(sessionId)}/status`,
+        `${getApiBase()}/cv-optimizer/${encodeURIComponent(sessionId)}/status`,
         {
           credentials: 'same-origin',
           headers: { Authorization: `Bearer ${getAuthToken()}` },
           signal,
         },
       );
+      redirectIfUnauthorized(res);
       if (res.ok) {
         const data = (await res.json()) as Record<string, unknown>;
         if (data.has_result) {

@@ -1,5 +1,6 @@
 import { decodeEntities, escapeHtml } from '../shared/dom-security';
-import { getAuthToken } from '../shared/auth';
+import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import type { HoContact, HoFallback, HoOutreachData } from './state';
 import {
   getHasAiConfigured,
@@ -45,10 +46,11 @@ export function notify(
 
 export async function checkApiKeyStatus(): Promise<void> {
   try {
-    const res = await fetch('/api/v1/profile/api-key/status', {
+    const res = await fetch(`${getApiBase()}/profile/api-key/status`, {
       credentials: 'same-origin',
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
+    redirectIfUnauthorized(res);
     if (!res.ok) return;
     const data = (await res.json()) as Record<string, unknown>;
     const ready = !!(
@@ -275,7 +277,10 @@ export function renderResults(data: HoOutreachData): void {
 
   const summaryEl = el('ho-summary');
   if (summaryEl) {
-    summaryEl.textContent = decodeEntities(data.summary || '');
+    const base = decodeEntities(data.summary || '');
+    summaryEl.textContent = data.degraded
+      ? `Note: this draft was generated with limited AI output — review carefully before sending. ${base}`.trim()
+      : base;
   }
 
   const contactsEl = el('ho-contacts');

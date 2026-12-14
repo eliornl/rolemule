@@ -834,7 +834,7 @@ export class JobApplicationAssistant {
             day: 'numeric',
             ...options,
         };
-        return date.toLocaleDateString('en-US', defaultOptions);
+        return date.toLocaleDateString(undefined, defaultOptions);
     }
 
     /**

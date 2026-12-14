@@ -26,8 +26,9 @@ cp "$SRC/img/favicon.png" "$DEST/img/favicon.png" 2>/dev/null || cp "$SRC/favico
 cp "$SRC/favicon.ico" "$DEST/favicon.ico" 2>/dev/null || true
 cp "$SRC/favicon.png" "$DEST/favicon.png" 2>/dev/null || true
 
-# Screenshots (skip macOS junk)
+# Screenshots (skip macOS junk) — PNG fallback + WebP (<picture> in landing)
 find "$SRC/img/screenshots" -maxdepth 1 -type f -name 'tab-*.png' -exec cp {} "$DEST/img/screenshots/" \;
+find "$SRC/img/screenshots" -maxdepth 1 -type f -name 'tab-*.webp' -exec cp {} "$DEST/img/screenshots/" \;
 
 rsync -a --delete \
   "$SRC/vendor/fontawesome/css/" "$DEST/vendor/fontawesome/css/"

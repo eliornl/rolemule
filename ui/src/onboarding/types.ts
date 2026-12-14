@@ -26,7 +26,10 @@ export interface ApiKeyStatusResponse {
 }
 
 export interface ApplicationStatsOverview {
-  total_applications?: number;
+  total?: number;
+  applied?: number;
+  interviews?: number;
+  response_rate?: number;
 }
 
 export interface OnboardingController {

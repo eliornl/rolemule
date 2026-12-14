@@ -6,7 +6,7 @@ import {
   scheduleProviderSave,
   toggleApiKeyVisibility,
 } from './api-keys';
-import { loadGoogleAccountStatus } from './account';
+import { linkGoogleAccount, loadGoogleAccountStatus, unlinkGoogleAccount } from './account';
 import { el } from './dom';
 import { showSection } from './navigation';
 import {
@@ -29,6 +29,11 @@ import {
   restartOnboarding,
 } from './privacy';
 import { handleResumeUpload } from './resume';
+import {
+  copyRevealedPat,
+  createPersonalAccessToken,
+  loadPersonalAccessTokens,
+} from './personal-access-tokens';
 
 export function attachEventListeners(): void {
   el('passwordForm')?.addEventListener('submit', (e) => {
@@ -103,6 +108,18 @@ export function attachEventListeners(): void {
       case 'deleteAccount':
         void deleteAccount();
         break;
+      case 'linkGoogle':
+        void linkGoogleAccount();
+        break;
+      case 'unlinkGoogle':
+        void unlinkGoogleAccount();
+        break;
+      case 'createPat':
+        void createPersonalAccessToken();
+        break;
+      case 'copyPat':
+        copyRevealedPat();
+        break;
       default:
         break;
     }
@@ -145,5 +162,6 @@ export async function initSettingsPage(): Promise<void> {
   void loadApiKeyStatus();
   void loadLlmUsage();
   void loadGoogleAccountStatus();
+  void loadPersonalAccessTokens();
   void loadWorkflowPreferences();
 }

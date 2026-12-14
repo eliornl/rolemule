@@ -1,6 +1,7 @@
-import { getAuthToken } from '../shared/auth';
+import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 
-const API = '/api/v1/mock-interview';
+const API = `${getApiBase()}/mock-interview`;
 
 async function request(
   path: string,
@@ -19,6 +20,7 @@ async function request(
     credentials: 'same-origin',
     headers,
   });
+  redirectIfUnauthorized(resp);
   const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
   return { ok: resp.ok, status: resp.status, data };
 }

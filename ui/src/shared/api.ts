@@ -24,6 +24,19 @@ function messageFromBody(body: Record<string, unknown>, fallback: string): strin
   return fallback;
 }
 
+/** Clear dead tokens and redirect to login. Use after any raw fetch that sees 401. */
+export function redirectToLogin(): never {
+  clearAuthStorage();
+  window.location.href = getLoginUrl();
+  throw new ApiError('Unauthorized', 401);
+}
+
+/** Returns true (and redirects) when the response is 401; false otherwise. */
+export function redirectIfUnauthorized(response: Response): boolean {
+  if (response.status !== 401) return false;
+  redirectToLogin();
+}
+
 /**
  * Authenticated JSON API helper. On 401, clears tokens and redirects to login.
  */

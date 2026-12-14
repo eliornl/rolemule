@@ -2,6 +2,74 @@
    Dashboard & App Styles (Non-Landing Pages)
    ========================================================================== */
 
+/* Ambient background glows (base.html renders these on every page;
+   the landing copies in landing.css are identical duplicates) */
+.bg-glow {
+    position: fixed;
+    width: 600px;
+    height: 600px;
+    border-radius: 50%;
+    filter: blur(150px);
+    opacity: 0.15;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.bg-glow-1 {
+    top: -200px;
+    right: -100px;
+    background: var(--accent-primary);
+}
+
+.bg-glow-2 {
+    bottom: -200px;
+    left: -100px;
+    background: var(--accent-secondary);
+}
+
+/* Application-detail toast slide (was JS-injected <style>, CSP-blocked) */
+@keyframes slideIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+@keyframes slideOut {
+    from { transform: translateX(0); opacity: 1; }
+    to { transform: translateX(100%); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bg-glow, .bg-glow-1, .bg-glow-2 { animation: none !important; }
+}
+
+/* Utilities replacing CSP-blocked inline style= in TS templates */
+.mt-05 { margin-top: 0.5rem; }
+.mt-075 { margin-top: 0.75rem; }
+.mt-10 { margin-top: 1rem; }
+.mt-15 { margin-top: 1.5rem; }
+.iv-logistics-gap { margin: 0.75rem 0 0.35rem; }
+.impact-wrap { display: flex; align-items: center; flex-shrink: 0; }
+.accent-link { color: var(--accent-primary); }
+.text-muted-sm { color: var(--text-muted); font-size: 0.875rem; }
+.comp-head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.75rem; }
+.comp-job-title-text.comp-job-title-text { margin: 0; }
+.comp-company-sub { font-weight: 400; font-size: 0.82rem; color: var(--text-muted); }
+.comp-score-badge-shrink { flex-shrink: 0; }
+.iv-cat-behavioral { background: #667eea22; color: #667eea; }
+.iv-cat-technical { background: #f093fb22; color: #f093fb; }
+.iv-cat-role-specific { background: #4facfe22; color: #4facfe; }
+.iv-cat-company-specific { background: #43e97b22; color: #43e97b; }
+.iv-cat-situational { background: #fda08522; color: #fda085; }
+.iv-cat-default { background: #8b8fa822; color: #8b8fa8; }
+
+/* Interview tab regen footer + full-page link (was inline style=, CSP-blocked) */
+.interview-regen-wrap {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-color);
+}
+.iv-no-shrink { flex-shrink: 0; }
+.interview-fullpage-link { margin-left: 0.75rem; }
+
 /* Shared page container — matches dashboard width exactly */
 .page-container {
     max-width: 1200px;
@@ -14,6 +82,17 @@
 /* RoleMule mark in navbars — transparent so it matches any page bg (not favicon) */
 .brand-icon {
     background: transparent;
+}
+
+/* Brand wordmark (profile/setup omits landing.css; landing copies are identical) */
+.brand-text {
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.brand-accent {
+    color: var(--accent-primary);
 }
 
 .brand-icon img {
@@ -637,117 +716,6 @@
 }
 .font-mono-inline { font-family: var(--font-mono); }
 
-/* ── Cookie Consent Banner ── */
-#cookie-consent-banner {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    background: linear-gradient(135deg, rgba(15, 15, 35, 0.98), rgba(25, 25, 55, 0.98));
-    backdrop-filter: blur(10px);
-    border-top: 1px solid rgba(99, 102, 241, 0.3);
-    padding: 20px;
-    z-index: 99999;
-    transform: translateY(100%);
-    transition: transform 0.3s ease-out;
-    box-shadow: 0 -5px 30px rgba(0, 0, 0, 0.3);
-}
-#cookie-consent-banner.visible { transform: translateY(0); }
-.cookie-consent-content {
-    max-width: 1200px;
-    margin: 0 auto;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 30px;
-    flex-wrap: wrap;
-}
-.cookie-consent-text h4 { color: #fff; margin: 0 0 8px 0; font-size: 1.1rem; }
-.cookie-consent-text p { color: rgba(255,255,255,0.7); margin: 0; font-size: 0.9rem; line-height: 1.5; }
-.cookie-links { margin-top: 8px !important; }
-.cookie-links a { color: #6366f1; text-decoration: none; }
-.cookie-links a:hover { text-decoration: underline; }
-.cookie-consent-actions { display: flex; gap: 12px; flex-shrink: 0; }
-.cookie-btn {
-    padding: 10px 20px;
-    border-radius: 8px;
-    font-weight: 500;
-    font-size: 0.9rem;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    border: none;
-}
-.cookie-btn-accept {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-}
-.cookie-btn-accept:hover { transform: translateY(-2px); box-shadow: 0 4px 15px rgba(102,126,234,0.4); }
-.cookie-btn-reject,
-.cookie-btn-secondary {
-    background: rgba(255,255,255,0.1);
-    color: rgba(255,255,255,0.8);
-    border: 1px solid rgba(255,255,255,0.2);
-}
-.cookie-btn-reject:hover,
-.cookie-btn-secondary:hover { background: rgba(255,255,255,0.15); }
-#cookie-preferences-modal {
-    position: fixed;
-    top: 0; left: 0; right: 0; bottom: 0;
-    z-index: 100000;
-    opacity: 0;
-    transition: opacity 0.3s ease;
-}
-#cookie-preferences-modal.visible { opacity: 1; }
-.cookie-modal-backdrop {
-    position: absolute;
-    top: 0; left: 0; right: 0; bottom: 0;
-    background: rgba(0,0,0,0.7);
-}
-.cookie-modal-content {
-    position: absolute;
-    top: 50%; left: 50%;
-    transform: translate(-50%, -50%);
-    background: linear-gradient(135deg, rgba(20,20,45,0.98), rgba(30,30,60,0.98));
-    border: 1px solid rgba(99,102,241,0.3);
-    border-radius: 16px;
-    width: 90%;
-    max-width: 500px;
-    max-height: 80vh;
-    overflow: auto;
-}
-.cookie-modal-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 20px;
-    border-bottom: 1px solid rgba(255,255,255,0.1);
-}
-.cookie-modal-header h3 { color: #fff; margin: 0; font-size: 1.2rem; }
-.cookie-modal-close { background: none; border: none; color: rgba(255,255,255,0.6); font-size: 1.2rem; cursor: pointer; padding: 5px; }
-.cookie-modal-close:hover { color: #fff; }
-.cookie-modal-body { padding: 20px; }
-.cookie-category { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,0.1); }
-.cookie-category:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
-.cookie-category-header { display: flex; align-items: center; }
-.cookie-category-header label { display: flex; align-items: center; gap: 10px; cursor: pointer; flex: 1; }
-.cookie-category-header input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }
-.cookie-category-name { color: #fff; font-weight: 500; }
-.cookie-required {
-    background: rgba(99,102,241,0.2);
-    color: #818cf8;
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-size: 0.75rem;
-    margin-left: auto;
-}
-.cookie-category-desc { color: rgba(255,255,255,0.6); font-size: 0.85rem; margin: 10px 0 0 28px; line-height: 1.5; }
-.cookie-modal-footer { display: flex; justify-content: flex-end; gap: 12px; padding: 20px; border-top: 1px solid rgba(255,255,255,0.1); }
-@media (max-width: 768px) {
-    .cookie-consent-content { flex-direction: column; text-align: center; }
-    .cookie-consent-actions { width: 100%; justify-content: center; }
-    .cookie-btn { flex: 1; }
-}
-
 /* ── Dashboard applications section header ───────────────────────────────── */
 .dash-section-header {
     display: flex;
@@ -828,4 +796,13 @@
     top: 0;
     opacity: 0;
     pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }

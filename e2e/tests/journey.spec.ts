@@ -278,7 +278,7 @@ test.describe('Journey 4 — Profile Update', () => {
         body: JSON.stringify({ message: 'Saved' }),
       });
     });
-    await page.route('**/api/v1/resume/upload**', async (route) => {
+    await page.route('**/api/v1/profile/parse-resume**', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',

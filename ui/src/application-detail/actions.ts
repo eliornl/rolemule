@@ -1,4 +1,5 @@
 import { getApiBase, getAuthToken } from '../shared/auth';
+import { redirectIfUnauthorized } from '../shared/api';
 import {
   apiErrorMessage,
   formatWorkflowFailureDetailForPage,
@@ -52,8 +53,8 @@ export async function generateSingle(
   btn.classList.add('loading');
   const endpoint =
     which === 'cover'
-      ? `${API_BASE}/workflow/regenerate-cover-letter/${sessionId}`
-      : `${API_BASE}/workflow/regenerate-resume/${sessionId}`;
+      ? `${API_BASE}/workflow/regenerate-cover-letter/${encodeURIComponent(sessionId)}`
+      : `${API_BASE}/workflow/regenerate-resume/${encodeURIComponent(sessionId)}`;
   const job = jobAnalysisFromState();
 
   try {
@@ -65,6 +66,7 @@ export async function generateSingle(
       },
     });
 
+    redirectIfUnauthorized(res);
     if (res.status === 429) {
       const errData = await res.json().catch(() => ({}));
       showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.'), 'error');
@@ -83,7 +85,16 @@ export async function generateSingle(
       throw new Error(apiErrorMessage(errData, 'Generation failed'));
     }
 
-    showToast(which === 'cover' ? 'Cover letter generated!' : 'Resume tips generated!');
+    if (which === 'cover') {
+      const data = (await res.json().catch(() => null)) as { cover_letter?: CoverLetter } | null;
+      if (data?.cover_letter?.degraded) {
+        showToast('Template letter saved — the AI draft was unavailable. Please review it carefully.', 'error');
+      } else {
+        showToast('Cover letter generated!');
+      }
+    } else {
+      showToast('Resume tips generated!');
+    }
     await loadApplicationData();
   } catch (error) {
     const err = error instanceof Error ? error : new Error('Generation failed');
@@ -118,7 +129,7 @@ export async function continueWorkflow(): Promise<void> {
   showToast('Running full analysis — this may take a minute…');
 
   try {
-    const res = await fetch(`${API_BASE}/workflow/continue/${sessionId}`, {
+    const res = await fetch(`${API_BASE}/workflow/continue/${encodeURIComponent(sessionId)}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${getAuthToken()}`,
@@ -126,6 +137,7 @@ export async function continueWorkflow(): Promise<void> {
       },
     });
 
+    redirectIfUnauthorized(res);
     if (res.status === 429) {
       showToast('Rate limit reached. Please try again later.', 'error');
       return;
@@ -151,9 +163,10 @@ export async function continueWorkflow(): Promise<void> {
       attempts++;
 
       try {
-        const sr = await fetch(`${API_BASE}/workflow/status/${sessionId}`, {
+        const sr = await fetch(`${API_BASE}/workflow/status/${encodeURIComponent(sessionId)}`, {
           headers: { Authorization: `Bearer ${getAuthToken()}` },
         });
+        redirectIfUnauthorized(sr);
         if (sr.ok) {
           const sd = (await sr.json()) as { status?: string; error_messages?: string[] };
           if (sd.status === 'completed' || sd.status === 'analysis_complete') {
@@ -216,7 +229,7 @@ export async function regenerateCoverLetter(btn: HTMLButtonElement): Promise<voi
   btn.disabled = true;
 
   try {
-    const res = await fetch(`${API_BASE}/workflow/regenerate-cover-letter/${sessionId}`, {
+    const res = await fetch(`${API_BASE}/workflow/regenerate-cover-letter/${encodeURIComponent(sessionId)}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${getAuthToken()}`,
@@ -224,6 +237,7 @@ export async function regenerateCoverLetter(btn: HTMLButtonElement): Promise<voi
       },
     });
 
+    redirectIfUnauthorized(res);
     if (res.status === 429) {
       const errData = await res.json().catch(() => ({}));
       showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.'), 'error');
@@ -245,7 +259,11 @@ export async function regenerateCoverLetter(btn: HTMLButtonElement): Promise<voi
       const cltEl = document.getElementById('coverLetterText');
       if (cltEl) cltEl.textContent = letter;
       patchApplicationData({ cover_letter: data.cover_letter });
-      showToast('Cover letter regenerated!');
+      if (data.cover_letter?.degraded) {
+        showToast('Template letter saved — the AI draft was unavailable. Please review it carefully.', 'error');
+      } else {
+        showToast('Cover letter regenerated!');
+      }
     } else {
       showToast('Regeneration returned empty result', 'error');
     }
@@ -269,7 +287,7 @@ export async function regenerateResume(btn: HTMLButtonElement): Promise<void> {
   btn.disabled = true;
 
   try {
-    const res = await fetch(`${API_BASE}/workflow/regenerate-resume/${sessionId}`, {
+    const res = await fetch(`${API_BASE}/workflow/regenerate-resume/${encodeURIComponent(sessionId)}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${getAuthToken()}`,
@@ -277,6 +295,7 @@ export async function regenerateResume(btn: HTMLButtonElement): Promise<void> {
       },
     });
 
+    redirectIfUnauthorized(res);
     if (res.status === 429) {
       const errData = await res.json().catch(() => ({}));
       showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.'), 'error');
@@ -326,7 +345,7 @@ export async function generateInterviewPrep(btn?: HTMLButtonElement): Promise<vo
   }
 
   try {
-    const res = await fetch(`${API_BASE}/workflow/generate-interview-prep/${sessionId}`, {
+    const res = await fetch(`${API_BASE}/workflow/generate-interview-prep/${encodeURIComponent(sessionId)}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${getAuthToken()}`,
@@ -334,6 +353,7 @@ export async function generateInterviewPrep(btn?: HTMLButtonElement): Promise<vo
       },
     });
 
+    redirectIfUnauthorized(res);
     if (res.status === 429) {
       const errData = await res.json().catch(() => ({}));
       showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.'), 'error');

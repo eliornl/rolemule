@@ -187,6 +187,49 @@ class TestVerifyWebsocketToken:
             assert await verify_websocket_token(token) is None
 
     @pytest.mark.asyncio
+    async def test_unverified_user_token_rejected_when_verification_required(self):
+        from types import SimpleNamespace
+
+        from config.settings import get_settings as _real_get_settings
+
+        uid = str(uuid.uuid4())
+        token = _valid_token(uid)
+        real = _real_get_settings()
+        fake_settings = SimpleNamespace(
+            jwt_secret=real.jwt_secret,
+            jwt_algorithm=real.jwt_algorithm,
+            disable_email_verification=False,
+        )
+
+        def _session_cm(email_verified):
+            result = MagicMock()
+            result.scalar_one_or_none = MagicMock(return_value=email_verified)
+            db = AsyncMock()
+            db.execute = AsyncMock(return_value=result)
+            cm = AsyncMock()
+            cm.__aenter__ = AsyncMock(return_value=db)
+            cm.__aexit__ = AsyncMock(return_value=False)
+            return MagicMock(return_value=cm)
+
+        with (
+            patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
+            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)),
+            patch("api.websocket.get_settings", return_value=fake_settings),
+            patch("utils.database.get_session", _session_cm(False)),
+        ):
+            assert await verify_websocket_token(token) is None
+
+        with (
+            patch("utils.auth._is_token_revoked", AsyncMock(return_value=False)),
+            patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)),
+            patch("api.websocket.get_settings", return_value=fake_settings),
+            patch("utils.database.get_session", _session_cm(True)),
+        ):
+            payload = await verify_websocket_token(token)
+        assert payload is not None
+        assert payload["sub"] == uid
+
+    @pytest.mark.asyncio
     async def test_user_invalidation_timestamp_rejects_token(self):
         uid = str(uuid.uuid4())
         token = _valid_token(uid)

@@ -7,7 +7,10 @@
 // CONFIGURATION
 // =============================================================================
 
-// ⚠️  BEFORE PUBLISHING: Set IS_DEV = false and fill in PRODUCTION_URL below.
+// Self-hosted by default: http://localhost:8000. Users can point the popup
+// at a LAN/custom-domain server (Server URL field -> jaa_api_url override,
+// with a runtime host-permission request). PRODUCTION_URL is only for a
+// hosted instance; set IS_DEV = false and fill it in when publishing one.
 const IS_DEV = true;
 const DEV_URL = 'http://localhost:8000';
 const PRODUCTION_URL = 'https://YOUR_CLOUD_RUN_URL.a.run.app';

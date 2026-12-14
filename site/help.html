@@ -388,7 +388,7 @@
         </div>
     </nav>
 
-<div class="help-page">
+<div class="help-page" role="main" aria-label="Help">
         <div class="page-container">
 
             <div class="help-header">
@@ -480,7 +480,7 @@
                             <ol>
                                 <li><strong>Create an account</strong> — Sign up with email/password or continue with Google</li>
                                 <li><strong>Complete your profile</strong> — Upload your resume to auto-fill your experience, education, and skills, or fill it in manually. Either way, review and adjust to make sure everything is accurate. The more complete your profile, the more personalized the AI output will be</li>
-                                <li><strong>Choose an AI provider and add an API key</strong> — In <strong>Settings → AI Setup</strong>, pick Gemini, OpenAI, Anthropic, or local Ollama (no key). See the <a href="#api-key">API Key Setup</a> section below</li>
+                                <li><strong>Choose an AI provider and add an API key</strong> — In <strong>Settings → AI Setup</strong>, pick one of nine providers — Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama (no key). See the <a href="#api-key">API Key Setup</a> section below</li>
                                 <li><strong>Analyze your first job</strong> — Click <strong>New Application</strong> on the dashboard, paste a job description, and hit Analyze</li>
                             </ol>
                             <p><strong>Tip:</strong> A complete profile is essential — the AI uses your experience, education, and skills to personalize every output. Make sure everything looks right before your first analysis.</p>
@@ -493,7 +493,7 @@
                             <i class="fas fa-chevron-down"></i>
                         </div>
                         <div class="faq-answer">
-                            <p>Yes — the RoleMule platform itself is completely free and open source. To power the AI features, you bring your own API key for <strong>Gemini, OpenAI, or Anthropic</strong> (or use local <strong>Ollama</strong> with no key) and pay the provider directly for usage. In practice, a single job analysis costs well under $0.01 on cloud providers, so personal use costs are negligible.</p>
+                            <p>Yes — the RoleMule platform itself is completely free and open source. To power the AI features, you bring your own API key for one of eight cloud providers (<strong>Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face</strong>) or use local <strong>Ollama</strong> with no key and pay the provider directly for usage. In practice, a single job analysis costs well under $0.01 on cloud providers, so personal use costs are negligible.</p>
                         </div>
                     </div>
 
@@ -527,14 +527,19 @@
                         <div class="faq-answer">
                             <ol>
                                 <li>Open <strong>Settings → AI Setup</strong></li>
-                                <li>Select a provider: <strong>Google Gemini</strong>, <strong>OpenAI</strong>, <strong>Anthropic</strong>, or <strong>Ollama (local)</strong></li>
+                                <li>Select a provider: <strong>Google Gemini</strong>, <strong>OpenAI</strong>, <strong>Anthropic</strong>, <strong>DeepSeek</strong>, <strong>GLM</strong>, <strong>Meta</strong>, <strong>Kimi</strong>, <strong>Hugging Face</strong>, or <strong>Ollama (local)</strong></li>
                                 <li>For cloud providers, use <strong>Get API Key</strong> to open the provider’s console, create a key, paste it, and click <strong>Save</strong></li>
                                 <li>Optionally pick a preferred model for that provider</li>
                             </ol>
                             <p class="mt-3"><strong>Key pages:</strong>
                                 <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> ·
                                 <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI</a> ·
-                                <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Anthropic</a>.
+                                <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Anthropic</a> ·
+                                <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">DeepSeek</a> ·
+                                <a href="https://z.ai/manage-apikey/apikey-list" target="_blank" rel="noopener noreferrer">GLM (Z.ai)</a> ·
+                                <a href="https://dev.meta.ai/docs/overview" target="_blank" rel="noopener noreferrer">Meta</a> ·
+                                <a href="https://platform.kimi.ai/console/api-keys" target="_blank" rel="noopener noreferrer">Kimi</a> ·
+                                <a href="https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&amp;tokenType=fineGrained" target="_blank" rel="noopener noreferrer">Hugging Face</a>.
                                 For Ollama, pull a model on the server (e.g. <code>ollama pull qwen3</code>) — no API key needed.
                             </p>
                             <p class="mt-3"><strong>Important:</strong> Your API key is like a password — keep it private and never share it. If it may be compromised, revoke it in the provider console and save a new one in RoleMule.</p>
@@ -718,7 +723,7 @@
                             <i class="fas fa-chevron-down"></i>
                         </div>
                         <div class="faq-answer">
-                            Yes. Both the Cover Letter and Resume tabs have a <strong>Regenerate</strong> button that will produce a fresh version using the same inputs. This is useful if the initial output missed the mark. Before regenerating, you can adjust the output style in <strong>Settings → Preferences</strong>: cover letter tone (professional, conversational, or enthusiastic) and resume advice style (concise or detailed). Regeneration is rate-limited to 5 times per hour per application.
+                            Yes. Both the Cover Letter and Resume tabs have a <strong>Regenerate</strong> button that will produce a fresh version using the same inputs. This is useful if the initial output missed the mark. Before regenerating, you can adjust the output style in <strong>Settings → Preferences</strong>: cover letter tone (professional, conversational, or enthusiastic) and resume advice style (concise or detailed). Regeneration is rate-limited to 5 times per hour per account.
                         </div>
                     </div>
                 </div>
@@ -741,6 +746,7 @@
                                 <li>The RoleMule icon will appear in your Chrome toolbar</li>
                             </ol>
                             <p class="mt-3"><strong>Note:</strong> Make sure you're logged into RoleMule in your browser — the extension uses your account for analysis and for form match.</p>
+                            <p class="mt-3"><strong>Self-hosted on a LAN or custom domain:</strong> open the extension popup and expand <strong>“Self-hosted server (LAN / custom domain)”</strong>, enter your server URL (for example <code>http://192.168.1.10:8000</code>), then sign in — the extension asks for permission to reach that host. Leave it empty to use the default local server.</p>
                         </div>
                     </div>
 
@@ -836,10 +842,10 @@
                         <div class="faq-answer">
                             <p>RoleMule enforces per-user rate limits to prevent accidental runaway usage of your AI provider quota. The error message will tell you exactly how long to wait before trying again.</p>
                             <ul>
-                                <li><strong>Job analyses:</strong> 10 per hour</li>
-                                <li><strong>Career Tools:</strong> 10 per hour</li>
-                                <li><strong>Cover Letter / Resume regeneration:</strong> 5 per hour per application</li>
-                                <li><strong>Interview Prep generation:</strong> 5 per hour</li>
+                                <li><strong>Job analyses:</strong> 30 per hour</li>
+                                <li><strong>Career Tools:</strong> 10 per hour per tool (Salary Coach: 5 per hour)</li>
+                                <li><strong>Cover Letter / Resume regeneration:</strong> 5 per hour per account (each kind)</li>
+                                <li><strong>Interview Prep generation:</strong> 5 per hour per account</li>
                                 <li><strong>CV Optimization:</strong> 10 runs per hour, 10 CV downloads per hour</li>
                                 <li><strong>Mock Session:</strong> 10 starts / hour, 40 turns / hour, 10 finishes / hour</li>
                                 <li><strong>Hiring Outreach:</strong> 5 generations / hour</li>
@@ -931,7 +937,7 @@
                         </div>
                         <div class="faq-answer">
                             <ol>
-                                <li>Go to <strong>Dashboard → Settings → Data Export</strong></li>
+                                <li>Go to <strong>Dashboard → Settings → Privacy → Export Your Data</strong></li>
                                 <li>Click <strong>Export My Data</strong></li>
                                 <li>A JSON file will be downloaded to your device</li>
                             </ol>

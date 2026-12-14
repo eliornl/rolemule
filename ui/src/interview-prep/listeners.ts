@@ -1,4 +1,5 @@
 import {
+  deleteInterviewPrep,
   generateInterviewPrep,
   regenerateInterviewPrep,
 } from './generate';
@@ -15,6 +16,9 @@ export function attachEventListeners(): void {
         break;
       case 'regenerate-interview-prep':
         void regenerateInterviewPrep();
+        break;
+      case 'delete-interview-prep':
+        void deleteInterviewPrep();
         break;
       case 'print-page':
         window.print();
