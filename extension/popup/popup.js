@@ -43,6 +43,31 @@ const JAA_LI_GUEST_PREFETCH_FILE = 'lib/linkedin-guest-prefetch.js';
  * @param {number} tabId
  * @returns {Promise<{ content: string, title: string, source?: string, diagnostics?: object, error?: string }>}
  */
+/**
+ * Ask for host permission for the tab origin (bounded wait, like the
+ * server-URL prompt in applyServerUrl). Returns true when granted.
+ * @param {number} tabId
+ * @returns {Promise<boolean>}
+ */
+async function ensureTabHostPermission(tabId) {
+  try {
+    const tabInfo = await chrome.tabs.get(tabId);
+    const url = tabInfo?.url || '';
+    if (!/^https?:\/\//.test(url)) return false;
+    const u = new URL(url);
+    const pattern = `${u.protocol}//${u.host}/*`;
+    if (await chrome.permissions.contains({ origins: [pattern] })) return true;
+    const granted = await Promise.race([
+      chrome.permissions.request({ origins: [pattern] }),
+      new Promise((resolve) => { setTimeout(() => resolve(false), 20000); }),
+    ]);
+    return !!granted;
+  } catch (e) {
+    console.warn('Tab host permission request failed:', e);
+    return false;
+  }
+}
+
 async function runExtractPageContent(tabId, options = {}) {
   let forceDiagnostics = !!options.forceDiagnostics;
   if (!forceDiagnostics) forceDiagnostics = IS_DEV;
@@ -69,35 +94,49 @@ async function runExtractPageContent(tabId, options = {}) {
     /* ignore — tab closed or no permission */
   }
 
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    files: [JAA_EXTRACT_FILE]
-  });
-  const [exec] = await chrome.scripting.executeScript({
-    target: { tabId },
-    func: async (diag) => {
-      try {
-        if (diag) window.__JAA_EXTRACT_DEBUG = true;
-      } catch (e) {
-        /* ignore */
-      }
-      const runAsync = window.__jaaExtractPageContentAsync;
-      if (typeof runAsync === 'function') {
-        return await runAsync();
-      }
-      const fn = window.__jaaExtractPageContent;
-      if (typeof fn !== 'function') {
-        return {
-          content: '',
-          title: document.title || '',
-          error: 'extractor_missing'
-        };
-      }
-      return fn();
-    },
-    args: [forceDiagnostics]
-  });
-  return exec.result;
+  const attemptExtract = async () => {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: [JAA_EXTRACT_FILE]
+    });
+    const [exec] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: async (diag) => {
+        try {
+          if (diag) window.__JAA_EXTRACT_DEBUG = true;
+        } catch (e) {
+          /* ignore */
+        }
+        const runAsync = window.__jaaExtractPageContentAsync;
+        if (typeof runAsync === 'function') {
+          return await runAsync();
+        }
+        const fn = window.__jaaExtractPageContent;
+        if (typeof fn !== 'function') {
+          return {
+            content: '',
+            title: document.title || '',
+            error: 'extractor_missing'
+          };
+        }
+        return fn();
+      },
+      args: [forceDiagnostics]
+    });
+    return exec.result;
+  };
+
+  try {
+    return await attemptExtract();
+  } catch (e) {
+    // No activeTab grant for this host (e.g. popup not opened from the
+    // toolbar action): request the optional host permission once, then
+    // retry — bounded so an unanswered prompt cannot hang extraction.
+    if (await ensureTabHostPermission(tabId)) {
+      return await attemptExtract();
+    }
+    throw e;
+  }
 }
 
 /**
