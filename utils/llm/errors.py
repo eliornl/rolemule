@@ -162,6 +162,45 @@ def _text_indicates_openai_quota(text: str) -> bool:
     return False
 
 
+_PROVIDER_LABELS = {
+    "gemini": "Gemini",
+    "openai": "OpenAI",
+    "anthropic": "Anthropic",
+    "ollama": "Ollama",
+    "deepseek": "DeepSeek",
+    "glm": "GLM",
+    "meta": "Meta",
+    "kimi": "Kimi",
+    "huggingface": "Hugging Face",
+}
+
+
+def _provider_label(provider: Optional[str]) -> str:
+    return _PROVIDER_LABELS.get(provider or "", "AI")
+
+
+_INVALID_KEY_MARKERS = (
+    "api_key_invalid",
+    "invalid_api_key",
+    "invalid api key",
+    "api key not valid",
+    "incorrect api key",
+)
+
+
+def _text_indicates_invalid_api_key(text: str) -> bool:
+    """True when the provider rejected the configured key itself.
+
+    Gemini reports this as 400 INVALID_ARGUMENT (reason API_KEY_INVALID),
+    which the status-code branches (401/403) miss — the raw upstream
+    payload then leaks into workflow error_messages verbatim.
+    """
+    if not text:
+        return False
+    lower = text.lower()
+    return any(marker in lower for marker in _INVALID_KEY_MARKERS)
+
+
 def _text_indicates_anthropic_quota(text: str) -> bool:
     """Return True if text looks like an Anthropic rate-limit / quota error."""
     if not text:
@@ -199,8 +238,8 @@ def user_facing_message_from_llm_exception(exc: BaseException) -> str:
     """
     Map an LLM/SDK exception to text safe for workflow error_messages and the dashboard.
 
-    Quota / rate-limit errors become a short, actionable message; everything else
-    returns str(exc).
+    Quota / rate-limit and invalid-key errors become short, actionable
+    messages; everything else returns str(exc).
     """
     combined = _exception_chain_text(exc)
     # Provider-specific markers first (avoid Gemini false positives on shared "429"+"quota")
@@ -210,6 +249,12 @@ def user_facing_message_from_llm_exception(exc: BaseException) -> str:
         return _ANTHROPIC_QUOTA_USER_MESSAGE
     if _text_indicates_gemini_quota_exhausted(combined):
         return _GEMINI_QUOTA_USER_MESSAGE
+    if _text_indicates_invalid_api_key(combined):
+        label = _provider_label(exc.provider if isinstance(exc, LLMError) else None)
+        return (
+            f"The {label} API key was rejected. "
+            "Check the key under Settings → AI Setup."
+        )
     if isinstance(exc, LLMError) and exc.status_code == 402:
         return (
             "The DeepSeek account balance is insufficient. "
@@ -234,17 +279,7 @@ def user_facing_message_from_llm_exception(exc: BaseException) -> str:
             "Try again later, check the plan and usage, or update the key."
         )
     if isinstance(exc, LLMError) and exc.status_code in (401, 403):
-        label = {
-            "gemini": "Gemini",
-            "openai": "OpenAI",
-            "anthropic": "Anthropic",
-            "ollama": "Ollama",
-            "deepseek": "DeepSeek",
-            "glm": "GLM",
-            "meta": "Meta",
-            "kimi": "Kimi",
-            "huggingface": "Hugging Face",
-        }.get(exc.provider or "", "AI")
+        label = _provider_label(exc.provider)
         return (
             f"The {label} API key was rejected. "
             "Check the key under Settings → AI Setup."

@@ -565,12 +565,15 @@ async def login_user(
         if not user_data.email or not user_data.password:
             raise validation_error("Email and password are required")
 
-        # Rate limit: 20 login attempts per hour per IP (skipped in TESTING for E2E/CI)
+        # Rate limit: 60 login attempts per hour per IP (skipped in TESTING for E2E/CI).
+        # Per-account lockout (5 failures/15 min) is the primary brute-force
+        # defense; the IP limiter is a backstop and must stay loose enough
+        # for shared-NAT users (many people behind one address).
         if not settings.testing:
             client_ip = request.client.host if request.client else "unknown"
             is_allowed, _remaining = await check_rate_limit(
                 identifier=f"login:{client_ip}",
-                limit=20,
+                limit=60,
                 window_seconds=3600,
             )
             if not is_allowed:
@@ -606,7 +609,7 @@ async def login_user(
                 structured_logger.log_account_lockout(user_data.email, LOCKOUT_DURATION)
                 raise APIError(
                     ErrorCode.AUTH_ACCOUNT_LOCKED,
-                    f"Account locked due to too many failed attempts. Try again in {LOCKOUT_DURATION // 60} minutes.",
+                    f"Account temporarily locked due to too many failed login attempts. Try again in {LOCKOUT_DURATION // 60} minutes.",
                     status_code=status.HTTP_423_LOCKED,
                     headers={"Retry-After": str(LOCKOUT_DURATION)},
                 )
@@ -629,7 +632,7 @@ async def login_user(
                 structured_logger.log_account_lockout(user_data.email, LOCKOUT_DURATION)
                 raise APIError(
                     ErrorCode.AUTH_ACCOUNT_LOCKED,
-                    f"Account locked due to too many failed attempts. Try again in {LOCKOUT_DURATION // 60} minutes.",
+                    f"Account temporarily locked due to too many failed login attempts. Try again in {LOCKOUT_DURATION // 60} minutes.",
                     status_code=status.HTTP_423_LOCKED,
                     headers={"Retry-After": str(LOCKOUT_DURATION)},
                 )

@@ -355,6 +355,9 @@ export function renderMainContent(
 
     const matchDegraded = Boolean(match['filtered'] || match['parse_error']);
     const rawAnalysis = strField(match['raw_analysis']);
+    const hasFitContent = Boolean(
+        verdict || overallScore || qualScore || prefScore || percentile !== undefined || uvp,
+    );
     let fitHtml = `
         ${matchDegraded ? `
         <div class="alert alert-warning d-flex align-items-center gap-2" role="status">
@@ -382,6 +385,7 @@ export function renderMainContent(
 
         <div class="content-section">
             <h2 class="section-title"><i class="fas fa-user-check"></i> Your Fit</h2>
+            ${hasFitContent || matchDegraded ? '' : '<div class="empty-state"><i class="fas fa-user-check"></i><p>Profile matching information not available.</p></div>'}
             ${verdict ? `
             <div class="match-card">
                 <div class="match-verdict">${escapeHtml(verdict)}</div>

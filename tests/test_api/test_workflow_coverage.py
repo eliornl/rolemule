@@ -2442,6 +2442,42 @@ class TestWorkflowFinalLineCoverage:
         assert any(item.job_title == "Listed" for item in out.sessions)
 
     @pytest.mark.asyncio
+    async def test_list_history_falls_back_to_application_row(self, wf_user_bundle):
+        # Failed-early sessions have no job_analysis; history must fall back
+        # to the JobApplication row seeded at workflow start.
+        uid, _, user_dict = wf_user_bundle
+        sid = str(uuid.uuid4())
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uid,
+                    workflow_status=WorkflowStatus.FAILED.value,
+                    job_analysis=None,
+                    job_input_data={},
+                    user_data={},
+                )
+            )
+            db.add(
+                JobApplication(
+                    id=uuid.uuid4(),
+                    user_id=uid,
+                    session_id=sid,
+                    job_title="Seeded Title",
+                    company_name="Seeded Co",
+                    status="processing",
+                )
+            )
+            await db.commit()
+        async with _NullSessionLocal() as db:
+            out = await list_workflow_history(
+                user_dict, db, page=1, per_page=10, status_filter="failed", sort="created_desc"
+            )
+        match = [item for item in out.sessions if item.session_id == sid]
+        assert match and match[0].job_title == "Seeded Title"
+        assert match[0].company_name == "Seeded Co"
+
+    @pytest.mark.asyncio
     async def test_update_job_application_duplicate_with_broadcast(self):
         uid = uuid.uuid4()
         sid = str(uuid.uuid4())

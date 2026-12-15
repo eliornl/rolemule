@@ -172,6 +172,12 @@ body {
             border-radius: var(--radius-xl);
             padding: 1.5rem;
         }
+.failed-analyses-section {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-xl);
+            padding: 1.5rem;
+        }
 .applications-section h4 { color: var(--text-primary); }
 .section-header {
             overflow: hidden;

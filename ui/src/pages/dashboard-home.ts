@@ -21,6 +21,8 @@ import type {
   ApplicationStatsResponse,
   ApplicationsListResponse,
   DashboardApplication,
+  WorkflowHistoryItem,
+  WorkflowHistoryResponse,
   WorkflowStatusResponse,
 } from '../shared/types';
 
@@ -320,6 +322,88 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
             const chunk = pageChunk || [];
             const html = chunk.map(renderCard).join('');
             if (html) list.insertAdjacentHTML('beforeend', html);
+        }
+    }
+
+    // =============================================================================
+    // RENDER — failed analyses (recoverable sessions hidden from the list)
+    // =============================================================================
+
+    function renderFailedCard(item: WorkflowHistoryItem): string {
+        const sessionId = String(item.session_id ?? '');
+        const safeId = escapeHtml(sessionId);
+        const createdAt = String(item.created_at ?? '');
+        const relTime = createdAt ? relativeTime(createdAt) : '';
+        const absTime = createdAt ? fullDate(createdAt) : '';
+        const titleHtml = item.job_title && !isPlaceholderJobTitle(item.job_title)
+            ? `<h6 class="application-title"><a class="card-title-link" dir="auto" href="/dashboard/application/${encodeURIComponent(sessionId)}">${escapeHtml(String(item.job_title))}</a></h6>`
+            : `<h6 class="application-title"><a class="card-title-link" dir="auto" href="/dashboard/application/${encodeURIComponent(sessionId)}">Job Application</a></h6>`;
+        const companyHtml = item.company_name && !isPlaceholderCompanyName(item.company_name)
+            ? `<div class="company-name">${escapeHtml(String(item.company_name))}</div>`
+            : `<div class="company-name">Unknown</div>`;
+        return `
+<div class="application-card border-status-failed" role="listitem">
+    <div class="card-layout">
+        <div class="card-left">
+            ${titleHtml}
+            ${companyHtml}
+            <div class="application-meta">
+                <span title="${escapeHtml(absTime)}"><i class="fas fa-calendar me-1" aria-hidden="true"></i>${escapeHtml(relTime)}</span>
+            </div>
+        </div>
+        <div class="card-right">
+            <div class="card-right-top">
+                ${aiStatusBadge('failed')}
+            </div>
+            <div class="card-right-bottom">
+                <a class="btn btn-outline-secondary btn-sm" href="/dashboard/application/${encodeURIComponent(sessionId)}">View</a>
+                <button type="button" class="btn btn-primary btn-sm" data-action="failed-resume" data-id="${safeId}">Resume</button>
+            </div>
+        </div>
+    </div>
+</div>`;
+    }
+
+    async function loadFailedAnalyses(): Promise<void> {
+        const section = document.getElementById('failedAnalysesSection');
+        const list = document.getElementById('failedAnalysesList');
+        if (!section || !list) return;
+        try {
+            const token = getAuthToken();
+            if (!token) return;
+            const response = await fetch(`${API_BASE}/workflow/history?status_filter=failed&per_page=10`, {
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            redirectIfUnauthorized(response);
+            if (!response.ok) return;
+            const data = (await response.json()) as WorkflowHistoryResponse;
+            const sessions = data.sessions || [];
+            if (!sessions.length) return;
+            list.innerHTML = sessions.map(renderFailedCard).join('');
+            section.classList.remove('is-hidden');
+        } catch {
+            // Non-critical: the failed-analyses section simply stays hidden.
+        }
+    }
+
+    async function resumeFailedAnalysis(sessionId: string): Promise<void> {
+        if (!sessionId) return;
+        try {
+            const token = getAuthToken();
+            if (!token) return;
+            const response = await fetch(`${API_BASE}/workflow/resume-failed/${encodeURIComponent(sessionId)}`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            redirectIfUnauthorized(response);
+            if (response.ok) {
+                window.location.href = `/dashboard/application/${encodeURIComponent(sessionId)}`;
+                return;
+            }
+            const errData = await response.json().catch(() => ({}));
+            notify(String(errData.message || errData.detail || 'Could not resume this analysis.'), 'error');
+        } catch {
+            notify('Could not resume this analysis. Please try again.', 'error');
         }
     }
 
@@ -1098,6 +1182,7 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                     });
                     break;
                 case 'bulk-delete':    bulkDelete();     break;
+                case 'failed-resume':  void resumeFailedAnalysis(actionEl.dataset['id'] || ''); break;
                 case 'logout':         e.preventDefault(); logout(); break;
             }
         });
@@ -1132,6 +1217,7 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
 
         // Initial load — use restored filters
         await loadApplications(true);
+        void loadFailedAnalyses();
 
         // After first render, scroll to saved position
         if (savedScrollY > 0) {

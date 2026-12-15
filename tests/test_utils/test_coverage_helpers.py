@@ -125,6 +125,26 @@ class TestUserFacingLlmMessage:
         msg = user_facing_message_from_llm_exception(exc)
         assert msg.startswith("The AI API key was rejected")
 
+    def test_gemini_400_api_key_invalid_maps_to_rejected_key(self) -> None:
+        # Gemini reports invalid keys as 400 INVALID_ARGUMENT (reason
+        # API_KEY_INVALID) — the status branches miss it and the raw
+        # provider payload used to leak into workflow error_messages.
+        raw = (
+            "Generate failed: 400 INVALID_ARGUMENT. {'error': {'code': 400, "
+            "'message': 'API key not valid. Please pass a valid API key.', "
+            "'status': 'INVALID_ARGUMENT', 'details': [{'reason': 'API_KEY_INVALID'}]}}"
+        )
+        exc = LLMError(raw, status_code=400, provider="gemini")
+        msg = user_facing_message_from_llm_exception(exc)
+        assert msg.startswith("The Gemini API key was rejected")
+        assert "INVALID_ARGUMENT" not in msg
+
+    def test_invalid_api_key_text_without_status(self) -> None:
+        msg = user_facing_message_from_llm_exception(
+            ValueError("Incorrect API key provided: sk-...")
+        )
+        assert msg.startswith("The AI API key was rejected")
+
     def test_404_model_unavailable(self) -> None:
         exc = LLMError("not found", status_code=404, provider="gemini")
         msg = user_facing_message_from_llm_exception(exc)

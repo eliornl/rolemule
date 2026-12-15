@@ -25,6 +25,25 @@ export interface ApplicationsListResponse {
   applications: DashboardApplication[];
 }
 
+export interface WorkflowHistoryItem {
+  session_id: string;
+  workflow_status: string;
+  current_phase?: string;
+  job_title?: string | null;
+  company_name?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface WorkflowHistoryResponse {
+  sessions: WorkflowHistoryItem[];
+  total: number;
+  page: number;
+  per_page: number;
+  has_next: boolean;
+  has_prev: boolean;
+}
+
 export interface ApplicationStatsResponse {
   total: number;
   applied: number;
