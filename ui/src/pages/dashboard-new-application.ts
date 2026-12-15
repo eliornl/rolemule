@@ -107,6 +107,7 @@ function handleFileUpload(file: File): void {
     return;
   }
   uploadedFile = file;
+  clearAlerts();
   showFileInfo(file);
 }
 
@@ -121,6 +122,7 @@ function showFileInfo(file: File): void {
 
 function removeFile(): void {
   uploadedFile = null;
+  clearAlerts();
   const fileInfo = document.getElementById('fileInfo');
   const fileInput = document.getElementById('fileInput') as HTMLInputElement | null;
   if (fileInfo) fileInfo.style.display = 'none';

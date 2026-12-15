@@ -688,11 +688,11 @@ async def get_application_download(
         file_content: str = await _generate_application_report(
             application.to_dict(), workflow_data, user_data
         )
-        job_title: str = (application.job_title or "Job").replace(" ", "_")
-        company_name: str = (application.company_name or "Company").replace(" ", "_")
+        job_title: str = (application.job_title or "Job").strip()
+        company_name: str = (application.company_name or "Company").strip()
 
-        job_title_clean: str = re.sub(r"[^a-zA-Z0-9]", "_", job_title)
-        company_name_clean: str = re.sub(r"[^a-zA-Z0-9]", "_", company_name)
+        job_title_clean: str = re.sub(r"[^a-zA-Z0-9]+", "_", job_title).strip("_")
+        company_name_clean: str = re.sub(r"[^a-zA-Z0-9]+", "_", company_name).strip("_")
         filename: str = f"{company_name_clean}_{job_title_clean}_Application.txt"
         headers: Dict[str, str] = {
             "Content-Disposition": f'attachment; filename="{filename}"',

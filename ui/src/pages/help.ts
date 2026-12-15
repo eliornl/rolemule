@@ -57,6 +57,12 @@ function filterFAQ(): void {
     category.classList.toggle('is-search-hidden', searchTerm.length > 0 && !hasVisibleItem);
   });
 
+  const noResults = document.getElementById('helpNoResults');
+  noResults?.classList.toggle(
+    'is-hidden',
+    !(searchTerm.length > 0 && visibleMatches.length === 0),
+  );
+
   if (visibleMatches.length > 0) {
     visibleMatches[0].scrollIntoView({ behavior: preferredScrollBehavior(), block: 'start' });
   }
