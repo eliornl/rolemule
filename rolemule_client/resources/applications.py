@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from typing import Any, Dict, Optional, Tuple
 
 from rolemule_client.constants import API_V1_PREFIX
@@ -21,7 +23,7 @@ class ApplicationsResource:
         self._prefix = f"{API_V1_PREFIX}/applications"
 
     def get(self, application_id: str) -> Dict[str, Any]:
-        return self._client.get_json(f"{self._prefix}/{application_id}")
+        return self._client.get_json(f"{self._prefix}/{quote(application_id, safe='')}")
 
     def list(
         self,
@@ -52,18 +54,18 @@ class ApplicationsResource:
 
     def update_status(self, application_id: str, new_status: str) -> Dict[str, Any]:
         return self._client.patch_json(
-            f"{self._prefix}/{application_id}/status",
+            f"{self._prefix}/{quote(application_id, safe='')}/status",
             json={"new_status": new_status},
         )
 
     def update_notes(self, application_id: str, notes: str) -> Dict[str, Any]:
         return self._client.patch_json(
-            f"{self._prefix}/{application_id}/notes",
+            f"{self._prefix}/{quote(application_id, safe='')}/notes",
             json={"notes": notes},
         )
 
     def delete(self, application_id: str) -> Dict[str, Any]:
-        return self._client.delete_json(f"{self._prefix}/{application_id}")
+        return self._client.delete_json(f"{self._prefix}/{quote(application_id, safe='')}")
 
     def download(self, application_id: str) -> Tuple[bytes, Dict[str, str]]:
-        return self._client.download_bytes(f"{self._prefix}/{application_id}/download")
+        return self._client.download_bytes(f"{self._prefix}/{quote(application_id, safe='')}/download")

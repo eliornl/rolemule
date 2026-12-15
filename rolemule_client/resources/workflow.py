@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from typing import Any, Dict, Optional
 
 from rolemule_client.constants import API_V1_PREFIX
@@ -62,10 +64,10 @@ class WorkflowResource:
         return self._client.post_form(path, data=data)
 
     def get_status(self, session_id: str) -> Dict[str, Any]:
-        return self._client.get_json(f"{self._prefix}/status/{session_id}")
+        return self._client.get_json(f"{self._prefix}/status/{quote(session_id, safe='')}")
 
     def get_results(self, session_id: str) -> Dict[str, Any]:
-        return self._client.get_json(f"{self._prefix}/results/{session_id}")
+        return self._client.get_json(f"{self._prefix}/results/{quote(session_id, safe='')}")
 
     def history(
         self,
@@ -83,19 +85,19 @@ class WorkflowResource:
         return self._client.get_json(f"{self._prefix}/history", params=params)
 
     def continue_workflow(self, session_id: str) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/continue/{session_id}", json={})
+        return self._client.post_json(f"{self._prefix}/continue/{quote(session_id, safe='')}", json={})
 
     def resume_failed_workflow(self, session_id: str) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/resume-failed/{session_id}", json={})
+        return self._client.post_json(f"{self._prefix}/resume-failed/{quote(session_id, safe='')}", json={})
 
     def generate_documents(self, session_id: str) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/generate-documents/{session_id}", json={})
+        return self._client.post_json(f"{self._prefix}/generate-documents/{quote(session_id, safe='')}", json={})
 
     def regenerate_cover_letter(self, session_id: str) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/regenerate-cover-letter/{session_id}", json={})
+        return self._client.post_json(f"{self._prefix}/regenerate-cover-letter/{quote(session_id, safe='')}", json={})
 
     def regenerate_resume(self, session_id: str) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/regenerate-resume/{session_id}", json={})
+        return self._client.post_json(f"{self._prefix}/regenerate-resume/{quote(session_id, safe='')}", json={})
 
     def generate_interview_prep(self, session_id: str) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/generate-interview-prep/{session_id}", json={})
+        return self._client.post_json(f"{self._prefix}/generate-interview-prep/{quote(session_id, safe='')}", json={})

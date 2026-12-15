@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -56,6 +57,10 @@ def build_context(
 
     fmt = output_format or cfg.default_format
     if fmt not in ("human", "json"):
+        print(
+            f"Warning: unknown output format {fmt!r} (expected 'human' or 'json'); using human.",
+            file=sys.stderr,
+        )
         fmt = "human"
 
     return CliContext(

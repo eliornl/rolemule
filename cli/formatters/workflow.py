@@ -47,6 +47,8 @@ def format_workflow_results(results: Dict[str, Any], section: str = "all") -> st
 
     if section in ("all", "fit"):
         pm = results.get("profile_matching") or {}
+        if not isinstance(pm, dict):
+            pm = {}
         score = _match_score(pm)
         fit_lines = ["## Fit Score"]
         if score is not None:
@@ -62,6 +64,8 @@ def format_workflow_results(results: Dict[str, Any], section: str = "all") -> st
 
     if section in ("all", "company"):
         cr = results.get("company_research") or {}
+        if not isinstance(cr, dict):
+            cr = {}
         if cr:
             company_lines = ["## Company Research"]
             name = cr.get("company_name") or cr.get("name")
@@ -74,13 +78,19 @@ def format_workflow_results(results: Dict[str, Any], section: str = "all") -> st
 
     if section in ("all", "cover-letter"):
         cl = results.get("cover_letter") or {}
+        if not isinstance(cl, dict):
+            cl = {}
         content = cl.get("content") or cl.get("cover_letter") or cl.get("body")
         if content:
             parts.append(f"## Cover Letter\n{content}")
 
     if section in ("all", "resume"):
         rr = results.get("resume_recommendations") or {}
+        if not isinstance(rr, dict):
+            rr = {}
         advice = rr.get("comprehensive_advice") or rr
+        if not isinstance(advice, dict):
+            advice = {}
         tips = advice.get("quick_wins") or advice.get("tips") or []
         resume_lines = ["## Resume Tips"]
         if isinstance(tips, list) and tips:

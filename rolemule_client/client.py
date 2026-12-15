@@ -59,6 +59,7 @@ class RoleMuleClient:
         files: Optional[Dict[str, Any]] = None,
         auth: bool = True,
         _allow_refresh: bool = True,
+        timeout: Optional[float] = None,
     ) -> httpx.Response:
         """
         Send an HTTP request to the API.
@@ -80,8 +81,9 @@ class RoleMuleClient:
             ApiClientError: On API error responses and connection failures
         """
         url = path if path.startswith("http") else f"{self.base_url}{path}"
+        effective_timeout = self.timeout if timeout is None else timeout
         try:
-            with httpx.Client(timeout=self.timeout) as client:
+            with httpx.Client(timeout=effective_timeout) as client:
                 response = client.request(
                     method,
                     url,
@@ -98,7 +100,7 @@ class RoleMuleClient:
             ) from exc
         except httpx.TimeoutException as exc:
             raise ApiClientError(
-                message=f"Request timed out after {self.timeout}s",
+                message=f"Request timed out after {effective_timeout}s",
                 status_code=0,
             ) from exc
         except httpx.HTTPError as exc:
@@ -133,6 +135,7 @@ class RoleMuleClient:
                         files=files,
                         auth=auth,
                         _allow_refresh=False,
+                        timeout=timeout,
                     )
             except ApiClientError:
                 # Refresh failed — fall through and raise the original 401 below.
@@ -146,7 +149,7 @@ class RoleMuleClient:
         except Exception:
             body = response.text
 
-        raise parse_error_response(response.status_code, body)
+        raise parse_error_response(response.status_code, body, headers=response.headers)
 
     @staticmethod
     def _json_body(response: httpx.Response) -> Any:
@@ -234,8 +237,12 @@ class RoleMuleClient:
         from pathlib import Path
 
         file = Path(file_path)
+        try:
+            file_bytes = file.read_bytes()
+        except OSError as exc:
+            raise ApiClientError(f"Cannot read file {file_path}: {exc.strerror or exc}") from exc
         files: Dict[str, Tuple[str, Any, str]] = {
-            field_name: (file.name, file.read_bytes(), "application/octet-stream"),
+            field_name: (file.name, file_bytes, "application/octet-stream"),
         }
         return self._json_body(
             self.request("POST", path, data=data, files=files, auth=auth)
@@ -263,7 +270,7 @@ class RoleMuleClient:
         """POST /api/v1/auth/refresh — requires a current JWT (not a PAT)."""
         if self.access_token and self.access_token.startswith(PAT_PREFIX):
             raise ApiClientError(
-                message="Personal access tokens do not refresh — create a new one: rolemule auth token create --save",
+                message="Personal access tokens do not refresh — create a new one: rolemule auth token create --save --name <label>",
                 status_code=401,
                 error_code="AUTH_1005",
                 exit_code=ExitCode.AUTH_OR_PROFILE,

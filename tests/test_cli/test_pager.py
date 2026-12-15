@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from unittest.mock import patch
 
 from cli.pager import maybe_page
@@ -24,5 +25,6 @@ def test_maybe_page_long_output_invokes_pager(capsys) -> None:
     with patch("cli.pager.os.get_terminal_size", return_value=type("S", (), {"lines": 24})()):
         with patch("cli.pager.shutil.which", return_value="/usr/bin/less"):
             with patch("cli.pager.subprocess.run") as run_mock:
-                maybe_page(text, no_pager=False)
+                with patch.object(sys.stdout, "isatty", return_value=True):
+                    maybe_page(text, no_pager=False)
     run_mock.assert_called_once()

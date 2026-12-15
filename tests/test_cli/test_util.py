@@ -45,13 +45,19 @@ def test_payload_from_file_rejects_non_object(tmp_path: Path) -> None:
 
 
 def test_require_confirm_blocks_without_flag() -> None:
+    from cli.context import CliContext
+
+    ctx = CliContext(base_url="http://localhost:8000")
     with pytest.raises(typer.Exit) as exc:
-        require_confirm(False, "delete everything")
+        require_confirm(ctx, False, "delete everything")
     assert exc.value.exit_code == int(ExitCode.ERROR)
 
 
 def test_require_confirm_passes_with_flag() -> None:
-    require_confirm(True, "delete everything")
+    from cli.context import CliContext
+
+    ctx = CliContext(base_url="http://localhost:8000")
+    require_confirm(ctx, True, "delete everything")
 
 
 def test_filename_from_headers_parses() -> None:

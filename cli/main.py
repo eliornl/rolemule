@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import logging
+import os
 from typing import Optional
 
 import typer
@@ -15,7 +17,7 @@ from cli.commands.applications import apps_app
 from cli.commands.auth import auth_app
 from cli.commands.config_cmd import config_app
 from cli.commands.cv import cv_app
-from cli.commands.doctor import doctor_app
+from cli.commands.doctor import doctor_run
 from cli.commands.extension import extension_app
 from cli.commands.interview import interview_app
 from cli.commands.profile import profile_app
@@ -27,7 +29,7 @@ from cli.context import build_context
 app = typer.Typer(
     name="rolemule",
     help="RoleMule CLI — manage job applications from your terminal.",
-    no_args_is_help=True,
+    invoke_without_command=True,
     add_completion=True,
 )
 
@@ -56,6 +58,9 @@ def main_callback(
     no_pager: bool = typer.Option(False, "--no-pager", help="Disable pager for long human output"),
 ) -> None:
     """RoleMule command-line interface."""
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
+        raise typer.Exit(code=0)
     ctx.obj = build_context(
         base_url=base_url,
         output_format=output_format,
@@ -64,18 +69,30 @@ def main_callback(
         no_color=no_color,
         no_pager=no_pager,
     )
+    if ctx.obj.no_color:
+        # Click strips ANSI when CLICOLOR=0 (honored by secho/echo color).
+        os.environ["CLICOLOR"] = "0"
+    if verbose:
+        logging.getLogger("rolemule_client").setLevel(logging.DEBUG)
+        logging.getLogger("cli").setLevel(logging.DEBUG)
 
 
 @app.command("version")
-def version_cmd() -> None:
+def version_cmd(ctx: typer.Context) -> None:
     """Print CLI version."""
-    typer.echo(__version__)
+    cli_ctx = ctx.obj
+    if cli_ctx is not None and getattr(cli_ctx, "output_format", "human") == "json":
+        import json as _json
+
+        typer.echo(_json.dumps({"version": __version__}))
+    else:
+        typer.echo(__version__)
 
 
 app.command("serve")(serve)
 
 
-app.add_typer(doctor_app, name="doctor")
+app.command("doctor")(doctor_run)
 app.add_typer(config_app, name="config")
 app.add_typer(auth_app, name="auth")
 app.add_typer(profile_app, name="profile")

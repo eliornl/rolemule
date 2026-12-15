@@ -118,10 +118,13 @@ def watch_workflow_session(
             if line:
                 typer.echo(line, err=True)
         else:
-            typer.echo(json.dumps(message, default=str), err=True)
+            # JSON events go to stdout so `> events.jsonl` captures them;
+            # human chatter stays on stderr.
+            typer.echo(json.dumps(message, default=str))
 
     handler = on_message or _default_handler
-    closed = {"done": False}
+    # Terminal outcome: "complete" | "gate" (exit 0) vs "error"/None (exit 1).
+    state: Dict[str, Optional[str]] = {"outcome": None}
 
     def on_data(_ws: Any, raw: str) -> None:
         try:
@@ -132,22 +135,46 @@ def watch_workflow_session(
             return
         if isinstance(payload, dict):
             handler(payload)
-            if payload.get("type") in terminal_types:
-                closed["done"] = True
+            msg_type = payload.get("type")
+            if msg_type in terminal_types:
+                if msg_type == "workflow_error":
+                    state["outcome"] = "error"
+                elif msg_type == "workflow_complete":
+                    state["outcome"] = "complete"
+                else:
+                    state["outcome"] = "gate"
                 _ws.close()
 
     def on_error(_ws: Any, error: Any) -> None:
-        typer.secho(f"WebSocket error: {error}", fg="red", err=True)
+        if not quiet:
+            typer.secho(f"WebSocket error: {error}", fg="red", err=True)
 
     def on_close(_ws: Any, _status: Any, _msg: Any) -> None:
-        closed["done"] = True
+        pass
 
-    ws = websocket.WebSocketApp(
-        ws_url,
-        on_message=on_data,
-        on_error=on_error,
-        on_close=on_close,
-    )
-    ws.run_forever()
-    if not closed["done"] and not quiet:
-        typer.echo("WebSocket connection closed.", err=True)
+    # Bounded reconnect on abnormal drop (no terminal event seen):
+    # server restart / network blip should not lose the watch session.
+    import time as _time
+
+    for attempt in range(4):
+        ws = websocket.WebSocketApp(
+            ws_url,
+            on_message=on_data,
+            on_error=on_error,
+            on_close=on_close,
+        )
+        try:
+            ws.run_forever()
+        except KeyboardInterrupt:
+            raise typer.Exit(code=130) from None
+        if state["outcome"] is not None:
+            break
+        if attempt < 3:
+            _time.sleep(min(2 ** attempt, 8))
+
+    if state["outcome"] == "error":
+        raise typer.Exit(code=int(ExitCode.ERROR))
+    if state["outcome"] is None:
+        if not quiet:
+            typer.echo("WebSocket connection closed.", err=True)
+        raise typer.Exit(code=int(ExitCode.ERROR))

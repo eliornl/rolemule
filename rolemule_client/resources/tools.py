@@ -24,19 +24,19 @@ class ToolsResource:
         return self._client.get_json(f"{self._prefix}/followup-stages")
 
     def thank_you(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/thank-you", json=payload)
+        return self._client.post_json(f"{self._prefix}/thank-you", json=payload, timeout=180.0)
 
     def followup(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/followup", json=payload)
+        return self._client.post_json(f"{self._prefix}/followup", json=payload, timeout=180.0)
 
     def salary_coach(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/salary-coach", json=payload)
+        return self._client.post_json(f"{self._prefix}/salary-coach", json=payload, timeout=180.0)
 
     def rejection_analysis(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/rejection-analysis", json=payload)
+        return self._client.post_json(f"{self._prefix}/rejection-analysis", json=payload, timeout=180.0)
 
     def reference_request(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/reference-request", json=payload)
+        return self._client.post_json(f"{self._prefix}/reference-request", json=payload, timeout=180.0)
 
     def job_comparison(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        return self._client.post_json(f"{self._prefix}/job-comparison", json=payload)
+        return self._client.post_json(f"{self._prefix}/job-comparison", json=payload, timeout=180.0)

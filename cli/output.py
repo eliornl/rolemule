@@ -66,13 +66,17 @@ def persist_auth_response(data: Dict[str, Any], email_hint: Optional[str] = None
         return
     user = data.get("user") or {}
     email = email_hint or user.get("email") or data.get("email")
-    save_credentials(
-        Credentials(
-            access_token=str(token),
-            email=str(email) if email else None,
-            saved_at=_now_iso(),
+    try:
+        save_credentials(
+            Credentials(
+                access_token=str(token),
+                email=str(email) if email else None,
+                saved_at=_now_iso(),
+            )
         )
-    )
+    except RuntimeError as exc:
+        typer.secho(f"Could not save credentials: {exc}", fg="red", err=True)
+        raise typer.Exit(code=int(ExitCode.CONFIG)) from exc
 
 
 def make_client(ctx: CliContext) -> RoleMuleClient:
@@ -80,13 +84,17 @@ def make_client(ctx: CliContext) -> RoleMuleClient:
 
     def _on_refresh(token: str) -> None:
         existing = load_credentials()
-        save_credentials(
-            Credentials(
-                access_token=token,
-                email=existing.email if existing else (ctx.credentials.email if ctx.credentials else None),
-                saved_at=_now_iso(),
+        try:
+            save_credentials(
+                Credentials(
+                    access_token=token,
+                    email=existing.email if existing else (ctx.credentials.email if ctx.credentials else None),
+                    saved_at=_now_iso(),
+                )
             )
-        )
+        except RuntimeError as exc:
+            # Refreshed token still works this session; warn but don't crash.
+            typer.secho(f"Warning: could not persist refreshed token: {exc}", fg="yellow", err=True)
 
     return RoleMuleClient(
         ctx.base_url,

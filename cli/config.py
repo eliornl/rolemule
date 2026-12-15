@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -95,7 +96,10 @@ def credentials_path() -> Path:
 def ensure_config_dir() -> Path:
     """Create config directory if missing."""
     path = config_dir()
-    path.mkdir(parents=True, exist_ok=True)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise RuntimeError(f"Cannot create config directory {path}: {exc.strerror or exc}") from exc
     return path
 
 
@@ -122,10 +126,12 @@ def load_config() -> CliConfig:
             base_url=str(server.get("base_url") or DEFAULT_BASE_URL).rstrip("/"),
             default_format=str(output.get("default_format") or "human"),
             color=bool(output.get("color", True)),
-            poll_interval_seconds=int(cli.get("poll_interval_seconds") or DEFAULT_POLL_INTERVAL),
-            poll_timeout_seconds=int(cli.get("poll_timeout_seconds") or DEFAULT_POLL_TIMEOUT),
+            poll_interval_seconds=max(1, int(cli.get("poll_interval_seconds") or DEFAULT_POLL_INTERVAL)),
+            poll_timeout_seconds=max(1, int(cli.get("poll_timeout_seconds") or DEFAULT_POLL_TIMEOUT)),
         )
-    except (ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError, AttributeError, OSError):
+        # Unreadable config (e.g. permissions) must not crash every command.
+        print(f"Warning: could not read config ({path}); using defaults.", file=sys.stderr)
         return CliConfig()
 
 
@@ -146,8 +152,11 @@ def save_config(cfg: CliConfig) -> None:
             "poll_timeout_seconds": cfg.poll_timeout_seconds,
         },
     }
-    with config_path().open("wb") as fh:
-        tomli_w.dump(payload, fh)
+    try:
+        with config_path().open("wb") as fh:
+            tomli_w.dump(payload, fh)
+    except OSError as exc:
+        raise RuntimeError(f"Cannot write config ({config_path()}): {exc.strerror or exc}") from exc
 
 
 def load_credentials() -> Optional[Credentials]:
@@ -164,7 +173,8 @@ def load_credentials() -> Optional[Credentials]:
         with path.open(encoding="utf-8") as fh:
             data = json.load(fh)
         return Credentials.from_dict(data)
-    except (ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError, AttributeError, OSError):
+        print(f"Warning: could not read credentials ({path}); treating as logged out.", file=sys.stderr)
         return None
 
 
@@ -173,10 +183,13 @@ def save_credentials(creds: Credentials) -> None:
     ensure_config_dir()
     path = credentials_path()
     payload = json.dumps(creds.to_dict(), indent=2) + "\n"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(payload)
-    path.chmod(0o600)  # covers a pre-existing file created with wider modes
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+        path.chmod(0o600)  # covers a pre-existing file created with wider modes
+    except OSError as exc:
+        raise RuntimeError(f"Cannot save credentials ({path}): {exc.strerror or exc}") from exc
 
 
 def clear_credentials() -> None:

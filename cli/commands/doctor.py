@@ -29,7 +29,6 @@ def _check(path: str, ok: bool, detail: str = "") -> Dict[str, Any]:
     return {"check": path, "ok": ok, "detail": detail}
 
 
-@doctor_app.callback(invoke_without_command=True)
 def doctor_run(ctx: typer.Context) -> None:
     """
     Verify RoleMule server reachability, config files, and token (if saved).
@@ -44,7 +43,17 @@ def doctor_run(ctx: typer.Context) -> None:
     results.append(_check("config_dir", cdir.is_dir(), str(cdir)))
 
     cfg_file = config_path()
-    results.append(_check("config_file", True, str(cfg_file) + (" (using defaults)" if not cfg_file.is_file() else "")))
+    if not cfg_file.is_file():
+        results.append(_check("config_file", True, str(cfg_file) + " (using defaults)"))
+    else:
+        try:
+            import tomllib
+
+            with cfg_file.open("rb") as _fh:
+                tomllib.load(_fh)
+            results.append(_check("config_file", True, str(cfg_file)))
+        except Exception as _exc:
+            results.append(_check("config_file", False, f"{cfg_file} is corrupt: {_exc}"))
 
     cred_file = credentials_path()
     if cred_file.is_file():
@@ -91,7 +100,7 @@ def doctor_run(ctx: typer.Context) -> None:
                     _check(
                         "pat_refresh",
                         True,
-                        "PAT cannot be refreshed — use: rolemule auth token create --save",
+                        "PAT cannot be refreshed — use: rolemule auth token create --save --name <label>",
                     )
                 )
                 try:
@@ -132,7 +141,7 @@ def doctor_run(ctx: typer.Context) -> None:
         except ApiClientError as exc:
             detail = str(exc)
             if token_kind == "pat":
-                detail += " — create a new PAT: rolemule auth token create --save"
+                detail += " — create a new PAT: rolemule auth token create --save --name <label>"
             results.append(_check("auth_token", False, detail))
     elif not cli_ctx.quiet:
         results.append(_check("auth_token", True, "skipped (not logged in)"))

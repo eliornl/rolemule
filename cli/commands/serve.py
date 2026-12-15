@@ -30,24 +30,33 @@ def run_server(
     import main as server_main
     import uvicorn
 
-    uvicorn.run(
-        server_main.app,
-        host=host if host is not None else server_main.settings.host,
-        port=port if port is not None else server_main.settings.port,
-        # Single worker: SQLite + in-process cache/locks (see docs/SELF_HOSTING.md).
-        workers=1,
-        log_level=server_main.settings.log_level.lower(),
-        access_log=False,
-        log_config=None,
-    )
+    try:
+        uvicorn.run(
+            server_main.app,
+            host=host if host is not None else server_main.settings.host,
+            port=port if port is not None else server_main.settings.port,
+            # Single worker: SQLite + in-process cache/locks (see docs/SELF_HOSTING.md).
+            workers=1,
+            log_level=server_main.settings.log_level.lower(),
+            access_log=False,
+            log_config=None,
+        )
+    except OSError as exc:
+        typer.secho(f"Cannot start server: {exc.strerror or exc}", fg="red", err=True)
+        raise typer.Exit(code=1) from exc
 
 
 def serve(
     host: Optional[str] = typer.Option(None, "--host", help="Bind host (default: 127.0.0.1)."),
-    port: Optional[int] = typer.Option(None, "--port", help="Bind port (default: 8000)."),
+    port: Optional[int] = typer.Option(None, "--port", min=1, max=65535, help="Bind port (default: 8000)."),
     data_dir: Optional[Path] = typer.Option(
-        None, "--data-dir", help="Data directory for DB/secrets (default: ./data)."
+        None,
+        "--data-dir",
+        help="Data directory for DB/secrets (default: ./data). "
+        "An explicit DATABASE_URL process env var overrides the DB path only.",
     ),
 ) -> None:
-    """Start the RoleMule web server at http://127.0.0.1:8000."""
+    """Start the RoleMule web server (default http://127.0.0.1:8000)."""
+    if host is not None and not host.strip():
+        raise typer.BadParameter("--host cannot be empty")
     run_server(host=host, port=port, data_dir=data_dir)

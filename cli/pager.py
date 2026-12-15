@@ -24,7 +24,7 @@ def maybe_page(text: str, *, no_pager: bool = False, quiet: bool = False) -> Non
         no_pager: Skip pager even for long output
         quiet: Plain write (never spawn a pager in quiet mode)
     """
-    if no_pager or quiet or not text:
+    if no_pager or quiet or not text or not sys.stdout.isatty():
         sys.stdout.write(text)
         if not text.endswith("\n"):
             sys.stdout.write("\n")
@@ -44,6 +44,11 @@ def maybe_page(text: str, *, no_pager: bool = False, quiet: bool = False) -> Non
 
     pager_cmd = os.environ.get("ROLEMULE_PAGER") or os.environ.get("PAGER") or "less"
     parts = pager_cmd.split()
+    if not parts:
+        sys.stdout.write(text)
+        if not text.endswith("\n"):
+            sys.stdout.write("\n")
+        return
     executable = parts[0]
     if executable == "cat" or shutil.which(executable) is None:
         sys.stdout.write(text)

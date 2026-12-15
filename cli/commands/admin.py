@@ -63,7 +63,7 @@ def maintenance_on(
 ) -> None:
     """Enable maintenance mode."""
     cli_ctx: CliContext = ctx.obj
-    require_confirm(confirm, "enable maintenance mode")
+    require_confirm(cli_ctx, confirm, "enable maintenance mode")
 
     def _enable(client):
         return client.admin.set_maintenance(
@@ -82,7 +82,7 @@ def maintenance_off(
 ) -> None:
     """Disable maintenance mode."""
     cli_ctx: CliContext = ctx.obj
-    require_confirm(confirm, "disable maintenance mode")
+    require_confirm(cli_ctx, confirm, "disable maintenance mode")
     _run_admin(cli_ctx, lambda c: c.admin.clear_maintenance())
 
 

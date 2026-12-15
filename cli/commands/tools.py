@@ -9,10 +9,10 @@ from typing import Any, Callable, Dict, List, Optional
 
 import typer
 
-from rolemule_client.errors import ApiClientError
+from rolemule_client.errors import ApiClientError, ExitCode
 from cli.context import CliContext
 from cli.formatters.tools import format_tool_result
-from cli.output import emit, emit_workflow_error, require_client
+from cli.output import emit, emit_error, emit_workflow_error, require_client
 from cli.tool_schemas import TOOL_SCHEMAS
 from cli.util import payload_from_file
 
@@ -145,11 +145,14 @@ def thank_you(
 def followup(
     ctx: typer.Context,
     file: Optional[str] = typer.Option(None, "--file", "-f", help="JSON request file (or - for stdin)"),
-    stage: Optional[str] = typer.Option(None, "--stage", help="Follow-up stage (see followup-stages)"),
+    stage: Optional[str] = typer.Option(
+        None, "--stage",
+        help="Follow-up stage: after_application|after_phone_screen|after_interview|after_final_round|no_response|after_rejection|after_offer",
+    ),
     company: Optional[str] = typer.Option(None, "--company", help="Company name"),
     title: Optional[str] = typer.Option(None, "--title", help="Job title"),
     contact: Optional[str] = typer.Option(None, "--contact", help="Contact name"),
-    days: Optional[int] = typer.Option(None, "--days", help="Days since last contact"),
+    days: Optional[int] = typer.Option(None, "--days", min=0, max=365, help="Days since last contact"),
 ) -> None:
     """Generate a follow-up email for an application stage."""
     cli_ctx: CliContext = ctx.obj
@@ -216,12 +219,22 @@ def salary_coach(
 def rejection_analysis(
     ctx: typer.Context,
     file: Optional[str] = typer.Option(None, "--file", "-f", help="JSON request file (or - for stdin)"),
-    email: Optional[str] = typer.Option(None, "--email", help="Rejection email text"),
+    email: Optional[str] = typer.Option(None, "--email", help="Rejection email text (min 10 chars)"),
     title: Optional[str] = typer.Option(None, "--title", help="Job title"),
     company: Optional[str] = typer.Option(None, "--company", help="Company name"),
 ) -> None:
     """Analyze a rejection email and suggest improvements."""
     cli_ctx: CliContext = ctx.obj
+
+    if email is not None and len(email.strip()) < 10:
+        emit_error(
+            cli_ctx,
+            ApiClientError(
+                "Rejection email must be at least 10 characters.",
+                status_code=400,
+                exit_code=ExitCode.ERROR,
+            ),
+        )
 
     def _build() -> Dict[str, Any]:
         if not email:

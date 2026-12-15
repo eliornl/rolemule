@@ -159,7 +159,11 @@ def cv_download(
     if out is None:
         out = Path(filename)
 
-    out.write_bytes(content)
+    try:
+        out.write_bytes(content)
+    except OSError as exc:
+        typer.secho(f"Cannot write {out}: {exc.strerror or exc}", fg="red", err=True)
+        raise typer.Exit(code=1) from exc
     emit(cli_ctx, {"saved_to": str(out), "size_bytes": len(content)}, human=f"Saved to {out}")
 
 
@@ -170,8 +174,8 @@ def cv_clear(
     confirm: bool = typer.Option(False, "--confirm", help="Confirm clearing results"),
 ) -> None:
     """Clear CV optimization results for a session."""
-    require_confirm(confirm, "clear CV optimization results")
     cli_ctx: CliContext = ctx.obj
+    require_confirm(cli_ctx, confirm, "clear CV optimization results")
     client = require_client(cli_ctx)
     try:
         client.cv_optimizer.clear(session_id)

@@ -27,7 +27,7 @@ def load_json_file(path: str) -> Any:
     """
     try:
         raw = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise typer.BadParameter(f"Cannot read {path}: {exc.strerror or exc}") from exc
     try:
         return json.loads(raw)
@@ -50,14 +50,27 @@ def payload_from_file(
         return {wrapper_key: data}
     if not isinstance(data, dict):
         raise typer.BadParameter("JSON file must contain an object (or array with --wrap)")
+    if wrapper_key and wrapper_key not in data:
+        raise typer.BadParameter(
+            f"JSON file must contain a '{wrapper_key}' key (or be an array)"
+        )
     return data
 
 
-def require_confirm(confirm: bool, action: str) -> None:
+def require_confirm(cli_ctx: Any, confirm: bool, action: str) -> None:
     """Exit unless --confirm was passed for destructive operations."""
     if not confirm:
-        typer.secho(f"Add --confirm to {action}.", fg="red", err=True)
-        raise typer.Exit(code=int(ExitCode.ERROR))
+        from cli.output import emit_error
+        from rolemule_client.errors import ApiClientError
+
+        emit_error(
+            cli_ctx,
+            ApiClientError(
+                f"Add --confirm to {action}.",
+                status_code=400,
+                exit_code=ExitCode.ERROR,
+            ),
+        )
 
 
 def filename_from_headers(headers: Dict[str, str], default: str) -> str:

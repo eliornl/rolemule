@@ -25,10 +25,15 @@ apps_app = typer.Typer(help="List and manage job applications.")
 
 
 def _read_notes_text(text: Optional[str], file: Optional[str]) -> str:
+    if text is not None and file:
+        raise typer.BadParameter("Provide notes TEXT or --file, not both")
     if file:
         if file == "-":
             return sys.stdin.read()
-        return Path(file).read_text(encoding="utf-8")
+        try:
+            return Path(file).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise typer.BadParameter(f"Cannot read {file}: {exc.strerror or exc}") from exc
     if text is not None:
         return text
     raise typer.BadParameter("Provide notes TEXT or --file")
@@ -42,7 +47,7 @@ def apps_list(
     company: Optional[str] = typer.Option(None, "--company", help="Partial company match"),
     days: Optional[int] = typer.Option(None, "--days", min=1, max=365, help="Last N days"),
     sort: Optional[str] = typer.Option(None, "--sort", help="Sort order"),
-    page: int = typer.Option(1, "--page", min=1),
+    page: int = typer.Option(1, "--page", min=1, max=10000),
     per_page: int = typer.Option(20, "--per-page", min=1, max=100),
 ) -> None:
     """List applications with optional filters."""
@@ -106,7 +111,7 @@ def apps_stats(ctx: typer.Context) -> None:
 def apps_status(
     ctx: typer.Context,
     application_id: str = typer.Argument(..., help="Application UUID"),
-    new_status: str = typer.Argument(..., help="New status value"),
+    new_status: str = typer.Argument(..., help="New status: applied|interview|accepted|rejected|completed"),
 ) -> None:
     """Update an application's tracking status."""
     cli_ctx: CliContext = ctx.obj
@@ -148,8 +153,8 @@ def apps_delete(
     confirm: bool = typer.Option(False, "--confirm", help="Confirm deletion"),
 ) -> None:
     """Delete an application (soft delete)."""
-    require_confirm(confirm, "delete this application")
     cli_ctx: CliContext = ctx.obj
+    require_confirm(cli_ctx, confirm, "delete this application")
     client = require_client(cli_ctx)
     try:
         data = client.applications.delete(application_id)
@@ -176,5 +181,9 @@ def apps_download(
     if out is None:
         out = Path(filename)
 
-    out.write_bytes(content)
+    try:
+        out.write_bytes(content)
+    except OSError as exc:
+        typer.secho(f"Cannot write {out}: {exc.strerror or exc}", fg="red", err=True)
+        raise typer.Exit(code=1) from exc
     emit(cli_ctx, {"saved_to": str(out), "size_bytes": len(content)}, human=f"Saved to {out}")

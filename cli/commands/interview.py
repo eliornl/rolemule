@@ -134,8 +134,8 @@ def interview_delete(
     confirm: bool = typer.Option(False, "--confirm", help="Confirm deletion"),
 ) -> None:
     """Delete interview prep for a session."""
-    require_confirm(confirm, "delete interview prep")
     cli_ctx: CliContext = ctx.obj
+    require_confirm(cli_ctx, confirm, "delete interview prep")
     client = require_client(cli_ctx)
     try:
         client.interview_prep.delete(session_id)

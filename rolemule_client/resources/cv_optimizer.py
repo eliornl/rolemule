@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from typing import Any, Dict, Optional, Tuple
 
 from rolemule_client.constants import API_V1_PREFIX
@@ -32,16 +34,16 @@ class CvOptimizerResource:
             body["max_iterations"] = max_iterations
         if score_threshold is not None:
             body["score_threshold"] = score_threshold
-        return self._client.post_json(f"{self._prefix}/{session_id}/start", json=body)
+        return self._client.post_json(f"{self._prefix}/{quote(session_id, safe='')}/start", json=body)
 
     def show(self, session_id: str) -> Dict[str, Any]:
-        return self._client.get_json(f"{self._prefix}/{session_id}")
+        return self._client.get_json(f"{self._prefix}/{quote(session_id, safe='')}")
 
     def status(self, session_id: str) -> Dict[str, Any]:
-        return self._client.get_json(f"{self._prefix}/{session_id}/status")
+        return self._client.get_json(f"{self._prefix}/{quote(session_id, safe='')}/status")
 
     def download_cv(self, session_id: str) -> Tuple[bytes, Dict[str, str]]:
-        return self._client.download_bytes(f"{self._prefix}/{session_id}/download-cv")
+        return self._client.download_bytes(f"{self._prefix}/{quote(session_id, safe='')}/download-cv")
 
     def clear(self, session_id: str) -> None:
-        self._client.delete_json(f"{self._prefix}/{session_id}")
+        self._client.delete_json(f"{self._prefix}/{quote(session_id, safe='')}")

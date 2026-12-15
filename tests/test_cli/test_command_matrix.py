@@ -173,7 +173,7 @@ COMMAND_CASES: list[CommandCase] = [
     ),
     CommandCase(
         "profile-workflow-prefs-set",
-        ("profile", "workflow-preferences", "set", "--gate-threshold", "60"),
+        ("profile", "workflow-preferences", "set", "--gate-threshold", "0.6"),
         "cli.commands.profile.require_client",
     ),
     CommandCase("workflow-status", ("workflow", "status", "sess-1"), "cli.commands.workflow.require_client"),

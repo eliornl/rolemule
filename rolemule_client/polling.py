@@ -7,6 +7,29 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, Dict, Optional
 
+from rolemule_client.errors import ApiClientError
+
+_MAX_CONSECUTIVE_TRANSPORT_FAILURES = 3
+
+
+def _call_status(get_status: Callable[[], Dict[str, Any]], failures: list) -> Optional[Dict[str, Any]]:
+    """Call get_status, tolerating transient transport failures.
+
+    Returns None for a tolerated failure (caller keeps polling); after
+    _MAX_CONSECUTIVE_TRANSPORT_FAILURES in a row, re-raises so callers'
+    timeout handling can surface a clean error with session context
+    instead of a raw traceback.
+    """
+    try:
+        result = get_status()
+    except ApiClientError:
+        failures[0] += 1
+        if failures[0] > _MAX_CONSECUTIVE_TRANSPORT_FAILURES:
+            raise
+        return None
+    failures[0] = 0
+    return result
+
 
 WORKFLOW_STOP_STATUSES = frozenset(
     {
@@ -44,13 +67,17 @@ def wait_for_terminal_status(
 
     Stop states: awaiting_confirmation, analysis_complete, completed, failed.
     """
+    interval_seconds = max(0.1, interval_seconds)
     deadline = time.monotonic() + timeout_seconds
     last: Dict[str, Any] = {}
+    failures = [0]
 
     while True:
-        last = get_status()
-        if on_progress:
-            on_progress(last)
+        result = _call_status(get_status, failures)
+        if result is not None:
+            last = result
+            if on_progress:
+                on_progress(last)
 
         status = last.get("status")
         if status in WORKFLOW_STOP_STATUSES:
@@ -90,13 +117,20 @@ def wait_for_interview_prep(
     on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     """Poll until interview prep exists and generation is no longer in progress."""
+    interval_seconds = max(0.1, interval_seconds)
     deadline = time.monotonic() + timeout_seconds
     last: Dict[str, Any] = {}
+    failures = [0]
 
     while True:
-        last = get_status()
-        if on_progress:
-            on_progress(last)
+        result = _call_status(get_status, failures)
+        if result is not None:
+            last = result
+            if on_progress:
+                on_progress(last)
+        elif last:
+            # transport hiccup: keep prior state, keep polling until deadline
+            pass
 
         if last.get("has_interview_prep") and not last.get("is_generating"):
             return last
@@ -139,13 +173,17 @@ def wait_for_cv_optimization(
     on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     """Poll until CV optimization has a result and is no longer running."""
+    interval_seconds = max(0.1, interval_seconds)
     deadline = time.monotonic() + timeout_seconds
     last: Dict[str, Any] = {}
+    failures = [0]
 
     while True:
-        last = get_status()
-        if on_progress:
-            on_progress(last)
+        result = _call_status(get_status, failures)
+        if result is not None:
+            last = result
+            if on_progress:
+                on_progress(last)
 
         if last.get("has_result") and not last.get("is_running"):
             return last

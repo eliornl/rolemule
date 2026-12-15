@@ -20,7 +20,9 @@ from cli.util import filename_from_headers, payload_from_file, require_confirm
 profile_app = typer.Typer(help="Profile, resume, API key, and account settings.")
 set_app = typer.Typer(help="Update profile sections.")
 resume_app = typer.Typer(help="Resume file management.")
-api_key_app = typer.Typer(help="Bring-your-own LLM API key (Gemini / OpenAI / Anthropic).")
+api_key_app = typer.Typer(
+    help="Bring-your-own LLM API key (Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face)."
+)
 workflow_prefs_app = typer.Typer(help="Workflow agent preferences.")
 
 profile_app.add_typer(set_app, name="set")
@@ -43,16 +45,18 @@ def _require_tty_for_secret(action: str) -> None:
         raise typer.Exit(code=int(ExitCode.ERROR))
 
 
-def _normalize_provider(provider: str) -> str:
+def _normalize_provider(cli_ctx: CliContext, provider: str) -> str:
     """Validate/normalize a BYOK provider or exit(1) with a clean message."""
     normalized = provider.strip().lower()
     if normalized not in _API_KEY_PROVIDERS:
-        typer.secho(
-            f"Provider must be one of: {', '.join(_API_KEY_PROVIDERS)} (Ollama needs no key).",
-            fg="red",
-            err=True,
+        emit_error(
+            cli_ctx,
+            ApiClientError(
+                f"Provider must be one of: {', '.join(_API_KEY_PROVIDERS)} (Ollama needs no key).",
+                status_code=400,
+                exit_code=ExitCode.ERROR,
+            ),
         )
-        raise typer.Exit(code=int(ExitCode.ERROR))
     return normalized
 
 
@@ -92,7 +96,7 @@ def set_basic_info(
     state: Optional[str] = typer.Option(None, "--state"),
     country: Optional[str] = typer.Option(None, "--country"),
     title: Optional[str] = typer.Option(None, "--title", help="Professional title"),
-    years: Optional[int] = typer.Option(None, "--years", help="Years of experience"),
+    years: Optional[int] = typer.Option(None, "--years", min=0, max=70, help="Years of experience"),
     summary: Optional[str] = typer.Option(None, "--summary"),
     student: bool = typer.Option(False, "--student", help="Currently a student"),
     phone: Optional[str] = typer.Option(None, "--phone"),
@@ -104,6 +108,18 @@ def set_basic_info(
     cli_ctx: CliContext = ctx.obj
 
     if file:
+        if any(
+            v is not None
+            for v in (city, state, country, title, years, summary, phone, linkedin, github, portfolio)
+        ) or student:
+            emit_error(
+                cli_ctx,
+                ApiClientError(
+                    "Provide --file or individual flags, not both.",
+                    status_code=400,
+                    exit_code=ExitCode.ERROR,
+                ),
+            )
         payload = payload_from_file(file)
     else:
         missing = [
@@ -119,12 +135,14 @@ def set_basic_info(
             if val is None or (isinstance(val, str) and not val.strip())
         ]
         if missing:
-            typer.secho(
-                f"Missing required flags: {', '.join(missing)} (or use --file)",
-                fg="red",
-                err=True,
+            emit_error(
+                cli_ctx,
+                ApiClientError(
+                    f"Missing required flags: {', '.join(missing)} (or use --file)",
+                    status_code=400,
+                    exit_code=ExitCode.ERROR,
+                ),
             )
-            raise typer.Exit(code=int(ExitCode.ERROR))
         payload = {
             "city": city,
             "state": state,
@@ -222,7 +240,7 @@ def set_preferences(
 @resume_app.command("upload")
 def resume_upload(
     ctx: typer.Context,
-    file: Path = typer.Argument(..., exists=True, readable=True, help="Resume file (.pdf, .docx, .txt)"),
+    file: Path = typer.Argument(..., exists=True, readable=True, dir_okay=False, help="Resume file (.pdf, .docx, .txt)"),
 ) -> None:
     """Upload and parse a resume file."""
     cli_ctx: CliContext = ctx.obj
@@ -241,6 +259,9 @@ def resume_show(
 ) -> None:
     """Download the stored resume file."""
     cli_ctx: CliContext = ctx.obj
+    if out is None and cli_ctx.output_format != "json":
+        typer.secho("Specify --out to save the resume file.", fg="red", err=True)
+        raise typer.Exit(code=int(ExitCode.ERROR))
     client = require_client(cli_ctx)
     try:
         content, headers = client.profile.download_resume()
@@ -262,7 +283,11 @@ def resume_show(
         typer.secho("Specify --out to save the resume file.", fg="red", err=True)
         raise typer.Exit(code=int(ExitCode.ERROR))
 
-    out.write_bytes(content)
+    try:
+        out.write_bytes(content)
+    except OSError as exc:
+        typer.secho(f"Cannot write {out}: {exc.strerror or exc}", fg="red", err=True)
+        raise typer.Exit(code=1) from exc
     emit(cli_ctx, {"saved_to": str(out), "size_bytes": len(content)}, human=f"Saved to {out}")
 
 
@@ -272,7 +297,8 @@ def resume_delete(
     confirm: bool = typer.Option(False, "--confirm", help="Confirm deletion"),
 ) -> None:
     """Delete the stored resume file."""
-    require_confirm(confirm, "delete your resume")
+    cli_ctx: CliContext = ctx.obj
+    require_confirm(cli_ctx, confirm, "delete your resume")
     _run(ctx, lambda c: c.profile.delete_resume())
 
 
@@ -316,7 +342,7 @@ def api_key_set(
 ) -> None:
     """Save a BYOK API key for a provider (also sets preferred_provider)."""
     cli_ctx: CliContext = ctx.obj
-    provider_norm = _normalize_provider(provider)
+    provider_norm = _normalize_provider(cli_ctx, provider)
     # TTY only required when prompting; --api-key keeps the command scriptable.
     if api_key is None:
         _require_tty_for_secret("api-key set")
@@ -344,8 +370,9 @@ def api_key_delete(
     confirm: bool = typer.Option(False, "--confirm", help="Confirm deletion"),
 ) -> None:
     """Remove the stored API key for a provider."""
-    require_confirm(confirm, "delete your API key")
-    provider_norm = _normalize_provider(provider)
+    cli_ctx: CliContext = ctx.obj
+    require_confirm(cli_ctx, confirm, "delete your API key")
+    provider_norm = _normalize_provider(cli_ctx, provider)
     _run(ctx, lambda c: c.profile.api_key_delete(provider=provider_norm))
 
 
@@ -363,7 +390,7 @@ def api_key_validate(
 ) -> None:
     """Validate an API key without saving it."""
     cli_ctx: CliContext = ctx.obj
-    provider_norm = _normalize_provider(provider)
+    provider_norm = _normalize_provider(cli_ctx, provider)
     if api_key is None:
         _require_tty_for_secret("api-key validate")
     key = api_key or getpass.getpass(f"{provider_norm.capitalize()} API key: ")
@@ -388,7 +415,10 @@ def workflow_preferences_show(ctx: typer.Context) -> None:
 def workflow_preferences_set(
     ctx: typer.Context,
     file: Optional[str] = typer.Option(None, "--file", "-f", help="JSON file or '-' for stdin"),
-    gate_threshold: Optional[int] = typer.Option(None, "--gate-threshold"),
+    gate_threshold: Optional[float] = typer.Option(
+        None, "--gate-threshold", min=0.0, max=1.0,
+        help="Match-score threshold 0.0-1.0 (e.g. 0.6)",
+    ),
     auto_generate_documents: Optional[bool] = typer.Option(
         None, "--auto-generate-documents/--no-auto-generate-documents"
     ),
@@ -448,7 +478,11 @@ def profile_export(
     if out is None:
         out = Path(filename)
 
-    out.write_bytes(content)
+    try:
+        out.write_bytes(content)
+    except OSError as exc:
+        typer.secho(f"Cannot write {out}: {exc.strerror or exc}", fg="red", err=True)
+        raise typer.Exit(code=1) from exc
     emit(cli_ctx, {"saved_to": str(out), "size_bytes": len(content)}, human=f"Exported to {out}")
 
 
@@ -458,8 +492,8 @@ def profile_clear_data(
     confirm: bool = typer.Option(False, "--confirm", help="Confirm deletion of all application data"),
 ) -> None:
     """Delete all applications and workflow data (keeps account)."""
-    require_confirm(confirm, "permanently clear application data")
     cli_ctx: CliContext = ctx.obj
+    require_confirm(cli_ctx, confirm, "permanently clear application data")
     client = require_client(cli_ctx)
     try:
         data = client.profile.clear_data()
@@ -474,8 +508,8 @@ def profile_delete_account(
     confirm: bool = typer.Option(False, "--confirm", help="Confirm permanent account deletion"),
 ) -> None:
     """Permanently delete your account."""
-    require_confirm(confirm, "permanently delete your account")
     cli_ctx: CliContext = ctx.obj
+    require_confirm(cli_ctx, confirm, "permanently delete your account")
     _require_tty_for_secret("delete-account")
     password = getpass.getpass("Password (empty for Google-only accounts): ")
 

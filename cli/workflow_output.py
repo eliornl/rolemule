@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -31,7 +32,7 @@ def _extract_section_text(data: Dict[str, Any], section: str) -> str:
     return format_workflow_results(data, section=section)
 
 
-def write_workflow_results(
+def _write_workflow_results_inner(
     data: Dict[str, Any],
     *,
     section: str,
@@ -75,3 +76,14 @@ def write_workflow_results(
         return {"saved_to": str(out), "size_bytes": out.stat().st_size}
 
     return {}
+
+
+def write_workflow_results(*args, **kwargs):
+    """Write results, converting OSError into a clean CLI error."""
+    import typer
+
+    try:
+        return _write_workflow_results_inner(*args, **kwargs)
+    except OSError as exc:
+        typer.echo(f"Cannot write results: {exc.strerror or exc}", err=True, file=sys.stderr)
+        raise typer.Exit(code=1) from exc

@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from typing import Any, Dict, Optional
 
 from rolemule_client.constants import API_V1_PREFIX
@@ -83,4 +85,4 @@ class AuthResource:
         return self._client.get_json(f"{API_V1_PREFIX}/auth/tokens")
 
     def revoke_pat(self, token_id: str) -> Dict[str, Any]:
-        return self._client.delete_json(f"{API_V1_PREFIX}/auth/tokens/{token_id}")
+        return self._client.delete_json(f"{API_V1_PREFIX}/auth/tokens/{quote(token_id, safe='')}")

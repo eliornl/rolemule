@@ -40,7 +40,7 @@ def format_cv_result(data: Dict[str, Any]) -> str:
 
     stop_reason = result.get("stop_reason")
     if stop_reason:
-        lines.append(f"**Stop reason:** {stop_reason.replace('_', ' ')}")
+        lines.append(f"**Stop reason:** {str(stop_reason).replace('_', ' ')}")
 
     completed_at = result.get("completed_at")
     if completed_at:

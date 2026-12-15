@@ -14,7 +14,7 @@ from rolemule_client.errors import ApiClientError, ExitCode
 from rolemule_client.polling import WorkflowPollTimeout, wait_for_terminal_status
 from cli.context import CliContext
 from cli.formatters.workflow import VALID_SECTIONS, format_workflow_results
-from cli.output import emit, emit_workflow_error, require_client
+from cli.output import emit, emit_error, emit_workflow_error, require_client
 from cli.workflow_output import write_workflow_results
 from cli.workflow_watch import watch_workflow_session
 
@@ -32,13 +32,17 @@ workflow_app.add_typer(regenerate_app, name="regenerate")
 
 def _read_job_text(source: Optional[str]) -> str:
     if source == "-":
-        return sys.stdin.read()
-    if source:
+        text = sys.stdin.read()
+    elif source:
         try:
-            return Path(source).read_text(encoding="utf-8")
-        except OSError as exc:
+            text = Path(source).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
             raise typer.BadParameter(f"Cannot read {source}: {exc.strerror or exc}") from exc
-    return ""
+    else:
+        return ""
+    if not text.strip():
+        raise typer.BadParameter(f"Job text from {source} is empty")
+    return text
 
 
 def _dashboard_url(ctx: CliContext, session_id: str, application_id: Optional[str] = None) -> str:
@@ -169,12 +173,23 @@ def workflow_analyze(
     """Start job analysis from text, file, or upload."""
     cli_ctx: CliContext = ctx.obj
     if section not in VALID_SECTIONS:
-        typer.secho(
-            f"Invalid --section {section!r}. Choose from: {', '.join(sorted(VALID_SECTIONS))}",
-            fg="red",
-            err=True,
+        emit_error(
+            cli_ctx,
+            ApiClientError(
+                f"Invalid --section {section!r}. Choose from: {', '.join(sorted(VALID_SECTIONS))}",
+                status_code=400,
+                exit_code=ExitCode.ERROR,
+            ),
         )
-        raise typer.Exit(code=int(ExitCode.ERROR))
+    if upload and input_source:
+        emit_error(
+            cli_ctx,
+            ApiClientError(
+                "Provide only one input source: positional FILE/'-' or --upload, not both.",
+                status_code=400,
+                exit_code=ExitCode.ERROR,
+            ),
+        )
 
     client = require_client(cli_ctx)
     job_text: Optional[str] = None
@@ -185,14 +200,28 @@ def workflow_analyze(
     elif input_source:
         job_text = _read_job_text(input_source)
     elif url or source_url:
-        pass
-    else:
         typer.secho(
-            "Provide job text (FILE or '-'), --upload, or --url.",
-            fg="red",
+            "Warning: --url is metadata only — analysis needs the posting text "
+            "(paste it, pass a FILE, or use --upload); this run will fail without it.",
+            fg="yellow",
             err=True,
         )
-        raise typer.Exit(code=int(ExitCode.ERROR))
+    else:
+        emit_error(
+            cli_ctx,
+            ApiClientError(
+                "Provide job text (FILE or '-'), --upload, or --url.",
+                status_code=400,
+                exit_code=ExitCode.ERROR,
+            ),
+        )
+    for _raw_url in (url, source_url):
+        if _raw_url and not _raw_url.strip().lower().startswith(("http://", "https://")):
+            typer.secho(
+                f"Warning: ignoring non-http(s) URL {_raw_url!r} (only http:// and https:// are kept).",
+                fg="yellow",
+                err=True,
+            )
 
     try:
         start_data = client.workflow.start(
@@ -216,7 +245,7 @@ def workflow_analyze(
             emit(cli_ctx, start_data)
         else:
             typer.echo(f"Started workflow {session_id}. Check status with: rolemule workflow status {session_id}")
-        if open_dashboard:
+        if open_dashboard and cli_ctx.output_format != "json":
             typer.echo(f"Dashboard: {_dashboard_url(cli_ctx, session_id)}")
         return
 
@@ -253,6 +282,24 @@ def workflow_results(
 ) -> None:
     """Get workflow results."""
     cli_ctx: CliContext = ctx.obj
+    if section not in VALID_SECTIONS:
+        emit_error(
+            cli_ctx,
+            ApiClientError(
+                f"Invalid --section {section!r}. Choose from: {', '.join(sorted(VALID_SECTIONS))}",
+                status_code=400,
+                exit_code=ExitCode.ERROR,
+            ),
+        )
+    if out is not None and out_dir is not None:
+        emit_error(
+            cli_ctx,
+            ApiClientError(
+                "Use only one of --out or --out-dir.",
+                status_code=400,
+                exit_code=ExitCode.ERROR,
+            ),
+        )
     client = require_client(cli_ctx)
     try:
         data = client.workflow.get_results(session_id)
@@ -260,9 +307,6 @@ def workflow_results(
         emit_workflow_error(cli_ctx, exc)
 
     as_json = cli_ctx.output_format == "json"
-    if out is not None and out_dir is not None:
-        typer.secho("Use only one of --out or --out-dir.", fg="red", err=True)
-        raise typer.Exit(code=int(ExitCode.ERROR))
 
     if out is not None or out_dir is not None:
         summary = write_workflow_results(
@@ -284,7 +328,7 @@ def workflow_results(
 @workflow_app.command("history")
 def workflow_history(
     ctx: typer.Context,
-    page: int = typer.Option(1, "--page", min=1),
+    page: int = typer.Option(1, "--page", min=1, max=10000),
     per_page: int = typer.Option(10, "--per-page", min=1, max=100),
     status_filter: Optional[str] = typer.Option(None, "--status"),
     sort: Optional[str] = typer.Option(None, "--sort"),
@@ -400,8 +444,15 @@ def workflow_watch(
     """Stream workflow progress over WebSocket until completion or error."""
     cli_ctx: CliContext = ctx.obj
     if not cli_ctx.access_token:
-        typer.secho("Not logged in.", fg="red", err=True)
-        raise typer.Exit(code=int(ExitCode.AUTH_OR_PROFILE))
+        emit_error(
+            cli_ctx,
+            ApiClientError(
+                "Not logged in. Run `rolemule auth login` first.",
+                status_code=401,
+                error_code="AUTH_1005",
+                exit_code=ExitCode.AUTH_OR_PROFILE,
+            ),
+        )
 
     watch_workflow_session(
         base_url=cli_ctx.base_url,

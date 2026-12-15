@@ -68,10 +68,11 @@ class ProfileResource:
             params={"provider": provider},
         )
 
-    def api_key_validate(self, api_key: str, provider: str = "gemini") -> Dict[str, Any]:
+    def api_key_validate(self, api_key: str, provider: str = "gemini") -> Dict[str, Any]:  # long timeout: live provider probe
         return self._client.post_json(
             f"{self._prefix}/api-key/validate",
             json={"api_key": api_key, "provider": provider},
+            timeout=180.0,
         )
 
     def workflow_preferences_show(self) -> Dict[str, Any]:
