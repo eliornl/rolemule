@@ -9,24 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed (migration FK guard + test/CI hardening — live-server suite repair)
-
-- Schema migrations no longer brick upgrades on databases with pre-existing FK orphans (historical rows whose parent user is gone): the guard in `models/schema_version._apply_migration` now fails only on violations a migration itself introduces (per-(child,parent) counts), logging pre-existing ones. Verified against a real v3 DB (31,260 orphan rows → upgrades cleanly to v6, data preserved); regression tests cover both tolerate-pre-existing and abort-on-introduced.
-
-- Root live-server suites (`test_auth`, `test_profile`, `test_tools`, …) had rotted against the current API (stale `/api/auth/*` paths, removed OAuth/`AuthMethod.GOOGLE`, moved `get_user_uuid`, obsolete agent-state attributes, wrong-state 409) and were excluded from CI, so nothing caught it. Repaired to current contracts and gated by a new CI `live-tests` job (`scripts/ci_live_tests.sh`, also `make live-test` + release parity): boots uvicorn on a throwaway DB, 305 passed / 41 LLM-key skips.
-- `tests/test_security.py` was a false green: its ASGI client's `http://test` host was rejected by TrustedHostMiddleware (400) before routing, satisfying loose status assertions without exercising the app. Client now uses an allowed host and the real `/api/v1/auth/*` paths.
-- FontAwesome subsetting dropped `fa-circle-notch` (used by loading notifications via a template-literal ternary in `shared/notify.ts`, so the icon-name collector missed it) — re-subsetted the solid font (170→171 glyphs, all.min.css rule restored) and synced the site mirror, which had also drifted (full-size fonts + missing auth-focus CSS on GitHub Pages). New gated parity test `tests/test_frontend_assets.py` fails CI if any referenced icon (including dynamic ones) is missing from the vendored CSS.
-- Load/pentest auxiliaries repaired: locustfile profile setup now sends the education step, `work_authorization`, and `POST /profile/complete` (without them every application/workflow task 403'd with `AUTH_1006`), and its removed `/auth/oauth/status` task now hits `/auth/extension-status`; shared profile completion extracted for both user classes. Pentest header documents that the global rate limiter is bypassed under `TESTING=true` (verified firing correctly at 100/min with TESTING off).
-
-### Changed (frontend adaptation to 3.0.0 local-auth — `fd2d680`, `0858da9`)
-
-- Removed Google sign-in, email-verification, and password-reset flows from the web UI (pages, bundles, settings card, OAuth exchange helpers); register stores the session immediately, login no longer redirects to verification.
-- Five-scan frontend audit fixes: match-gate CTA under parallel research, resume expiry (7-day checkpoint retention) in the failed banner, unified 401/429 handling with Retry-After, poller hidden-tab pausing + backoff, XSS-sink escaping, password-policy parity with the backend, keyboard-operable upload zones, focus-visible navigation, landmark/skip-link/heading fixes, contrast fixes (primary buttons, toasts), decision-model score threaded into the CV optimizer tab, salary/comparison/tool sections fully rendered, application notes + report download + resume delete in the web UI, extension LAN auth-sync registration and exact-origin checks.
-- Version strings aligned to 3.0.0 (extension, landing, JSON-LD).
-
----
-
-## [3.0.0] - 2026-12-13
+## [3.0.0] - 2026-12-14
 
 ### Added
 
@@ -87,6 +70,23 @@ All PostHog analytics removed (self-hosted-only product surface): `POSTHOG_*` se
 #### Dead code deletions
 
 Deleted with no remaining callers: the `utils/llm_client.py` facade shim (import from `utils.llm` directly), `utils/tracing.py` and `utils/error_reporting.py` (always no-ops in the shipped image), and dead log helpers plus the unused `not_implemented_error` factory.
+
+### Fixed
+
+- Schema migrations no longer brick upgrades on databases with pre-existing FK orphans (historical rows whose parent user is gone): the guard in `models/schema_version._apply_migration` now fails only on violations a migration itself introduces (per-(child,parent) counts), logging pre-existing ones. Verified against a real v3 DB (31,260 orphan rows → upgrades cleanly to v6, data preserved); regression tests cover both tolerate-pre-existing and abort-on-introduced.
+
+- Root live-server suites (`test_auth`, `test_profile`, `test_tools`, …) had rotted against the current API (stale `/api/auth/*` paths, removed OAuth/`AuthMethod.GOOGLE`, moved `get_user_uuid`, obsolete agent-state attributes, wrong-state 409) and were excluded from CI, so nothing caught it. Repaired to current contracts and gated by a new CI `live-tests` job (`scripts/ci_live_tests.sh`, also `make live-test` + release parity): boots uvicorn on a throwaway DB, 305 passed / 41 LLM-key skips.
+- `tests/test_security.py` was a false green: its ASGI client's `http://test` host was rejected by TrustedHostMiddleware (400) before routing, satisfying loose status assertions without exercising the app. Client now uses an allowed host and the real `/api/v1/auth/*` paths.
+- FontAwesome subsetting dropped `fa-circle-notch` (used by loading notifications via a template-literal ternary in `shared/notify.ts`, so the icon-name collector missed it) — re-subsetted the solid font (170→171 glyphs, all.min.css rule restored) and synced the site mirror, which had also drifted (full-size fonts + missing auth-focus CSS on GitHub Pages). New gated parity test `tests/test_frontend_assets.py` fails CI if any referenced icon (including dynamic ones) is missing from the vendored CSS.
+- Load/pentest auxiliaries repaired: locustfile profile setup now sends the education step, `work_authorization`, and `POST /profile/complete` (without them every application/workflow task 403'd with `AUTH_1006`), and its removed `/auth/oauth/status` task now hits `/auth/extension-status`; shared profile completion extracted for both user classes. Pentest header documents that the global rate limiter is bypassed under `TESTING=true` (verified firing correctly at 100/min with TESTING off).
+
+### Changed
+
+- Removed Google sign-in, email-verification, and password-reset flows from the web UI (pages, bundles, settings card, OAuth exchange helpers); register stores the session immediately, login no longer redirects to verification.
+- Five-scan frontend audit fixes: match-gate CTA under parallel research, resume expiry (7-day checkpoint retention) in the failed banner, unified 401/429 handling with Retry-After, poller hidden-tab pausing + backoff, XSS-sink escaping, password-policy parity with the backend, keyboard-operable upload zones, focus-visible navigation, landmark/skip-link/heading fixes, contrast fixes (primary buttons, toasts), decision-model score threaded into the CV optimizer tab, salary/comparison/tool sections fully rendered, application notes + report download + resume delete in the web UI, extension LAN auth-sync registration and exact-origin checks.
+- Version strings aligned to 3.0.0 (extension, landing, JSON-LD).
+
+---
 
 ## [2.1.0] - 2026-12-13
 
