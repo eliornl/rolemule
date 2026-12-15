@@ -16,7 +16,7 @@ An arrow sits between **every** pair of sections (9×). Markup: `<div class="sec
 ## Screenshot showcase
 - 10 tabs (`.ss-tabs`/`.ss-panel`, `.ss-tab{flex:1}`), `ssActivateTab(tabId)` (`landing.ts` — queries DOM inside the function; no free `ssTabs/ssPanels` variables). Labels are `<span>`s that hide on mobile.
 - One merged PNG per panel (`/static/img/screenshots/…`, hardcoded paths bypassing `asset_url` — by design, unhashed), `loading="lazy"`, descriptive `alt`. **No stacking/cropping/`.ss-continuation` tricks.** Dead CSS exists (`landing.css` `.scroll-hint` rules + `.ss-scroll-hint ~ .ss-frame`, classes absent from HTML) — don't build on it.
-- URL-bar caption text: `rolemule.app / dashboard / applications / applied-ai-engineer` — keep in sync with the image.
+- URL-bar caption text: `localhost:8000/dashboard/application/applied-ai-engineer` — keep in sync with the image.
 - Refresh procedure: replace PNGs in `ui/static/img/screenshots/` **and** run `scripts/sync_marketing_site_assets.sh` for `site/` (app needs no build for screenshots; Pages does need the sync).
 
 ## Animation / TS behavior (`landing.ts`)
