@@ -144,6 +144,21 @@ jobs:
       - name: CLI help smoke
         run: rolemule --help && rolemule workflow --help
 
+  live-tests:
+    name: Live-server tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup-python-ci
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # Root live-server suites (real HTTP on localhost:8000, throwaway DB).
+      # Excluded from the coverage gate by omission — this job is their gate.
+      # LLM-success paths skip without a real GEMINI_API_KEY.
+      - name: Run live-server tests
+        run: bash scripts/ci_live_tests.sh
+
   e2e-smoke:
     name: E2E smoke (@smoke gate)
     needs: changes
@@ -216,6 +231,7 @@ jobs:
       - lint
       - python-tests
       - cli-tests
+      - live-tests
       - frontend-build
       - security-grep
       - selfhost-smoke
@@ -229,6 +245,7 @@ jobs:
             "${{ needs.lint.result }}"
             "${{ needs.python-tests.result }}"
             "${{ needs.cli-tests.result }}"
+            "${{ needs.live-tests.result }}"
             "${{ needs.frontend-build.result }}"
             "${{ needs.security-grep.result }}"
           )

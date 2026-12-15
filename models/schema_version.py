@@ -34,6 +34,8 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
+from utils.logging_config import sanitize_log_value
+
 logger = logging.getLogger(__name__)
 
 # Bump this and add MIGRATIONS entry when the schema changes.
@@ -415,21 +417,48 @@ async def _apply_migration(db_path: Path, statements: list[str], version: int) -
     Explicit BEGIN IMMEDIATE ... COMMIT with the ``user_version`` stamp
     inside the transaction; any failure rolls back DDL and stamp together
     (SQLAlchemy/aiosqlite would otherwise autocommit DDL statements).
+
+    FK guard: fails only on violations the migration itself introduces
+    (per (child, parent) pair counts increasing) — pre-existing orphans
+    from older versions are logged and left untouched, never a reason to
+    permanently block an upgrade. Counts (not rowids) are compared
+    because table-rebuild migrations reassign child rowids.
     """
     import aiosqlite
+    from collections import Counter
+
+    def _pair_counts(rows) -> Counter:
+        return Counter((row[0], row[2]) for row in rows)
 
     async with aiosqlite.connect(str(db_path)) as conn:
         await conn.execute("PRAGMA foreign_keys=OFF")
         await conn.execute("PRAGMA busy_timeout=5000")
         try:
             await conn.execute("BEGIN IMMEDIATE")
+            before = _pair_counts(
+                await conn.execute_fetchall("PRAGMA foreign_key_check")
+            )
             for statement in statements:
                 await conn.execute(statement)
-            violations = await conn.execute_fetchall("PRAGMA foreign_key_check")
-            if violations:
+            after_rows = await conn.execute_fetchall("PRAGMA foreign_key_check")
+            after = _pair_counts(after_rows)
+            introduced = [
+                (pair, after[pair] - before.get(pair, 0))
+                for pair in after
+                if after[pair] > before.get(pair, 0)
+            ]
+            if introduced:
                 raise RuntimeError(
                     f"Migration to schema v{version} would break foreign keys: "
-                    f"{violations[:3]}"
+                    f"{introduced[:3]} (rows: {after_rows[:3]})"
+                )
+            if before:
+                logger.warning(
+                    "Migration to schema v%s proceeded with %d pre-existing "
+                    "foreign key violation(s) left untouched: %s",
+                    version,
+                    sum(before.values()),
+                    sanitize_log_value(dict(sorted(before.items()))),
                 )
             await conn.execute(f"PRAGMA user_version = {int(version)}")
             await conn.execute("COMMIT")

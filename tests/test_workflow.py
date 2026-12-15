@@ -721,7 +721,9 @@ class TestWorkflowContinue:
         )
         
         # Should fail because workflow is not awaiting confirmation
-        assert continue_response.status_code in [400, 404, 422]
+        # (canonical wrong-state error: 409 RES_3003 via conflict_error)
+        assert continue_response.status_code == 409
+        assert continue_response.json()["error_code"] == "RES_3003"
 
     def test_continue_other_users_session(
         self,

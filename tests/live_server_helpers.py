@@ -1,8 +1,9 @@
 """Helpers for live-server tests against a running localhost:8000 instance.
 
-These tests are not run in CI. They need either a real ``GEMINI_API_KEY`` for
-LLM success paths, or should ``pytest.skip`` when only a format-valid dummy key
-is available (``.env`` often has an empty Gemini key).
+Run in CI by the ``live-tests`` job via ``scripts/ci_live_tests.sh`` (boots
+uvicorn on a throwaway DB). LLM success paths need a real ``GEMINI_API_KEY``
+or ``pytest.skip`` when only a format-valid dummy key is available (``.env``
+often has an empty Gemini key).
 """
 
 from __future__ import annotations

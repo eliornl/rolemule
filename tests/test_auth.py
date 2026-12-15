@@ -47,12 +47,12 @@ def http_client():
 
 
 class TestRegistration:
-    """Tests for the /api/auth/register endpoint."""
+    """Tests for the /api/v1/auth/register endpoint."""
 
     def test_register_success(self, http_client: httpx.Client, unique_email: str):
         """Test successful user registration."""
         response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -70,7 +70,7 @@ class TestRegistration:
     def test_register_missing_fields(self, http_client: httpx.Client):
         """Test registration with missing required fields."""
         response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={"email": "test@example.com"},
         )
         
@@ -80,7 +80,7 @@ class TestRegistration:
     def test_register_invalid_email(self, http_client: httpx.Client):
         """Test registration with invalid email format."""
         response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": "not-an-email",
                 "password": "SecurePass123!",
@@ -95,7 +95,7 @@ class TestRegistration:
     def test_register_weak_password(self, http_client: httpx.Client, unique_email: str):
         """Test registration with weak password."""
         response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "weak",
@@ -110,7 +110,7 @@ class TestRegistration:
     def test_register_password_mismatch(self, http_client: httpx.Client, unique_email: str):
         """Test registration with mismatched passwords."""
         response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -126,7 +126,7 @@ class TestRegistration:
         """Test registration with already existing email."""
         # First registration
         http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -137,7 +137,7 @@ class TestRegistration:
         
         # Second registration with same email
         response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -156,7 +156,7 @@ class TestRegistration:
 
 
 class TestLogin:
-    """Tests for the /api/auth/login endpoint."""
+    """Tests for the /api/v1/auth/login endpoint."""
 
     def test_login_success(self, http_client: httpx.Client, unique_email: str):
         """Test successful login."""
@@ -164,7 +164,7 @@ class TestLogin:
         
         # First register
         http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": password,
@@ -175,7 +175,7 @@ class TestLogin:
         
         # Then login
         response = http_client.post(
-            "/api/auth/login",
+            "/api/v1/auth/login",
             json={
                 "email": unique_email,
                 "password": password,
@@ -191,7 +191,7 @@ class TestLogin:
         """Test login with wrong password."""
         # First register
         http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -202,7 +202,7 @@ class TestLogin:
         
         # Try login with wrong password
         response = http_client.post(
-            "/api/auth/login",
+            "/api/v1/auth/login",
             json={
                 "email": unique_email,
                 "password": "WrongPassword123!",
@@ -214,7 +214,7 @@ class TestLogin:
     def test_login_nonexistent_user(self, http_client: httpx.Client):
         """Test login with non-existent email."""
         response = http_client.post(
-            "/api/auth/login",
+            "/api/v1/auth/login",
             json={
                 "email": f"nonexistent_{uuid.uuid4().hex[:8]}@example.com",
                 "password": "SomePassword123!",
@@ -226,7 +226,7 @@ class TestLogin:
     def test_login_missing_fields(self, http_client: httpx.Client):
         """Test login with missing fields."""
         response = http_client.post(
-            "/api/auth/login",
+            "/api/v1/auth/login",
             json={"email": "test@example.com"},
         )
         
@@ -246,7 +246,7 @@ class TestTokenVerification:
         """Test verification of a valid token."""
         # Register to get a token
         register_response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -297,7 +297,7 @@ class TestTokenRefresh:
         """Test refreshing a valid token."""
         # Register to get a token
         register_response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -334,16 +334,14 @@ class TestTokenRefresh:
 
 
 class TestOAuthStatus:
-    """Tests for the /api/v1/auth/oauth/status endpoint."""
+    """OAuth was removed (local-accounts-only model, schema v4)."""
 
-    def test_oauth_status_endpoint(self, http_client: httpx.Client):
-        """Test the OAuth status endpoint returns valid response."""
+    def test_oauth_status_endpoint_removed(self, http_client: httpx.Client):
+        """The old /oauth/status endpoint no longer exists."""
         response = http_client.get("/api/v1/auth/oauth/status")
-        
-        assert response.status_code == 200
-        data = response.json()
-        assert "google_oauth_enabled" in data
-        assert isinstance(data["google_oauth_enabled"], bool)
+
+        assert response.status_code == 404
+        assert response.json()["error_code"] == "RES_3001"
 
 
 # =============================================================================
@@ -358,7 +356,7 @@ class TestLogout:
         """Test logout with valid token."""
         # Register to get a token
         register_response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -399,7 +397,7 @@ class TestAccountLockout:
         
         # First register a user
         http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": password,
@@ -412,7 +410,7 @@ class TestAccountLockout:
         lockout_triggered = False
         for i in range(6):
             response = http_client.post(
-                "/api/auth/login",
+                "/api/v1/auth/login",
                 json={
                     "email": unique_email,
                     "password": "WrongPassword123!",
@@ -433,7 +431,7 @@ class TestAccountLockout:
         
         # Register a user
         http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": password,
@@ -445,7 +443,7 @@ class TestAccountLockout:
         # Try 2 failed logins (below lockout threshold)
         for _ in range(2):
             http_client.post(
-                "/api/auth/login",
+                "/api/v1/auth/login",
                 json={
                     "email": unique_email,
                     "password": "WrongPassword123!",
@@ -454,7 +452,7 @@ class TestAccountLockout:
         
         # Now login with correct password
         response = http_client.post(
-            "/api/auth/login",
+            "/api/v1/auth/login",
             json={
                 "email": unique_email,
                 "password": password,
@@ -542,11 +540,11 @@ class TestAuthMethodEnum:
         assert hasattr(AuthMethod, 'LOCAL')
         assert AuthMethod.LOCAL.value == "local"
 
-    def test_google_auth_method_exists(self):
-        """Test GOOGLE auth method exists in enum."""
+    def test_google_auth_method_removed(self):
+        """GOOGLE was removed with OAuth (schema v4) — local only."""
         from models.database import AuthMethod
-        assert hasattr(AuthMethod, 'GOOGLE')
-        assert AuthMethod.GOOGLE.value == "google"
+        assert not hasattr(AuthMethod, 'GOOGLE')
+        assert [m.value for m in AuthMethod] == ["local"]
 
 
 # =============================================================================
@@ -568,7 +566,7 @@ class TestAuthenticatedEndpoints:
         """Test that protected endpoints accept authenticated requests."""
         # Register to get a token
         register_response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -600,7 +598,7 @@ class TestEdgeCases:
     def test_special_characters_in_name(self, http_client: httpx.Client, unique_email: str):
         """Test registration with special characters in name."""
         response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -614,7 +612,7 @@ class TestEdgeCases:
     def test_unicode_in_name(self, http_client: httpx.Client, unique_email: str):
         """Test registration with unicode characters in name."""
         response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",
@@ -629,7 +627,7 @@ class TestEdgeCases:
     def test_empty_string_fields(self, http_client: httpx.Client, unique_email: str):
         """Test registration with empty string fields."""
         response = http_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",

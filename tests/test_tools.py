@@ -62,7 +62,7 @@ def authenticated_user(http_client: httpx.Client, unique_email: str):
     """Create and authenticate a test user, return headers with token."""
     # Register a new user
     register_response = http_client.post(
-        "/api/auth/register",
+        "/api/v1/auth/register",
         json={
             "email": unique_email,
             "password": "SecurePass123!",
@@ -844,7 +844,7 @@ class TestHelperFunctions:
 
     def test_get_user_uuid_from_string(self):
         """Test extracting UUID from string."""
-        from api.tools import _get_user_uuid
+        from utils.llm_context import get_user_uuid as _get_user_uuid
         
         test_uuid = str(uuid.uuid4())
         result = _get_user_uuid({"id": test_uuid})
@@ -854,7 +854,7 @@ class TestHelperFunctions:
 
     def test_get_user_uuid_from_uuid(self):
         """Test extracting UUID from UUID object."""
-        from api.tools import _get_user_uuid
+        from utils.llm_context import get_user_uuid as _get_user_uuid
         
         test_uuid = uuid.uuid4()
         result = _get_user_uuid({"id": test_uuid})
@@ -864,7 +864,7 @@ class TestHelperFunctions:
 
     def test_get_user_uuid_with_underscore_id(self):
         """Test extracting UUID using _id key."""
-        from api.tools import _get_user_uuid
+        from utils.llm_context import get_user_uuid as _get_user_uuid
         
         test_uuid = str(uuid.uuid4())
         result = _get_user_uuid({"_id": test_uuid})
@@ -886,8 +886,8 @@ class TestAgents:
         
         agent = ThankYouWriterAgent()
         
-        assert agent.gemini_client is None
-        assert agent._current_user_api_key is None
+        assert not hasattr(agent, "gemini_client")
+        assert not hasattr(agent, "_current_user_api_key")
 
     def test_rejection_analyzer_initialization(self):
         """Test RejectionAnalyzerAgent initialization."""
@@ -895,8 +895,8 @@ class TestAgents:
         
         agent = RejectionAnalyzerAgent()
         
-        assert agent.gemini_client is None
-        assert agent._current_user_api_key is None
+        assert not hasattr(agent, "gemini_client")
+        assert not hasattr(agent, "_current_user_api_key")
 
     def test_reference_request_agent_initialization(self):
         """Test ReferenceRequestWriterAgent initialization."""
@@ -904,8 +904,8 @@ class TestAgents:
         
         agent = ReferenceRequestWriterAgent()
         
-        assert agent.gemini_client is None
-        assert agent._current_user_api_key is None
+        assert not hasattr(agent, "gemini_client")
+        assert not hasattr(agent, "_current_user_api_key")
 
     def test_thank_you_agent_filtered_result(self):
         """Test ThankYouWriterAgent filtered result creation."""
@@ -1358,8 +1358,8 @@ class TestPhase2AgentUnits:
         
         agent = JobComparisonAgent()
         
-        assert agent.gemini_client is None
-        assert agent._current_user_api_key is None
+        assert not hasattr(agent, "gemini_client")
+        assert not hasattr(agent, "_current_user_api_key")
 
     def test_followup_generator_agent_initialization(self):
         """Test FollowUpGeneratorAgent initialization."""
@@ -1367,8 +1367,8 @@ class TestPhase2AgentUnits:
         
         agent = FollowUpGeneratorAgent()
         
-        assert agent.gemini_client is None
-        assert agent._current_user_api_key is None
+        assert not hasattr(agent, "gemini_client")
+        assert not hasattr(agent, "_current_user_api_key")
 
     def test_salary_coach_agent_initialization(self):
         """Test SalaryCoachAgent initialization."""
@@ -1376,8 +1376,8 @@ class TestPhase2AgentUnits:
         
         agent = SalaryCoachAgent()
         
-        assert agent.gemini_client is None
-        assert agent._current_user_api_key is None
+        assert not hasattr(agent, "gemini_client")
+        assert not hasattr(agent, "_current_user_api_key")
 
     def test_followup_get_available_stages(self):
         """Test FollowUpGeneratorAgent returns available stages."""

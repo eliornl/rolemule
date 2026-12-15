@@ -66,7 +66,7 @@ class TestSQLInjectionPrevention:
         
         for payload in sql_payloads:
             response = await async_client.post(
-                "/api/auth/login",
+                "/api/v1/auth/login",
                 json={
                     "email": payload,
                     "password": "password",
@@ -119,7 +119,7 @@ class TestSecurityHeaders:
     async def test_cors_options_request(self, async_client: AsyncClient):
         """Test that CORS is configured for OPTIONS requests."""
         response = await async_client.options(
-            "/api/auth/login",
+            "/api/v1/auth/login",
             headers={"Origin": "http://localhost:8000"},
         )
         # Should not cause server error
@@ -140,7 +140,7 @@ class TestInputValidation:
         long_string = "a" * 100000  # 100KB string
         
         response = await async_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": f"{long_string}@example.com",
                 "password": "SecurePass123!",
@@ -156,7 +156,7 @@ class TestInputValidation:
     async def test_null_byte_injection(self, async_client: AsyncClient):
         """Test that null byte injection is handled safely."""
         response = await async_client.post(
-            "/api/auth/login",
+            "/api/v1/auth/login",
             json={
                 "email": "test\x00@example.com",
                 "password": "password",
@@ -169,7 +169,7 @@ class TestInputValidation:
     async def test_unicode_handling(self, async_client: AsyncClient, unique_email):
         """Test that unicode characters are handled properly."""
         response = await async_client.post(
-            "/api/auth/register",
+            "/api/v1/auth/register",
             json={
                 "email": unique_email,
                 "password": "SecurePass123!",

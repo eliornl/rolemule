@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (migration FK guard + test/CI hardening — live-server suite repair)
+
+- Schema migrations no longer brick upgrades on databases with pre-existing FK orphans (historical rows whose parent user is gone): the guard in `models/schema_version._apply_migration` now fails only on violations a migration itself introduces (per-(child,parent) counts), logging pre-existing ones. Verified against a real v3 DB (31,260 orphan rows → upgrades cleanly to v6, data preserved); regression tests cover both tolerate-pre-existing and abort-on-introduced.
+
+- Root live-server suites (`test_auth`, `test_profile`, `test_tools`, …) had rotted against the current API (stale `/api/auth/*` paths, removed OAuth/`AuthMethod.GOOGLE`, moved `get_user_uuid`, obsolete agent-state attributes, wrong-state 409) and were excluded from CI, so nothing caught it. Repaired to current contracts and gated by a new CI `live-tests` job (`scripts/ci_live_tests.sh`, also `make live-test` + release parity): boots uvicorn on a throwaway DB, 305 passed / 41 LLM-key skips.
+- `tests/test_security.py` was a false green: its ASGI client's `http://test` host was rejected by TrustedHostMiddleware (400) before routing, satisfying loose status assertions without exercising the app. Client now uses an allowed host and the real `/api/v1/auth/*` paths.
+
 ### Changed (frontend adaptation to 3.0.0 local-auth — `fd2d680`, `0858da9`)
 
 - Removed Google sign-in, email-verification, and password-reset flows from the web UI (pages, bundles, settings card, OAuth exchange helpers); register stores the session immediately, login no longer redirects to verification.

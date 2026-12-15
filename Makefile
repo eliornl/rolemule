@@ -9,7 +9,7 @@
 # Native development:
 #   make setup && make start-local
 
-.PHONY: start start-image start-local stop-local setup dev test cli-test lint check-rules release-check clean clean-frontend \
+.PHONY: start start-image start-local stop-local setup dev test cli-test live-test lint check-rules release-check clean clean-frontend \
         build-frontend package migrate migrate-status backup db-reset \
         docker-build docker-up docker-up-d docker-down docker-logs docker-reset \
         _ensure_docker
@@ -125,6 +125,12 @@ test:
 cli-test:
 	$(PIP) install -e ".[cli]" -q
 	$(PYTHON) -m pytest tests/test_cli/ -v --override-ini="addopts="
+
+# Root live-server suites against a booted uvicorn on a throwaway DB
+# (scripts/ci_live_tests.sh — also the CI `live-tests` job). Port 8000
+# must be free; LLM-success paths skip without a real GEMINI_API_KEY.
+live-test:
+	bash scripts/ci_live_tests.sh
 
 lint:
 	$(PYTHON) -m ruff check .

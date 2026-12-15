@@ -66,6 +66,9 @@ jobs:
           pip install -e ".[cli]"
           pytest tests/test_cli/ tests/test_cli_integration/ -q --override-ini="addopts="
           rolemule --help && rolemule workflow --help
+      # Parity with ci.yml `live-tests` job: real-HTTP root suites.
+      - name: Live-server tests
+        run: bash scripts/ci_live_tests.sh
 
   frontend:
     name: Frontend typecheck + tests (release gate)

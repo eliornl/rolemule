@@ -51,7 +51,7 @@ def authenticated_user(http_client: httpx.Client, unique_email: str):
     """Create and authenticate a test user, return headers with token."""
     # Register a new user
     register_response = http_client.post(
-        "/api/auth/register",
+        "/api/v1/auth/register",
         json={
             "email": unique_email,
             "password": "SecurePass123!",

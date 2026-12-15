@@ -1014,7 +1014,7 @@ class TestInterviewPrepAgentUnit:
         agent = InterviewPrepAgent()
         
         assert agent.gemini_client is None
-        assert agent._current_user_api_key is None
+        assert not hasattr(agent, "_current_user_api_key")
 
     def test_format_job_info_empty(self):
         """Test formatting empty job info."""

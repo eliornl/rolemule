@@ -734,8 +734,14 @@ async def test_missing_migration_version_is_refused(_isolated, monkeypatch) -> N
 
 
 @pytest.mark.asyncio
-async def test_migration_aborts_on_fk_violations(_isolated) -> None:
-    """Pre-existing orphan rows abort the migration atomically (no stamp)."""
+async def test_migration_tolerates_preexisting_fk_orphans(_isolated) -> None:
+    """Pre-existing orphans must not brick the upgrade (logged, untouched).
+
+    Regression: a real v3 DB with historical orphans (rows whose parent
+    user was deleted in an era without FK enforcement) could never
+    upgrade — every boot raised and rolled back. The FK guard now fails
+    only on violations the migration itself introduces.
+    """
     db_path = _db_path(_isolated)
     _seed_v1(db_path, version=1)
     conn = sqlite3.connect(db_path)
@@ -748,13 +754,48 @@ async def test_migration_aborts_on_fk_violations(_isolated) -> None:
     conn.commit()
     conn.close()
 
+    await init_db.initialize()
+    assert _user_version(db_path) == sv.CURRENT_VERSION
+    conn = sqlite3.connect(db_path)
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+        assert "profile_completion_percentage" not in cols  # migrated shape
+        orphan = conn.execute(
+            "SELECT COUNT(*) FROM job_applications WHERE id = ?", ("z" * 32,)
+        ).fetchone()[0]
+        assert orphan == 1  # pre-existing orphan left untouched
+    finally:
+        conn.close()
+
+
+@pytest.mark.asyncio
+async def test_migration_aborts_on_fk_violations_it_introduces(
+    _isolated, monkeypatch
+) -> None:
+    """A migration that CREATES an FK violation still aborts atomically."""
+    db_path = _db_path(_isolated)
+    _seed_v1(db_path, version=1)
+    monkeypatch.setattr(sv, "CURRENT_VERSION", 2)
+    monkeypatch.setattr(
+        sv,
+        "MIGRATIONS",
+        {
+            2: [
+                "INSERT INTO job_applications (id, user_id, session_id, status)"
+                f" VALUES ('{'z' * 32}', '{'f' * 32}', NULL, 'draft')"
+            ]
+        },
+    )
+
     with pytest.raises(RuntimeError, match="would break foreign keys"):
         await init_db.initialize()
     assert _user_version(db_path) == 1
     conn = sqlite3.connect(db_path)
     try:
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
-        assert "profile_completion_percentage" in cols  # still v1 shape
+        inserted = conn.execute(
+            "SELECT COUNT(*) FROM job_applications WHERE id = ?", ("z" * 32,)
+        ).fetchone()[0]
+        assert inserted == 0  # rolled back with the migration
     finally:
         conn.close()
 

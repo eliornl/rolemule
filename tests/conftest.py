@@ -119,7 +119,9 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
 async def client() -> AsyncGenerator[AsyncClient, None]:
     """Provide an async HTTP client for testing."""
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+    # base_url host must be in ALLOWED_HOSTS: "test" gets a TrustedHost 400
+    # before routing, which silently satisfied loose status assertions.
+    async with AsyncClient(transport=transport, base_url="http://localhost") as ac:
         yield ac
 
 
@@ -127,7 +129,7 @@ async def client() -> AsyncGenerator[AsyncClient, None]:
 async def async_client() -> AsyncGenerator[AsyncClient, None]:
     """Alias for client fixture - provides an async HTTP client for testing."""
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+    async with AsyncClient(transport=transport, base_url="http://localhost") as ac:
         yield ac
 
 
