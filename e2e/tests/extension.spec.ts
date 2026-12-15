@@ -67,4 +67,145 @@ test.describe('Chrome Extension', () => {
       rmSync(userDataDir, { recursive: true, force: true });
     }
   });
+
+  // Live-server journeys: self-register a throwaway account via the API
+  // (works against both the config webServer DB and a reused dev server),
+  // complete its profile, then drive the popup UI.
+  const LIVE_PASSWORD = 'ExtensionPass123!';
+  async function registerLiveUser(): Promise<{ email: string; password: string }> {
+    const suffix = Math.random().toString(36).slice(2, 10);
+    const email = `ext_live_${suffix}@example.com`;
+    const base = 'http://localhost:8000/api/v1';
+    const reg = await fetch(`${base}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        password: LIVE_PASSWORD,
+        confirm_password: LIVE_PASSWORD,
+        full_name: 'Extension Live Tester',
+      }),
+    });
+    expect(reg.status).toBe(200);
+    const { access_token } = (await reg.json()) as { access_token: string };
+    const headers = { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json' };
+    const put = async (path: string, body: unknown) => {
+      const r = await fetch(`${base}${path}`, { method: 'PUT', headers, body: JSON.stringify(body) });
+      expect(r.status).toBe(200);
+    };
+    await put('/profile/basic-info', {
+      city: 'Berlin', state: 'Berlin', country: 'Germany',
+      professional_title: 'Software Engineer', years_experience: 3, is_student: false,
+      summary: 'Software engineer with testing experience.',
+    });
+    await put('/profile/work-experience', { work_experience: [] });
+    await put('/profile/education', { education: [] });
+    await put('/profile/skills-qualifications', { skills: ['Testing'] });
+    await put('/profile/career-preferences', {
+      desired_salary_range: { min: 60000, max: 90000 },
+      desired_company_sizes: ['Medium (51-200 employees)'],
+      job_types: ['Full-time'], work_arrangements: ['Remote'],
+      willing_to_relocate: false, requires_visa_sponsorship: false,
+      work_authorization: 'has_work_authorization',
+      has_security_clearance: false, max_travel_preference: '25',
+    });
+    const done = await fetch(`${base}/profile/complete`, { method: 'POST', headers });
+    expect(done.status).toBe(200);
+    // Dummy-format Gemini key so workflow start passes the BYOK pre-flight
+    // (the background analysis itself then fails upstream, as expected).
+    const key = await fetch(`${base}/profile/api-key`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        api_key: 'Gsk_test_dummy_key_shape_123456789012345678901234567890',
+        provider: 'gemini',
+      }),
+    });
+    expect(key.status).toBe(200);
+    return { email, password: LIVE_PASSWORD };
+  }
+
+  test('popup login reaches the authenticated view', async () => {
+    const { email: LIVE_EMAIL, password: LIVE_PASSWORD } = await registerLiveUser();
+    const manifest = JSON.parse(fs.readFileSync(path.join(extensionPath, 'manifest.json'), 'utf-8'));
+    const popupPath: string = manifest.action.default_popup;
+    const userDataDir = mkdtempSync(path.join(tmpdir(), 'pw-ext-'));
+    const context = await chromium.launchPersistentContext(userDataDir, {
+      channel: 'chromium',
+      headless: true,
+      args: [
+        `--disable-extensions-except=${extensionPath}`,
+        `--load-extension=${extensionPath}`,
+      ],
+    });
+    try {
+      const serviceWorker = context.serviceWorkers()[0]
+        ?? await context.waitForEvent('serviceworker', { timeout: 15000 });
+      const extensionId = new URL(serviceWorker.url()).hostname;
+      const popup = await context.newPage();
+      await popup.goto(`chrome-extension://${extensionId}/${popupPath}`);
+      await popup.locator('#loginEmail').fill(LIVE_EMAIL);
+      await popup.locator('#loginPassword').fill(LIVE_PASSWORD);
+      await popup.locator('#loginSubmitBtn').click();
+      await expect(popup.locator('#userEmail')).toContainText(LIVE_EMAIL, { timeout: 15000 });
+      await expect(popup.locator('#extractBtn')).toBeVisible();
+    } finally {
+      await context.close();
+      rmSync(userDataDir, { recursive: true, force: true });
+    }
+  });
+
+  test('Analyze This Job starts a workflow from a posting page', async () => {
+    const { email: LIVE_EMAIL, password: LIVE_PASSWORD } = await registerLiveUser();
+    const manifest = JSON.parse(fs.readFileSync(path.join(extensionPath, 'manifest.json'), 'utf-8'));
+    const popupPath: string = manifest.action.default_popup;
+    const userDataDir = mkdtempSync(path.join(tmpdir(), 'pw-ext-'));
+    const context = await chromium.launchPersistentContext(userDataDir, {
+      channel: 'chromium',
+      headless: true,
+      args: [
+        `--disable-extensions-except=${extensionPath}`,
+        `--load-extension=${extensionPath}`,
+      ],
+    });
+    try {
+      const serviceWorker = context.serviceWorkers()[0]
+        ?? await context.waitForEvent('serviceworker', { timeout: 15000 });
+      const extensionId = new URL(serviceWorker.url()).hostname;
+      const popup = await context.newPage();
+      await popup.goto(`chrome-extension://${extensionId}/${popupPath}`);
+      await popup.locator('#loginEmail').fill(LIVE_EMAIL);
+      await popup.locator('#loginPassword').fill(LIVE_PASSWORD);
+      await popup.locator('#loginSubmitBtn').click();
+      await expect(popup.locator('#userEmail')).toContainText(LIVE_EMAIL, { timeout: 15000 });
+
+      // Fake posting page on the app origin (content script host match).
+      const posting = await context.newPage();
+      await posting.route('**/fake-job-posting', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: `<html><head><title>Senior Backend Engineer at Nimbus Cloud</title></head>
+            <body><h1>Senior Backend Engineer</h1><p>Nimbus Cloud is hiring a backend engineer
+            with Python and FastAPI experience. Requirements: distributed systems, PostgreSQL,
+            strong API design. Join our platform team in Berlin or remote.</p></body></html>`,
+        }),
+      );
+      await posting.goto('http://localhost:8000/fake-job-posting');
+      await posting.bringToFront();
+
+      const startResponse = popup.waitForResponse(
+        (r) => r.url().includes('/workflow/start') && r.request().method() === 'POST',
+        { timeout: 20000 },
+      );
+      await popup.locator('#extractBtn').click();
+      const resp = await startResponse;
+      expect(resp.status()).toBe(200);
+      const body = await resp.json();
+      expect(body.session_id).toBeTruthy();
+    } finally {
+      await context.close();
+      rmSync(userDataDir, { recursive: true, force: true });
+    }
+  });
 });

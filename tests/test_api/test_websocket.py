@@ -818,3 +818,84 @@ class TestConnectionManagerBranches:
             await ws_module.user_updates(mock_ws, token="valid")
 
         disconnect.assert_called_once_with(mock_ws)
+
+
+class TestTerminalReplay:
+    """Late WS subscribers must receive the terminal event (no hang)."""
+
+    async def _seed_session(self, status: str, **extra) -> str:
+        from models.database import WorkflowSession, WorkflowStatusEnum
+        from tests.test_api.conftest import _NullSessionLocal
+
+        sid = str(uuid.uuid4())
+        async with _NullSessionLocal() as db:
+            db.add(
+                WorkflowSession(
+                    session_id=sid,
+                    user_id=uuid.uuid4(),
+                    workflow_status=WorkflowStatusEnum(status),
+                    job_input_data={"job_text": "x" * 60},
+                    user_data={},
+                    **extra,
+                )
+            )
+            await db.commit()
+        return sid
+
+    @pytest.mark.asyncio
+    async def test_failed_session_replays_workflow_error(self) -> None:
+        from contextlib import asynccontextmanager
+
+        from tests.test_api.conftest import _NullSessionLocal
+
+        sid = await self._seed_session(
+            "failed",
+            error_messages=["The Gemini API key was rejected."],
+            agent_status={"job_analyzer": "failed"},
+        )
+
+        @asynccontextmanager
+        async def _sess():
+            async with _NullSessionLocal() as db:
+                yield db
+
+        with patch("api.websocket.get_session", _sess):
+            payload = await ws_module._fetch_terminal_replay(sid)
+        assert payload is not None
+        assert payload["type"] == "workflow_error"
+        assert "rejected" in payload["data"]["error"]
+        assert payload["data"]["failed_agent"] == "job_analyzer"
+
+    @pytest.mark.asyncio
+    async def test_completed_session_replays_workflow_complete(self) -> None:
+        from contextlib import asynccontextmanager
+
+        from tests.test_api.conftest import _NullSessionLocal
+
+        sid = await self._seed_session("completed")
+
+        @asynccontextmanager
+        async def _sess():
+            async with _NullSessionLocal() as db:
+                yield db
+
+        with patch("api.websocket.get_session", _sess):
+            payload = await ws_module._fetch_terminal_replay(sid)
+        assert payload is not None
+        assert payload["type"] == "workflow_complete"
+
+    @pytest.mark.asyncio
+    async def test_in_progress_session_has_no_replay(self) -> None:
+        from contextlib import asynccontextmanager
+
+        from tests.test_api.conftest import _NullSessionLocal
+
+        sid = await self._seed_session("in_progress")
+
+        @asynccontextmanager
+        async def _sess():
+            async with _NullSessionLocal() as db:
+                yield db
+
+        with patch("api.websocket.get_session", _sess):
+            assert await ws_module._fetch_terminal_replay(sid) is None

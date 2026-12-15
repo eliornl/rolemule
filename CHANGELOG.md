@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (security & contract hardening from parallel audits + live user journeys)
+
+- Admin endpoints (maintenance toggle, metrics, cache/LLM stats) now fail closed behind an `ADMIN_EMAILS` operator allowlist (session users only; PATs never qualify) — any registered account could previously toggle maintenance instance-wide. Set `ADMIN_EMAILS=you@example.com` (comma-separated) to re-enable; `*` restores the legacy any-authenticated behavior.
+- Personal access tokens can no longer mint replacement PATs, refresh into session JWTs, rotate BYOK keys, clear account data, or export the account (403) — closing revocation-bypass persistence paths. PAT creation is rate-limited (10/h).
+- WebSocket handshakes are rate-limited per IP (60/min); late subscribers to finished workflows now receive the terminal event replayed on connect instead of waiting forever (CLI `workflow watch` hang fixed).
+- Tool-result cache keys are user-scoped; CV export HTML is stripped of script/embedding tags and external-resource attributes before LibreOffice conversion; login lockout fails closed on store errors; sentinel-hash password checks burn dummy bcrypt (timing parity).
+- Application status updates accept only user tracking stages (+ `completed` for toggle-off); the workflow-start multipart path now enforces the same caps and URL validation as JSON (oversized form text silently bypassed the 50k cap) — and JSON bodies on `/workflow/start` actually parse again (extension service-worker path was 422ing).
+- Unicode location/skill patterns (São Paulo, München now accepted); work-experience end≥start cross-validation with Present/current consistency; education date format strictness; empty-after-clean skills rejected; unknown salary-range keys rejected; empty `preferred_provider` rejected (`preferred_model: ""` clears); extra fields forbidden on PATCH models; login no longer strips passwords (padded-password self-lockout fixed); tools years caps aligned to 70; backup pruning keeps DB+checkpoint pairs together.
+- CLI: unreadable config no longer crashes every command; `--gate-threshold` is a float 0.0–1.0; `--wait` polling tolerates transient transport failures; file/download/write errors are clean (no tracebacks); JSON error contract consistent (silent logged-out exits fixed, `version --format json`, `--open` no longer corrupts JSON stdout); LLM calls use a 180s timeout; `workflow watch` exits non-zero on failure/drop with bounded reconnect; `--no-color`/`--verbose` wired up; ID quoting, pager TTY guard, `serve` validation, doctor corrupt-config reporting, bare invocation exits 0.
+
 ## [3.0.0] - 2026-12-14
 
 ### Added

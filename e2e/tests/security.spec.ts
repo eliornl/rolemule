@@ -279,7 +279,7 @@ test.describe('Security', () => {
       expect([200, 401, 403, 404]).toContain(response.status());
     });
     
-    test('admin endpoints require authentication (no admin role in local-auth model)', async ({ page }) => {
+    test('admin endpoints require an allowlisted admin (ADMIN_EMAILS, fail-closed)', async ({ page }) => {
       const registerPage = new RegisterPage(page);
       await registerPage.navigate();
 
@@ -292,15 +292,15 @@ test.describe('Security', () => {
 
       await page.waitForURL(/profile|dashboard/, { timeout: 15000 });
 
-      // Local-auth model: no admin role — any authenticated user may call
-      // the (formerly admin) endpoints; unauthenticated gets 401.
+      // Admin gate: a regular authenticated user is not on the operator
+      // allowlist (unset in the test server env) -> 403; anonymous -> 401.
       const token = await page.evaluate(() =>
         localStorage.getItem('access_token') || localStorage.getItem('authToken'));
       expect(token).toBeTruthy();
       const authed = await page.request.get('/api/v1/admin/metrics', {
         headers: { Authorization: `Bearer ${token}` },
       });
-      expect(authed.status()).toBe(200);
+      expect(authed.status()).toBe(403);
       const anon = await page.request.get('/api/v1/admin/metrics');
       expect(anon.status()).toBe(401);
     });

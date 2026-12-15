@@ -369,6 +369,74 @@ async def verify_websocket_token(token: str) -> Optional[Dict[str, Any]]:
 # =============================================================================
 
 
+async def _fetch_terminal_replay(session_id: str) -> Optional[Dict[str, Any]]:
+    """Terminal-state payload for an already-finished session, else None.
+
+    Mirrors the live broadcast shapes (broadcast_workflow_complete /
+    broadcast_workflow_error / broadcast_gate_decision) so late joiners
+    observe the same terminal event they would have gotten live.
+    """
+    try:
+        async with get_session() as db:
+            result = await db.execute(
+                select(
+                    WorkflowSession.workflow_status,
+                    WorkflowSession.error_messages,
+                    WorkflowSession.profile_matching,
+                    WorkflowSession.agent_status,
+                ).where(WorkflowSession.session_id == session_id)
+            )
+            row = result.first()
+    except Exception:
+        logger.warning("Terminal replay lookup failed", exc_info=True)
+        return None
+    if row is None:
+        return None
+    status_value, error_messages, profile_matching, agent_status = row
+    status_str = str(getattr(status_value, "value", status_value))
+    ts = datetime.now(timezone.utc).isoformat()
+    if status_str == "failed":
+        failed_agent = None
+        if isinstance(agent_status, dict):
+            for agent_name, st in agent_status.items():
+                if str(getattr(st, "value", st)).lower() == "failed":
+                    failed_agent = agent_name
+                    break
+        last_error = ""
+        if isinstance(error_messages, list) and error_messages:
+            last_error = str(error_messages[-1])
+        return {
+            "type": "workflow_error",
+            "session_id": session_id,
+            "data": {"error": last_error or "Workflow failed", "failed_agent": failed_agent},
+            "timestamp": ts,
+        }
+    if status_str in ("completed", "analysis_complete"):
+        return {
+            "type": "workflow_complete",
+            "session_id": session_id,
+            "data": {"status": status_str},
+            "timestamp": ts,
+        }
+    if status_str == "awaiting_confirmation":
+        pm = profile_matching if isinstance(profile_matching, dict) else {}
+        try:
+            match_score = float(pm.get("overall_match_score") or 0)
+        except (TypeError, ValueError):
+            match_score = 0.0
+        return {
+            "type": "gate_decision",
+            "session_id": session_id,
+            "data": {
+                "match_score": match_score,
+                "recommendation": str(pm.get("recommendation") or ""),
+                "requires_confirmation": True,
+            },
+            "timestamp": ts,
+        }
+    return None
+
+
 async def _user_owns_session(user_id: str, session_id: str) -> bool:
     """True when the workflow session belongs to the authenticated user.
 
@@ -449,7 +517,7 @@ async def workflow_updates(
     connected = await manager.connect(websocket, str(user_id), session_id)
     if not connected:
         return  # Connection was rejected due to limits
-    
+
     try:
         # Send initial connection confirmation
         await websocket.send_json({
@@ -458,7 +526,16 @@ async def workflow_updates(
             "message": "Subscribed to workflow updates",
             "timestamp": datetime.now(timezone.utc).isoformat(),
         })
-        
+
+        # Replay terminal state for already-finished sessions so late
+        # subscribers (CLI watch, reconnected tabs) receive the terminal
+        # event instead of waiting forever for one that already happened.
+        _replay = await _fetch_terminal_replay(session_id)
+        if _replay is not None:
+            await websocket.send_json(_replay)
+            await websocket.close(code=1000)
+            return
+
         # Keep connection alive and handle incoming messages
         try:
             while True:
