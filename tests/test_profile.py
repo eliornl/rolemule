@@ -458,10 +458,9 @@ class TestWorkExperience:
     def test_update_work_experience_end_before_start(
         self, http_client: httpx.Client, authenticated_user: Dict[str, str]
     ):
-        """Test update with end date before start date.
-        
-        Note: The API currently accepts this data without validation.
-        This test documents the current behavior.
+        """End date before start date is rejected (422).
+
+        The API cross-validates work-experience dates (mirrors education).
         """
         data = {
             "work_experience": [
@@ -482,8 +481,8 @@ class TestWorkExperience:
             json=data,
         )
         
-        # API currently accepts this without validation
-        assert response.status_code == 200
+        assert response.status_code == 422
+        assert "End date" in response.json().get("message", "") or "end" in response.text.lower()
 
     def test_update_work_experience_multiple_current_positions(
         self, http_client: httpx.Client, authenticated_user: Dict[str, str]

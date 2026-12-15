@@ -16,7 +16,7 @@ import jwt
 
 from config.settings import get_settings
 from models.database import WorkflowSession
-from utils.auth import get_current_user, require_admin
+from utils.auth import get_current_user
 from utils.cache import check_rate_limit
 from utils.database import get_session
 from utils.logging_config import sanitize_log_value
@@ -1121,7 +1121,10 @@ async def broadcast_mock_interview_error(
 
 @router.get("/ws/stats")
 async def websocket_stats(current_user: dict = Depends(get_current_user)):
-    """Get WebSocket connection statistics. Requires admin."""
-    require_admin(current_user)
+    """Get WebSocket connection statistics. Requires authentication.
+
+    Aggregate connection counts only (no per-user data), so any
+    authenticated user may read it; cache/LLM stats stay admin-gated.
+    """
     return manager.get_connection_count()
 

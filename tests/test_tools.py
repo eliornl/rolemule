@@ -713,11 +713,9 @@ class TestEdgeCases:
             },
         )
         
-        skip_unless_llm_ok(response)
-        
-        # Should still work - just won't find the application
-        # Falls back to provided company/job info
-        assert response.status_code in [200, 400]
+        # Malformed application_id is a clean 422 (not a silent fallback).
+        assert response.status_code == 422
+        assert response.json().get("error_code") == "VAL_2001"
 
 
 # =============================================================================
