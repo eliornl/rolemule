@@ -17,7 +17,9 @@ export function clipboardWrite(text: string, successMsg = 'Copied to clipboard!'
     ta.focus();
     ta.select();
     try {
-      document.execCommand('copy');
+      if (!document.execCommand('copy')) {
+        throw new Error('execCommand copy returned false');
+      }
       notify(successMsg || 'Copied!', 'success');
     } catch {
       notify('Copy failed — please select and copy manually.', 'danger');

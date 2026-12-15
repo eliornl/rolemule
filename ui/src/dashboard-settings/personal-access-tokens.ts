@@ -114,6 +114,7 @@ export async function createPersonalAccessToken(): Promise<void> {
 export async function revokePersonalAccessToken(tokenId: string): Promise<void> {
   if (!tokenId) return;
   const showConfirm = window.showConfirm;
+  if (!showConfirm) return; // fail closed: never revoke without confirmation
   if (showConfirm) {
     const confirmed = await showConfirm({
       title: 'Revoke Personal Access Token',

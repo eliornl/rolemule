@@ -209,6 +209,38 @@ async def get_current_user_with_complete_profile(
     return current_user
 
 
+def reject_pat_auth(current_user: Dict[str, Any], action: str) -> None:
+    """Forbid personal-access-token callers from credential-level operations.
+
+    PATs are for API automation (analyze/tools/reads). They must not mint
+    replacement credentials, refresh into session JWTs (revocation bypass),
+    rotate BYOK keys, clear account data, or export the full account —
+    a leaked PAT would otherwise persist after revocation of the original.
+    """
+    if current_user.get("auth_via_pat"):
+        raise forbidden_error(
+            f"Personal access tokens cannot {action}. "
+            "Sign in with your session token to perform this action."
+        )
+
+
+def require_admin(current_user: Dict[str, Any]) -> None:
+    """Gate operator endpoints (maintenance, metrics, instance stats).
+
+    Caller must be a session (non-PAT) user whose email is in
+    ``ADMIN_EMAILS`` (``"*"`` = any authenticated session user, the legacy
+    behavior). Empty allowlist denies everyone — fail closed.
+    """
+    if current_user.get("auth_via_pat"):
+        raise forbidden_error("Admin endpoints require a session token.")
+    from config.settings import get_settings
+
+    admins = get_settings().admin_emails or []
+    email = str(current_user.get("email", "")).lower()
+    if "*" not in admins and email not in admins:
+        raise forbidden_error("Admin access required.")
+
+
 # =============================================================================
 # HELPER FUNCTIONS
 # =============================================================================

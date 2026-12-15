@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from utils.cache import (
+    LOCKOUT_DURATION,
     _CacheMetrics,
     cache_delete,
     cache_delete_pattern,
@@ -234,12 +235,13 @@ async def test_check_account_lockout_no_row_and_below_threshold() -> None:
 
 @pytest.mark.asyncio
 async def test_check_account_lockout_error() -> None:
+    # Fail closed: a store error must not silently disable lockout.
     with patch(
         "utils.database.get_session", MagicMock(side_effect=RuntimeError("db down"))
     ):
         locked, remaining = await check_account_lockout("a@b.com")
-        assert locked is False
-        assert remaining == 0
+        assert locked is True
+        assert remaining == LOCKOUT_DURATION
 
 
 @pytest.mark.asyncio

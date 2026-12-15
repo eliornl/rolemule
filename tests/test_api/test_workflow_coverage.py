@@ -169,7 +169,10 @@ class TestWorkflowCoverageHelpers:
             assert await _find_duplicate_active_application(db, uid, None, None, None, None) is None
 
     def test_agent_error_message_debug(self):
+        # Debug returns raw text for live responses; persistence callers
+        # pass debug=False and get the generic fallback for unmapped errors.
         assert "boom" in _agent_error_message(Exception("boom"), "fb", debug=True)
+        assert _agent_error_message(Exception("boom"), "fb", debug=False) == "fb"
 
 
 # ---------------------------------------------------------------------------
@@ -2218,7 +2221,43 @@ class TestWorkflowFinalLineCoverage:
 
     @pytest.mark.asyncio
     async def test_start_discards_invalid_job_url(self, wf_user_bundle):
+        # Invalid (non-http/https) URLs are now rejected on the form path too,
+        # matching the JSON model's validator instead of being silently nulled.
         uid, _, user_dict = wf_user_bundle
+        with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
+             patch("config.settings.get_settings", return_value=_mock_settings()), \
+             patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
+            async with _NullSessionLocal() as db:
+                with pytest.raises(Exception) as excinfo:
+                    await start_workflow(
+                        BackgroundTasks(),
+                        Response(),
+                        None,
+                        None,
+                        "javascript:alert(1)",
+                        LONG_JOB_TEXT,
+                        None,
+                        None,
+                        None,
+                        None,
+                        user_dict,
+                        db,
+                    )
+        assert excinfo.value.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_start_json_body_fallback(self, wf_user_bundle):
+        # Regression: mixing Form/File params makes FastAPI ignore JSON
+        # bodies (request=None). The handler must parse application/json
+        # itself (extension service worker posts JSON).
+        uid, _, user_dict = wf_user_bundle
+
+        class _FakeHttpRequest:
+            headers = {"content-type": "application/json"}
+
+            async def json(self):
+                return {"job_text": LONG_JOB_TEXT}
+
         with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)), \
              patch("config.settings.get_settings", return_value=_mock_settings()), \
              patch("api.workflow._execute_workflow_background", new_callable=AsyncMock):
@@ -2228,14 +2267,15 @@ class TestWorkflowFinalLineCoverage:
                     Response(),
                     None,
                     None,
-                    "javascript:alert(1)",
-                    LONG_JOB_TEXT,
+                    None,
+                    None,
                     None,
                     None,
                     None,
                     None,
                     user_dict,
                     db,
+                    _FakeHttpRequest(),
                 )
         assert result.session_id
 

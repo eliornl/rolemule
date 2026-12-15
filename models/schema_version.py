@@ -405,8 +405,17 @@ def backup_database(db_path: Path) -> Path | None:
         shutil.copy2(
             checkpoint_db, backup_dir / f"rolemule-{stamp}-checkpoints.db"
         )
-    for old in sorted(backup_dir.glob("rolemule-*.db"))[:-BACKUP_KEEP]:
-        old.unlink(missing_ok=True)
+    # Prune by backup stamp (main + paired checkpoints file together),
+    # not by raw file count — otherwise pairs get separated.
+    _stamps = sorted(
+        {
+            p.name[len("rolemule-") : -len(".db")].removesuffix("-checkpoints")
+            for p in backup_dir.glob("rolemule-*.db")
+        }
+    )
+    for _stamp in _stamps[:-BACKUP_KEEP]:
+        (backup_dir / f"rolemule-{_stamp}.db").unlink(missing_ok=True)
+        (backup_dir / f"rolemule-{_stamp}-checkpoints.db").unlink(missing_ok=True)
     logger.info("Database backed up to %s", target)
     return target
 

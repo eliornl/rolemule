@@ -31,7 +31,7 @@ from utils.cache import (
     LOCKOUT_THRESHOLD,
     LOCKOUT_DURATION,
 )
-from utils.auth import get_current_user, extract_token_from_request, revoke_token, invalidate_all_user_tokens
+from utils.auth import get_current_user, extract_token_from_request, revoke_token, invalidate_all_user_tokens, reject_pat_auth
 from utils.error_responses import (
     APIError,
     ErrorCode,
@@ -61,7 +61,7 @@ MAX_NAME_LENGTH: int = 100
 MAX_EMAIL_LENGTH: int = 254
 
 # Validation patterns
-NAME_PATTERN: str = r"^[a-zA-Z\s\-'\.]+$"
+NAME_PATTERN: str = r"^[^\W\d_](?:[^\W\d_]|[\s\-'\.])*$"
 EMAIL_PATTERN: str = r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
 
 # Token and session constants
@@ -227,11 +227,15 @@ def _validate_register_full_name(v: str) -> str:
 
 
 def _validate_login_password(v: str) -> str:
-    """Validate password for login authentication."""
+    """Validate password for login authentication.
+
+    Never mutate the password (registration hashes the raw string);
+    only reject empty/all-whitespace input.
+    """
     if not v or not v.strip():
         raise ValueError("Password cannot be empty")
 
-    return v.strip()
+    return v
 
 
 def _validate_confirm_password_field(
@@ -289,11 +293,21 @@ def _verify_password_safe(password: str, password_hash: Optional[str]) -> bool:
     ``!no-local-password`` instead of a bcrypt hash; passlib raises on
     such values, so verification must fail closed rather than 500.
     """
-    if not password_hash:
+    if not password_hash or password_hash.startswith("!"):
+        # Sentinel/missing hashes: burn the same bcrypt work as a real
+        # verification so login timing does not reveal account type.
+        try:
+            pwd_context.verify(_bcrypt_safe(password), _DUMMY_HASH)
+        except Exception:
+            pass
         return False
     try:
         return bool(pwd_context.verify(_bcrypt_safe(password), password_hash))
     except Exception:
+        try:
+            pwd_context.verify(_bcrypt_safe(password), _DUMMY_HASH)
+        except Exception:
+            pass
         return False
 
 
@@ -740,9 +754,13 @@ async def refresh_token(
     try:
         user_id = current_user.get("id") or current_user.get("_id")
         email = current_user.get("email", "")
-        
+
         if not user_id:
             raise unauthorized_error()
+
+        # A PAT must not refresh into a session JWT: that would survive
+        # later revocation of the PAT itself.
+        reject_pat_auth(current_user, "refresh a session token")
 
         # Rate-limit refresh attempts to 20 per hour per user
         allowed, _remaining = await check_rate_limit(
@@ -1001,6 +1019,18 @@ async def create_personal_access_token_endpoint(
 ) -> CreatePatResponse:
     """Create a long-lived personal access token for CLI and automation."""
     from utils.personal_access_tokens import create_personal_access_token, pat_to_dict
+
+    # A PAT must not mint replacement PATs (persistence after revocation).
+    # Guards sit before the try so their APIError is not masked as a 500.
+    reject_pat_auth(current_user, "create personal access tokens")
+    _pat_uid = uuid.UUID(str(current_user.get("id") or current_user.get("_id")))
+    _allowed, _remaining = await check_rate_limit(
+        identifier=f"pat_create:{_pat_uid}",
+        limit=10,
+        window_seconds=3600,
+    )
+    if not _allowed:
+        raise rate_limit_error(retry_after=3600)
 
     try:
         user_id = uuid.UUID(str(current_user.get("id") or current_user.get("_id")))

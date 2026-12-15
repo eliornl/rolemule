@@ -79,7 +79,9 @@ class TestToolsHelpers:
     @pytest.mark.asyncio
     async def test_get_application_context_invalid_uuid(self) -> None:
         mock_db = AsyncMock()
-        assert await _get_application_context(mock_db, uuid.uuid4(), "bad-id") is None
+        with pytest.raises(Exception) as excinfo:
+            await _get_application_context(mock_db, uuid.uuid4(), "bad-id")
+        assert excinfo.value.status_code == 422
 
     @pytest.mark.asyncio
     async def test_get_application_context_not_found(self) -> None:

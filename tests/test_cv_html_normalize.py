@@ -294,3 +294,24 @@ class TestHtmlNormalizeBranches:
         soup = BeautifulSoup(html, "html.parser")
         _split_combined_role_headings(soup)
         assert "MIT" in soup.get_text()
+
+    def test_normalize_strips_external_resource_markup(self):
+        # LLM output is prompt-injectable via job-posting text: elements or
+        # attributes that make LibreOffice fetch remote resources must go.
+        html = (
+            "<html><body>"
+            '<script>alert(1)</script>'
+            '<img src="http://169.254.169.254/latest/meta-data" onerror="x()">'
+            '<a href="https://example.com/profile">Profile</a>'
+            '<a href="mailto:dev@example.com">dev@example.com</a>'
+            '<div style="background: url(http://evil.example/x.png)">Role</div>'
+            "<p>Real CV content stays.</p>"
+            "</body></html>"
+        )
+        out = normalize_cv_export_html(html)
+        assert "<script" not in out
+        assert "169.254.169.254" not in out
+        assert "evil.example" not in out
+        assert "onerror" not in out
+        assert "Real CV content stays." in out
+        assert "mailto:dev@example.com" in out

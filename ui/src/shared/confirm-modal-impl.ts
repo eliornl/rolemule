@@ -65,7 +65,17 @@ export function showConfirmModal(
       </div>`;
     document.body.appendChild(el);
 
-    const modal = new bootstrap.Modal(el);
+    const bootstrapGlobal = (
+      globalThis as { bootstrap?: typeof bootstrap }
+    ).bootstrap;
+    if (!bootstrapGlobal) {
+      // Bootstrap failed to load: treat as cancel (fail closed) rather
+      // than throwing inside the promise executor and hanging callers.
+      el.remove();
+      resolve(null);
+      return;
+    }
+    const modal = new bootstrapGlobal.Modal(el);
 
     el.addEventListener('shown.bs.modal', () => {
       const inp = document.getElementById('sharedConfirmInput') as HTMLInputElement | null;

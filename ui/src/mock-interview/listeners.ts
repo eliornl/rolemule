@@ -511,7 +511,9 @@ function clipboardWrite(text: string, successMsg: string): void {
     ta.focus();
     ta.select();
     try {
-      document.execCommand('copy');
+      if (!document.execCommand('copy')) {
+        throw new Error('execCommand copy returned false');
+      }
       notify(successMsg, 'success');
     } catch (err) {
       console.error('Clipboard fallback failed', err);
@@ -595,6 +597,16 @@ export function attachEventListeners(): void {
   document.addEventListener('click', (e) => {
     if (!(e.target as HTMLElement).closest('#pane-practice .mi-more-wrap')) {
       closeMoreMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const ev = e as KeyboardEvent;
+    if (ev.key !== 'Escape') return;
+    const menu = document.getElementById('mi-more-menu');
+    if (menu && !menu.classList.contains('is-hidden')) {
+      closeMoreMenu();
+      (pane.querySelector('[data-action="miMoreToggle"]') as HTMLElement | null)?.focus();
     }
   });
 

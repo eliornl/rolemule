@@ -236,3 +236,49 @@ class TestLogout:
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# Full-name validation (Unicode letters must be accepted)
+# ---------------------------------------------------------------------------
+
+
+class TestRegisterFullNameValidation:
+    """NAME_PATTERN must accept international names, reject non-letters."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "José García",
+            "李雷 伟",
+            "مريم أحمد",
+            "Björk Guðmundsdóttir",
+            "O'Brien-Smith Jr.",
+            "Mary-Jane Watson",
+        ],
+    )
+    def test_valid_names_accepted(self, name: str) -> None:
+        from api.auth import _validate_register_full_name
+
+        assert _validate_register_full_name(name)
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Test123",
+            "🎉 Party",
+            "_Anna",
+            "Anna_",
+            "Anna!",
+        ],
+    )
+    def test_invalid_names_rejected(self, name: str) -> None:
+        from api.auth import _validate_register_full_name
+
+        with pytest.raises(ValueError):
+            _validate_register_full_name(name)
+
+    def test_name_is_title_cased(self) -> None:
+        from api.auth import _validate_register_full_name
+
+        assert _validate_register_full_name("josé garcía") == "José García"
+
+

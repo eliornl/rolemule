@@ -151,8 +151,11 @@ class TestUserFacingLlmMessage:
         assert "not available for this API key" in msg
 
     def test_unclassified_falls_back_to_str(self) -> None:
+        # Provider-owned errors must never leak their raw payload: unmapped
+        # LLMError becomes the generic sentence (detail stays in logs).
         exc = LLMError("plain failure", status_code=500, provider="gemini")
-        assert user_facing_message_from_llm_exception(exc) == "plain failure"
+        msg = user_facing_message_from_llm_exception(exc)
+        assert msg == "The AI provider request failed. Please try again."
         assert user_facing_message_from_llm_exception(ValueError("boom")) == "boom"
 
 

@@ -273,3 +273,35 @@ class TestAdminMetricsExtended:
 
         assert resp.status_code == 500
         assert resp.json().get("error_code") == "INT_9001"
+
+
+class TestAdminGate:
+    """Admin endpoints require an allowlisted session user (fail closed)."""
+
+    @pytest.mark.asyncio
+    async def test_non_admin_gets_403_on_metrics(self, admin_client, monkeypatch) -> None:
+        from config.settings import get_settings
+
+        monkeypatch.setattr(get_settings(), "admin_emails", ["someone-else@example.com"])
+        resp = await admin_client.get(f"{BASE}/metrics")
+        assert resp.status_code == 403, resp.text
+        assert resp.json().get("error_code") == "AUTH_1006"
+
+    @pytest.mark.asyncio
+    async def test_non_admin_cannot_toggle_maintenance(self, admin_client, monkeypatch) -> None:
+        from config.settings import get_settings
+
+        monkeypatch.setattr(get_settings(), "admin_emails", [])
+        resp = await admin_client.post(f"{BASE}/maintenance", json={"enabled": True})
+        assert resp.status_code == 403, resp.text
+
+    @pytest.mark.asyncio
+    async def test_allowlisted_admin_passes(self, admin_client, monkeypatch) -> None:
+        # admin_client fixture email is dynamic; wildcard "*" is the suite
+        # default from conftest — assert the happy path still works.
+        with patch(
+            "api.admin.get_maintenance_info",
+            AsyncMock(return_value={"enabled": False, "message": None, "estimated_end": None}),
+        ):
+            resp = await admin_client.get(f"{BASE}/maintenance")
+        assert resp.status_code == 200

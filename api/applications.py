@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 
 from fastapi import APIRouter, Depends, Query, HTTPException, status, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from types import SimpleNamespace
 
 from utils.logging_config import mask_email, sanitize_log_value
@@ -198,15 +198,27 @@ class ApplicationStatsResponse(BaseModel):
     )
 
 
+# User-settable tracking stages only. Internal workflow states
+# (draft/processing/failed) must never be client-writable: setting
+# "failed" hides the row (dashboard EXISTS filter) while the
+# active-unique index still blocks resubmission of the same job.
+# "completed" is included because it is the toggle-off target (clear
+# tracking stage → back to plain completed/Ready, still visible).
+USER_SETTABLE_STATUSES = {"applied", "interview", "rejected", "accepted", "completed"}
+
+
 def _validate_application_status(v: str) -> str:
-    valid_statuses = [s.value for s in ApplicationStatus]
-    if v not in valid_statuses:
-        raise ValueError(f"Invalid status. Must be one of: {valid_statuses}")
+    if v not in USER_SETTABLE_STATUSES:
+        raise ValueError(
+            f"Invalid status. Must be one of: {sorted(USER_SETTABLE_STATUSES)}"
+        )
     return v
 
 
 class StatusUpdateRequest(BaseModel):
     """Request model for application status updates."""
+
+    model_config = ConfigDict(extra="forbid")
 
     new_status: str = Field(..., description="New application status")
 
@@ -215,6 +227,8 @@ class StatusUpdateRequest(BaseModel):
 
 class NotesUpdateRequest(BaseModel):
     """Request model for updating application notes."""
+
+    model_config = ConfigDict(extra="forbid")
 
     notes: str = Field(..., description="User's personal notes", max_length=5000)
 

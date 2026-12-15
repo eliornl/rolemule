@@ -271,9 +271,11 @@ export async function regenerateCoverLetter(btn: HTMLButtonElement): Promise<voi
       '';
 
     if (letter) {
-      const cltEl = document.getElementById('coverLetterText');
-      if (cltEl) cltEl.textContent = letter;
+      // Re-render through the canonical renderer: entity-decodes the text
+      // and refreshes the word-count/generated-date footer (a raw
+      // textContent set showed literal entities and stale metadata).
       patchApplicationData({ cover_letter: data.cover_letter });
+      if (data.cover_letter) renderCoverLetter(data.cover_letter);
       if (data.cover_letter?.degraded) {
         showToast('Template letter saved — the AI draft was unavailable. Please review it carefully.', 'error');
       } else {
@@ -314,6 +316,8 @@ export async function regenerateResume(btn: HTMLButtonElement): Promise<void> {
     if (res.status === 429) {
       const errData = await res.json().catch(() => ({}));
       showToast(apiErrorMessage(errData, 'Rate limit reached. Try again in a few minutes.') + retryAfterSuffix(res), 'error');
+      // 429 contract (pinned by e2e): clear to the empty state so the user
+      // regenerates fresh after the window instead of trusting stale tips.
       patchApplicationData({ resume_recommendations: undefined });
       renderResumeTipsEmptyState();
       return;
@@ -340,8 +344,7 @@ export async function regenerateResume(btn: HTMLButtonElement): Promise<void> {
       err.message ||
       'Failed to regenerate resume advice';
     showToast(toastMsg, 'error');
-    patchApplicationData({ resume_recommendations: undefined });
-    renderResumeTipsEmptyState();
+    // Keep displayed tips on failure — only the regeneration failed.
   } finally {
     btn.classList.remove('loading');
     btn.disabled = false;

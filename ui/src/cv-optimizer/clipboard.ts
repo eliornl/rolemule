@@ -30,10 +30,13 @@ export function clipboardWrite(text: string, successMsg?: string): void {
     ta.focus();
     ta.select();
     try {
-      document.execCommand('copy');
+      if (!document.execCommand('copy')) {
+        throw new Error('execCommand copy returned false');
+      }
       showSuccess();
     } catch (e) {
       console.error('Clipboard fallback failed', e);
+      notify('Copy failed — please select the text and copy it manually.', 'error');
     }
     document.body.removeChild(ta);
   };

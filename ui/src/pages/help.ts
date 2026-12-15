@@ -11,10 +11,12 @@ function toggleFAQ(element: HTMLElement): void {
 
   document.querySelectorAll('.faq-item').forEach((i) => {
     i.classList.remove('active');
+    i.querySelector('.faq-question')?.setAttribute('aria-expanded', 'false');
   });
 
   if (!wasActive) {
     item.classList.add('active');
+    element.setAttribute('aria-expanded', 'true');
   }
 }
 
@@ -78,10 +80,27 @@ function initHelpPage(): void {
     });
   });
 
+  // FAQ questions are divs — make them keyboard-operable buttons.
+  document.querySelectorAll('.faq-question').forEach((q) => {
+    q.setAttribute('tabindex', '0');
+    q.setAttribute('role', 'button');
+    q.setAttribute('aria-expanded', 'false');
+  });
+
   document.querySelector('.faq-section')?.addEventListener('click', (e) => {
     const target = e.target as HTMLElement | null;
     const question = target?.closest('.faq-question') as HTMLElement | null;
     if (question) toggleFAQ(question);
+  });
+
+  document.querySelector('.faq-section')?.addEventListener('keydown', (e) => {
+    const ev = e as KeyboardEvent;
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const question = (ev.target as HTMLElement).closest('.faq-question') as HTMLElement | null;
+    if (question) {
+      ev.preventDefault();
+      toggleFAQ(question);
+    }
   });
 
   document.getElementById('helpSearch')?.addEventListener('input', filterFAQ);

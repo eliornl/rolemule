@@ -227,6 +227,28 @@ def normalize_cv_export_html(html_content: str) -> str:
     soup = BeautifulSoup(html_content or "", "html.parser")
     body = soup.find("body") or soup
 
+    # Strip anything that could make headless LibreOffice fetch external
+    # resources during conversion (job-posting text is third-party input
+    # and LLM output is prompt-injectable): active/embedding tags go,
+    # src/event-handler attributes go, hrefs keep only fragment/mailto/tel.
+    for tag in soup.find_all(
+        ["script", "style", "iframe", "link", "meta", "base", "form",
+         "input", "button", "object", "embed", "video", "audio", "source"]
+    ):
+        tag.decompose()
+    for el in soup.find_all(True):
+        for attr in list(el.attrs):
+            if attr == "src" or attr.startswith("on"):
+                del el.attrs[attr]
+            elif attr == "href":
+                href_val = str(el.attrs[attr]).strip().lower()
+                if not href_val.startswith(("#", "mailto:", "tel:")):
+                    del el.attrs[attr]
+            elif attr == "style":
+                style_val = str(el.attrs[attr]).lower()
+                if "url(" in style_val or "expression(" in style_val:
+                    del el.attrs[attr]
+
     _unwrap_paragraphs_inside_list_items(soup)
     _remove_duplicate_bullet_paragraphs(soup)
     _normalize_section_headings(soup)

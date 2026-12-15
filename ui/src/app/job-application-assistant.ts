@@ -970,9 +970,13 @@ export class JobApplicationAssistant {
             textArea.value = text;
             document.body.appendChild(textArea);
             textArea.select();
-            document.execCommand('copy');
+            const copied = document.execCommand('copy');
             document.body.removeChild(textArea);
-            this.showNotification('Copied to clipboard!', 'success');
+            if (copied) {
+                this.showNotification('Copied to clipboard!', 'success');
+            } else {
+                this.showNotification('Copy failed — please copy the text manually.', 'error');
+            }
         }
     }
 

@@ -8,7 +8,7 @@ import uuid
 import logging
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Dict, Any, Optional, List
+from typing import Annotated, Dict, Any, Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -93,7 +93,7 @@ class ThankYouNoteRequest(BaseModel):
     """Request model for generating thank you notes."""
     
     application_id: Optional[str] = Field(
-        None, description="Optional application ID to use job context"
+        None, max_length=100, description="Optional application ID to use job context"
     )
     interviewer_name: str = Field(
         ..., min_length=1, max_length=100, description="Name of the interviewer"
@@ -102,9 +102,9 @@ class ThankYouNoteRequest(BaseModel):
         None, max_length=100, description="Role/title of the interviewer"
     )
     interview_type: str = Field(
-        ..., max_length=50, description="Type of interview (phone, video, onsite, technical, etc.)"
+        ..., min_length=1, max_length=50, description="Type of interview (phone, video, onsite, technical, etc.)"
     )
-    key_discussion_points: Optional[List[str]] = Field(
+    key_discussion_points: Optional[List[Annotated[str, Field(max_length=10000)]]] = Field(
         None, max_length=20, description="Key topics discussed during the interview"
     )
     company_name: Optional[str] = Field(
@@ -142,7 +142,7 @@ class RejectionAnalysisRequest(BaseModel):
         ..., min_length=10, max_length=5000, description="The rejection email text"
     )
     application_id: Optional[str] = Field(
-        None, description="Optional application ID for context"
+        None, max_length=100, description="Optional application ID for context"
     )
     job_title: Optional[str] = Field(
         None, max_length=200, description="Job title applied for"
@@ -196,13 +196,13 @@ class ReferenceRequestRequest(BaseModel):
         ..., min_length=1, max_length=100, description="Name of the reference"
     )
     reference_relationship: str = Field(
-        ..., max_length=100, description="Relationship (former manager, colleague, mentor, etc.)"
+        ..., min_length=1, max_length=100, description="Relationship (former manager, colleague, mentor, etc.)"
     )
     reference_company: Optional[str] = Field(
         None, max_length=200, description="Company where you worked together"
     )
     years_worked_together: Optional[int] = Field(
-        None, ge=0, le=50, description="Years you worked together"
+        None, ge=0, le=70, description="Years you worked together"
     )
     target_job_title: Optional[str] = Field(
         None, max_length=200, description="Job you're applying for"
@@ -210,7 +210,7 @@ class ReferenceRequestRequest(BaseModel):
     target_company: Optional[str] = Field(
         None, max_length=200, description="Company you're applying to"
     )
-    key_accomplishments: Optional[List[str]] = Field(
+    key_accomplishments: Optional[List[Annotated[str, Field(max_length=10000)]]] = Field(
         None, max_length=20, description="Key accomplishments to highlight"
     )
     time_since_contact: Optional[str] = Field(
@@ -297,8 +297,7 @@ async def _get_application_context(
         }
         
     except ValueError:
-        # Malformed application_id — not a server error.
-        return None
+        raise validation_error("Invalid application_id format")
     except Exception as e:
         logger.warning('Failed to get application context: %s', sanitize_log_value(e), exc_info=True)
         return None
@@ -379,7 +378,7 @@ async def generate_thank_you_note(
             "additional_notes": sanitize_text(request.additional_notes) if request.additional_notes else None,
         }
 
-        cached = await get_cached_tool_result("thank_you", sanitized_payload)
+        cached = await get_cached_tool_result("thank_you", sanitized_payload, user_id=str(user_id))
         if cached:
             result = cached
         else:
@@ -393,7 +392,7 @@ async def generate_thank_you_note(
             # Never cache degraded fallbacks - a transient filter/parse
             # failure would otherwise be re-served until TTL expiry.
             if not result.get("filtered") and not result.get("parse_error"):
-                await cache_tool_result("thank_you", sanitized_payload, result)
+                await cache_tool_result("thank_you", sanitized_payload, result, user_id=str(user_id))
 
         logger.info('Generated thank you note for user %s', sanitize_log_value(user_id))
 
@@ -479,7 +478,7 @@ async def analyze_rejection(
             "interview_stage": sanitize_text(request.interview_stage) if request.interview_stage else None,
         }
 
-        cached = await get_cached_tool_result("rejection_analysis", sanitized_payload)
+        cached = await get_cached_tool_result("rejection_analysis", sanitized_payload, user_id=str(user_id))
         if cached:
             result = cached
         else:
@@ -493,7 +492,7 @@ async def analyze_rejection(
             # Never cache degraded fallbacks - a transient filter/parse
             # failure would otherwise be re-served until TTL expiry.
             if not result.get("filtered") and not result.get("parse_error"):
-                await cache_tool_result("rejection_analysis", sanitized_payload, result)
+                await cache_tool_result("rejection_analysis", sanitized_payload, result, user_id=str(user_id))
 
         logger.info('Generated rejection analysis for user %s', sanitize_log_value(user_id))
         
@@ -593,7 +592,7 @@ async def generate_reference_request(
             "user_name": sanitize_text(user_name) if user_name else None,
         }
 
-        cached = await get_cached_tool_result("reference_request", sanitized_payload)
+        cached = await get_cached_tool_result("reference_request", sanitized_payload, user_id=str(user_id))
         if cached:
             result = cached
         else:
@@ -607,7 +606,7 @@ async def generate_reference_request(
             # Never cache degraded fallbacks - a transient filter/parse
             # failure would otherwise be re-served until TTL expiry.
             if not result.get("filtered") and not result.get("parse_error"):
-                await cache_tool_result("reference_request", sanitized_payload, result)
+                await cache_tool_result("reference_request", sanitized_payload, result, user_id=str(user_id))
 
         logger.info('Generated reference request for user %s', sanitize_log_value(user_id))
         
@@ -649,7 +648,7 @@ class UserContext(BaseModel):
     
     career_goals: Optional[str] = Field(None, max_length=500, description="Career goals")
     priorities: Optional[str] = Field(None, max_length=500, description="Top priorities")
-    experience_years: Optional[int] = Field(None, ge=0, le=50, description="Years of experience")
+    experience_years: Optional[int] = Field(None, ge=0, le=70, description="Years of experience")
     work_style: Optional[str] = Field(None, max_length=500, description="Preferred work style")
     location_preference: Optional[str] = Field(None, max_length=500, description="Location preference")
     salary_expectations: Optional[str] = Field(None, max_length=500, description="Salary expectations")
@@ -768,22 +767,22 @@ class SalaryCoachRequest(BaseModel):
     job_title: str = Field(..., min_length=1, max_length=200, description="Job title")
     company_name: str = Field(..., min_length=1, max_length=200, description="Company name")
     offered_salary: str = Field(..., min_length=1, max_length=100, description="Offered salary")
-    years_experience: Optional[int] = Field(None, ge=0, le=50, description="Years of experience (auto-filled from profile if not provided)")
+    years_experience: Optional[int] = Field(None, ge=0, le=70, description="Years of experience (auto-filled from profile if not provided)")
     additional_context: Optional[str] = Field(None, max_length=2000, description="Additional context (target salary, achievements, other offers, etc.)")
     location: Optional[str] = Field(None, max_length=200, description="Job location")
     company_size: Optional[str] = Field(None, max_length=100, description="Company size (startup, mid-size, enterprise)")
     industry: Optional[str] = Field(None, max_length=100, description="Industry")
     offered_benefits: Optional[str] = Field(None, max_length=500, description="Offered benefits")
     current_salary: Optional[str] = Field(None, max_length=100, description="Current/previous salary")
-    achievements: Optional[List[str]] = Field(None, max_length=20, description="Key achievements")
-    unique_value: Optional[List[str]] = Field(None, max_length=20, description="Unique value propositions")
+    achievements: Optional[List[Annotated[str, Field(max_length=10000)]]] = Field(None, max_length=20, description="Key achievements")
+    unique_value: Optional[List[Annotated[str, Field(max_length=10000)]]] = Field(None, max_length=20, description="Unique value propositions")
     other_offers: Optional[str] = Field(None, max_length=500, description="Other offers/leverage")
     urgency: Optional[str] = Field(None, max_length=100, description="Timeline urgency")
     target_range: Optional[str] = Field(None, max_length=100, description="Target salary range")
     market_info: Optional[str] = Field(None, max_length=500, description="Market rate information")
-    priority_areas: Optional[List[str]] = Field(None, max_length=20, description="Priority negotiation areas")
-    flexibility_areas: Optional[List[str]] = Field(None, max_length=20, description="Areas of flexibility")
-    non_negotiables: Optional[List[str]] = Field(None, max_length=20, description="Non-negotiables")
+    priority_areas: Optional[List[Annotated[str, Field(max_length=10000)]]] = Field(None, max_length=20, description="Priority negotiation areas")
+    flexibility_areas: Optional[List[Annotated[str, Field(max_length=10000)]]] = Field(None, max_length=20, description="Areas of flexibility")
+    non_negotiables: Optional[List[Annotated[str, Field(max_length=10000)]]] = Field(None, max_length=20, description="Non-negotiables")
     style_preference: Optional[str] = Field(None, max_length=100, description="Negotiation style preference")
 
 
@@ -941,7 +940,7 @@ async def compare_jobs(
             }
         
         sanitized_payload = {"tool": "job_comparison", "jobs": jobs_data, "user_context": user_context}
-        cached = await get_cached_tool_result("job_comparison", sanitized_payload)
+        cached = await get_cached_tool_result("job_comparison", sanitized_payload, user_id=str(user_id))
         if cached:
             result = cached
         else:
@@ -956,7 +955,7 @@ async def compare_jobs(
             # Never cache degraded fallbacks - a transient filter/parse
             # failure would otherwise be re-served until TTL expiry.
             if not result.get("filtered") and not result.get("parse_error"):
-                await cache_tool_result("job_comparison", sanitized_payload, result)
+                await cache_tool_result("job_comparison", sanitized_payload, result, user_id=str(user_id))
 
         logger.info('Generated job comparison for user %s', sanitize_log_value(user_id))
         
@@ -1085,7 +1084,7 @@ async def generate_followup(
             "user_name": sanitize_text(user_name) if user_name else None,
         }
 
-        cached = await get_cached_tool_result("followup", sanitized_payload)
+        cached = await get_cached_tool_result("followup", sanitized_payload, user_id=str(user_id))
         if cached:
             result = cached
         else:
@@ -1099,7 +1098,7 @@ async def generate_followup(
             # Never cache degraded fallbacks - a transient filter/parse
             # failure would otherwise be re-served until TTL expiry.
             if not result.get("filtered") and not result.get("parse_error"):
-                await cache_tool_result("followup", sanitized_payload, result)
+                await cache_tool_result("followup", sanitized_payload, result, user_id=str(user_id))
 
         logger.info(
             "Generated follow-up email for user %s, stage: %s",
@@ -1215,7 +1214,7 @@ async def get_salary_coaching(
             "style_preference": sanitize_text(request.style_preference) if request.style_preference else None,
         }
 
-        cached = await get_cached_tool_result("salary_coach", sanitized_payload)
+        cached = await get_cached_tool_result("salary_coach", sanitized_payload, user_id=str(user_id))
         if cached:
             result = cached
         else:
@@ -1229,7 +1228,7 @@ async def get_salary_coaching(
             # Never cache degraded fallbacks - a transient filter/parse
             # failure would otherwise be re-served until TTL expiry.
             if not result.get("filtered") and not result.get("parse_error"):
-                await cache_tool_result("salary_coach", sanitized_payload, result)
+                await cache_tool_result("salary_coach", sanitized_payload, result, user_id=str(user_id))
 
         logger.info('Generated salary coaching for user %s', sanitize_log_value(user_id))
         

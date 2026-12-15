@@ -84,6 +84,11 @@ export async function handlePasswordChange(event: Event): Promise<void> {
     showAlert('Password must be at least 8 characters long.', 'danger');
     return;
   }
+  if (!validateNewPassword(newPw.value) || !validateConfirmPassword()) {
+    showAlert('Please fix the highlighted password requirements.', 'danger');
+    (validateNewPassword(newPw.value) ? confPw : newPw).focus();
+    return;
+  }
 
   try {
     const response = await fetch(`${getApiBase()}/auth/change-password`, {

@@ -1352,13 +1352,19 @@ async def is_mock_interview_thinking(session_id: str) -> bool:
 # =============================================================================
 
 
-def _get_tool_result_cache_key(tool_name: str, payload_hash: str) -> str:
-    """Generate versioned cache key for career tool results."""
-    return f"{CACHE_VERSION}:{CACHE_PREFIX_TOOL_RESULT}:{tool_name}:{payload_hash}"
+def _get_tool_result_cache_key(
+    tool_name: str, payload_hash: str, user_id: Optional[str] = None
+) -> str:
+    """Generate versioned cache key for career tool results.
+
+    Scoped by user_id so one user's generated text is never served to
+    another user submitting a byte-identical payload.
+    """
+    return f"{CACHE_VERSION}:{CACHE_PREFIX_TOOL_RESULT}:{tool_name}:{user_id or 'anon'}:{payload_hash}"
 
 
 async def get_cached_tool_result(
-    tool_name: str, payload: Dict[str, Any]
+    tool_name: str, payload: Dict[str, Any], user_id: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
     """
     Return a cached career tool result or None on miss.
@@ -1375,7 +1381,7 @@ async def get_cached_tool_result(
         if not redis:
             return None
         payload_hash = generate_hash(json.dumps(payload, sort_keys=True))
-        key = _get_tool_result_cache_key(tool_name, payload_hash)
+        key = _get_tool_result_cache_key(tool_name, payload_hash, user_id)
         t0 = perf_counter()
         cached = await redis.get(key)
         latency_ms = (perf_counter() - t0) * 1000
@@ -1404,7 +1410,10 @@ async def get_cached_tool_result(
 
 
 async def cache_tool_result(
-    tool_name: str, payload: Dict[str, Any], result: Dict[str, Any]
+    tool_name: str,
+    payload: Dict[str, Any],
+    result: Dict[str, Any],
+    user_id: Optional[str] = None,
 ) -> bool:
     """
     Cache a career tool result for 1 hour.
@@ -1422,7 +1431,7 @@ async def cache_tool_result(
         if not redis:
             return False
         payload_hash = generate_hash(json.dumps(payload, sort_keys=True))
-        key = _get_tool_result_cache_key(tool_name, payload_hash)
+        key = _get_tool_result_cache_key(tool_name, payload_hash, user_id)
         await redis.setex(key, TTL_TOOL_RESULT, json.dumps(result))
         return True
     except Exception as e:
@@ -1708,8 +1717,10 @@ async def check_account_lockout(email: str) -> tuple[bool, int]:
             return True, remaining
 
     except Exception as e:
+        # Fail closed (like token revocation): a store error must not
+        # silently disable account lockout.
         logger.warning("Failed to check lockout: %s", sanitize_log_value(str(e)))
-        return False, 0
+        return True, LOCKOUT_DURATION
 
 
 async def clear_login_attempts(email: str) -> bool:

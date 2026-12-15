@@ -848,7 +848,7 @@ export function renderMainContent(
             <div class="content-section">
                 <h2 class="section-title"><i class="fas fa-sticky-note"></i> Your Notes</h2>
                 <p class="text-muted-sm">Private notes on this application (saved to the server, included in exports).</p>
-                <textarea class="form-control" id="notesText" rows="4" maxlength="10000" aria-label="Application notes" placeholder="Add notes about this role, contacts, deadlines…">${escapeHtml(notes ?? '')}</textarea>
+                <textarea class="form-control" id="notesText" rows="4" maxlength="5000" aria-label="Application notes" placeholder="Add notes about this role, contacts, deadlines…">${escapeHtml(notes ?? '')}</textarea>
                 <button type="button" class="regen-btn mt-2" id="saveNotesBtn"><span class="btn-text"><i class="fas fa-save me-1" aria-hidden="true"></i>Save Notes</span></button>
             </div>`;
     }

@@ -801,7 +801,10 @@ def include_routers(app: FastAPI):
 
     @app.get("/api/v1/cache/stats", tags=["Monitoring"])
     async def cache_stats(current_user: Dict[str, Any] = Depends(get_current_user)):
-        """Get Redis cache statistics for monitoring. Requires authentication."""
+        """Get Redis cache statistics for monitoring. Requires admin."""
+        from utils.auth import require_admin
+
+        require_admin(current_user)
         try:
             from utils.cache import get_cache_stats
 
@@ -823,7 +826,10 @@ def include_routers(app: FastAPI):
 
     @app.get("/api/v1/profile/llm-usage", tags=["Profile"])
     async def llm_usage(current_user: Dict[str, Any] = Depends(get_current_user)):
-        """Per-model LLM usage counters for this server run. Authenticated."""
+        """Per-model LLM usage counters for this server run. Admin only."""
+        from utils.auth import require_admin
+
+        require_admin(current_user)
         empty = {
             "by_model": {},
             "total_calls": 0,
@@ -867,8 +873,8 @@ def add_custom_routes(app: FastAPI):
 
         return RedirectResponse(url="/static/favicon.ico", status_code=307)
 
-    # Health check endpoint
-    @app.get("/health")
+    # Health check endpoint (HEAD too — some monitors/LBs probe with HEAD)
+    @app.api_route("/health", methods=["GET", "HEAD"])
     async def health_check():
         """Health check endpoint for Cloud Run and application monitoring.
 

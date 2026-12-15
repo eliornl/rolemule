@@ -331,3 +331,23 @@ async def test_interview_prep_and_cv_optimizer_locks(mock_redis) -> None:
 @pytest.mark.asyncio
 async def test_cache_job_analysis_no_key() -> None:
     assert await cache_mod.cache_job_analysis({"company_name": "A", "job_title": "B"}) is False
+
+
+def test_tool_result_cache_key_scoped_by_user() -> None:
+    k1 = cache_mod._get_tool_result_cache_key("thank_you", "abc123", "user-1")
+    k2 = cache_mod._get_tool_result_cache_key("thank_you", "abc123", "user-2")
+    assert k1 != k2
+    assert "user-1" in k1 and "user-2" in k2
+    # Back-compat: no user_id still produces a stable key.
+    assert cache_mod._get_tool_result_cache_key("thank_you", "abc123") != k1
+
+
+@pytest.mark.asyncio
+async def test_check_account_lockout_fails_closed_on_error() -> None:
+    async def _broken_get_session():
+        raise RuntimeError("db down")
+
+    with patch("utils.database.get_session", _broken_get_session):
+        locked, remaining = await cache_mod.check_account_lockout("x@example.com")
+    assert locked is True
+    assert remaining == cache_mod.LOCKOUT_DURATION

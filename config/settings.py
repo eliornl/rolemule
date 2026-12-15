@@ -245,6 +245,12 @@ class Settings(BaseSettings):
         default_factory=lambda: ["localhost", "127.0.0.1"]
     )
 
+    # Operator emails allowed to use admin endpoints (maintenance toggle,
+    # metrics, cache/LLM stats). Comma-separated; "*" allows any
+    # authenticated session user (legacy behavior). Empty (default) denies
+    # everyone — fail closed. PATs are never accepted for admin endpoints.
+    admin_emails: Union[str, List[str]] = ""
+
     # Development Settings
     reload: bool = True
     workers: int = 1
@@ -420,6 +426,16 @@ class Settings(BaseSettings):
                 "Invalid allowed host: '*'. List explicit hosts (e.g. localhost, your domain)."
             )
         return hosts or ["localhost", "127.0.0.1"]
+
+    @field_validator("admin_emails")
+    @classmethod
+    def validate_admin_emails(cls, v):
+        """Comma-separated operator emails -> normalized lowercase list."""
+        if isinstance(v, list):
+            return [str(e).strip().lower() for e in v if str(e).strip()]
+        if not v or not str(v).strip():
+            return []
+        return [e.strip().lower() for e in str(v).split(",") if e.strip()]
 
     @field_validator("base_url")
     @classmethod

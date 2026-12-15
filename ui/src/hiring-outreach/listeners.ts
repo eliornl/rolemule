@@ -133,6 +133,7 @@ async function handleDelete(): Promise<void> {
   const sessionId = getSessionId();
   if (!sessionId || getIsBusy()) return;
   const showConfirm = window.showConfirm;
+  if (!showConfirm) return; // fail closed: never delete without confirmation
   if (showConfirm) {
     const confirmed = await showConfirm({
       title: 'Delete Hiring Outreach',

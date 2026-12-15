@@ -209,3 +209,32 @@ def test_validator_field_values_helper() -> None:
 
     assert _validator_field_values(None) == {}
     assert _validator_field_values({"k": "v"}) == {"k": "v"}
+
+
+class TestPatCannotEscalateCredentials:
+    """PATs must not mint credentials or refresh into session JWTs."""
+
+    @pytest.mark.asyncio
+    async def test_pat_cannot_create_another_pat(self, authed_client_with_user, api_client) -> None:
+        create = await authed_client_with_user.post(f"{BASE}/tokens", json={"name": "Seed"})
+        assert create.status_code == 200, create.text
+        plaintext = create.json()["token"]
+        _clear_auth_overrides()
+        resp = await api_client.post(
+            f"{BASE}/tokens",
+            json={"name": "Escalation"},
+            headers={"Authorization": f"Bearer {plaintext}"},
+        )
+        assert resp.status_code == 403, resp.text
+
+    @pytest.mark.asyncio
+    async def test_pat_cannot_refresh_into_jwt(self, authed_client_with_user, api_client) -> None:
+        create = await authed_client_with_user.post(f"{BASE}/tokens", json={"name": "Seed"})
+        assert create.status_code == 200, create.text
+        plaintext = create.json()["token"]
+        _clear_auth_overrides()
+        resp = await api_client.post(
+            f"{BASE}/refresh",
+            headers={"Authorization": f"Bearer {plaintext}"},
+        )
+        assert resp.status_code == 403, resp.text

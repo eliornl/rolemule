@@ -18,6 +18,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
+    Request,
     status,
     BackgroundTasks,
     UploadFile,
@@ -25,7 +26,8 @@ from fastapi import (
     Form,
     Response,
 )
-from pydantic import BaseModel, Field, field_validator
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, update, func
 from sqlalchemy.orm import selectinload
@@ -37,7 +39,6 @@ from utils.json_utils import isoformat_utc
 from utils.llm import (
     is_llm_quota_or_rate_limit_exception,
     user_facing_message_from_llm_exception,
-    _GEMINI_QUOTA_USER_MESSAGE,
 )
 from config.settings import get_settings
 from utils.cache import (
@@ -203,12 +204,20 @@ def _job_text_from_uploaded_file_with_ext(
 
 def _agent_error_message(exc: Exception, fallback: str, *, debug: bool = False) -> str:
     """
-    User-safe agent failure text; surfaces Gemini quota copy when applicable.
+    User-safe agent failure text.
+
+    The mapped friendly message passes through whenever the mapper
+    transformed the error (quota / invalid-key / model guidance);
+    unmapped errors fall back to the generic caller-supplied text.
+    ``debug`` returns the raw exception text for LIVE responses only —
+    callers that persist the message into error_messages must pass
+    ``debug=False`` (persisted text is served later, possibly with
+    debug off, so raw provider payloads must never be stored).
     """
     if debug:
         return str(exc)
     friendly = user_facing_message_from_llm_exception(exc)
-    if friendly == _GEMINI_QUOTA_USER_MESSAGE:
+    if friendly != str(exc):
         return friendly
     return fallback
 
@@ -555,7 +564,7 @@ class WorkflowStartRequest(BaseModel):
     )
     detected_title: Optional[str] = Field(
         None,
-        max_length=500,
+        max_length=200,
         description="Job title detected by the extension",
     )
     detected_company: Optional[str] = Field(
@@ -678,16 +687,33 @@ async def start_workflow(
     response: Response,
     request: WorkflowStartRequest = None,
     job_file: UploadFile = File(None),
-    job_url: Optional[str] = Form(None),
-    job_text: Optional[str] = Form(None),
-    detected_title_form: Optional[str] = Form(None, alias="detected_title"),
-    detected_company_form: Optional[str] = Form(None, alias="detected_company"),
-    source_form: Optional[str] = Form(None, alias="source"),
-    source_url_form: Optional[str] = Form(None, alias="source_url"),
+    job_url: Optional[str] = Form(None, max_length=MAX_URL_LENGTH),
+    job_text: Optional[str] = Form(None, max_length=MAX_TEXT_LENGTH),
+    detected_title_form: Optional[str] = Form(None, alias="detected_title", max_length=200),
+    detected_company_form: Optional[str] = Form(None, alias="detected_company", max_length=200),
+    source_form: Optional[str] = Form(None, alias="source", max_length=50),
+    source_url_form: Optional[str] = Form(None, alias="source_url", max_length=MAX_URL_LENGTH),
     current_user: Dict[str, Any] = Depends(get_current_user_with_complete_profile),
     db: AsyncSession = Depends(get_database),
+    http_request: Request = None,
 ) -> WorkflowStartResponse:
     """Start a new job application workflow with rate limiting."""
+    # JSON-body fallback (before the try, so RequestValidationError keeps
+    # its standard 422 shape): this endpoint mixes Form/File params, so
+    # FastAPI parses requests as multipart and silently ignores
+    # application/json bodies (request arrives as None). Clients that POST
+    # JSON (extension service worker) get parsed manually here.
+    if request is None and http_request is not None:
+        _ctype = (http_request.headers.get("content-type") or "").lower()
+        if _ctype.startswith("application/json"):
+            try:
+                _raw = await http_request.json()
+                request = WorkflowStartRequest(**_raw) if isinstance(_raw, dict) else None
+            except ValidationError as _ve:
+                raise RequestValidationError(_ve.errors())
+            except Exception:
+                request = None
+
     user_id = None
     # Only the request that actually acquired the creation lock may delete
     # it — a concurrent request rejected by the lock must not release the
@@ -735,6 +761,13 @@ async def start_workflow(
 
         # Resolve input from multiple sources
         resolved_url = job_url or (request.job_url if request else None)
+        if resolved_url:
+            # Form path bypasses the JSON model's URL validator — apply it here
+            # so non-http(s) URLs are rejected instead of stored/sent onward.
+            try:
+                resolved_url = _validate_workflow_job_url(resolved_url)
+            except ValueError as exc:
+                raise validation_error(str(exc))
         resolved_text = job_text or (request.job_text if request else None)
         file_content = None
         matched_ext: Optional[str] = None
@@ -1954,7 +1987,7 @@ async def _execute_workflow_background(
                     ).scalar_one_or_none()
                     if fresh is not None:
                         fresh.workflow_status = WorkflowStatus.FAILED.value
-                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, False)]  # persisted text must never be the debug/raw variant
                         flag_modified(fresh, "error_messages")
                         _strip_agent_outputs_on_session_model(fresh)
                         await db.commit()
@@ -2115,7 +2148,7 @@ async def _continue_workflow_background(session_id: str, user_id: Optional[str] 
                     ).scalar_one_or_none()
                     if fresh is not None and fresh.workflow_status == WorkflowStatus.IN_PROGRESS.value:
                         fresh.workflow_status = WorkflowStatus.FAILED.value
-                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, False)]  # persisted text must never be the debug/raw variant
                         flag_modified(fresh, "error_messages")
                         _strip_agent_outputs_on_session_model(fresh)
                         await _soft_delete_job_application_for_failed_workflow(db, session_id)
@@ -2306,7 +2339,7 @@ async def _resume_failed_workflow_background(session_id: str, user_id: Optional[
                     ).scalar_one_or_none()
                     if fresh is not None and fresh.workflow_status == WorkflowStatus.IN_PROGRESS.value:
                         fresh.workflow_status = WorkflowStatus.FAILED.value
-                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, False)]  # persisted text must never be the debug/raw variant
                         flag_modified(fresh, "error_messages")
                         _strip_agent_outputs_on_session_model(fresh)
                         await _soft_delete_job_application_for_failed_workflow(db, session_id)
@@ -2452,7 +2485,7 @@ async def _generate_documents_background(
                     ).scalar_one_or_none()
                     if fresh is not None and fresh.workflow_status == WorkflowStatus.IN_PROGRESS.value:
                         fresh.workflow_status = WorkflowStatus.ANALYSIS_COMPLETE.value
-                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, settings.debug)]
+                        fresh.error_messages = (fresh.error_messages or []) + [_safe_error_msg(e, False)]  # persisted text must never be the debug/raw variant
                         flag_modified(fresh, "error_messages")
                         await db.commit()
                     else:

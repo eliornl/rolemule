@@ -289,9 +289,12 @@ class TestWorkflowHelperFunctions:
         assert _normalize_workflow_status_string(None) == "completed"
 
     def test_safe_error_msg_debug_vs_prod(self):
+        # Debug returns raw text for LIVE responses only; persistence sites
+        # pass debug=False explicitly so raw text is never stored.
         exc = RuntimeError("internal detail")
         assert "internal detail" in _safe_error_msg(exc, debug=True)
         assert "internal error" in _safe_error_msg(exc, debug=False).lower()
+        assert "internal detail" not in _safe_error_msg(exc, debug=False)
 
     def test_raise_if_agent_soft_failure_quota(self):
         with patch("api.workflow.is_llm_quota_or_rate_limit_exception", return_value=True), \

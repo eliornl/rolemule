@@ -122,6 +122,7 @@ export async function handleClear(): Promise<void> {
   if (!getSessionId()) return;
 
   const showConfirm = window.showConfirm;
+  if (!showConfirm) return; // fail closed: never delete without confirmation
   if (showConfirm) {
     const confirmed = await showConfirm({
       title: 'Clear CV Optimization',

@@ -264,7 +264,9 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                 : `<div class="company-name">Unknown</div>`;
 
         return `
-<div class="application-card border-status-${escapeHtml(status)} cursor-pointer" data-card-id="${safeDetail}" role="listitem">
+<div class="application-card border-status-${escapeHtml(status)} cursor-pointer" data-card-id="${safeDetail}" role="listitem"${
+            isProcessing ? ' tabindex="0" role="button" aria-label="View application (still analyzing)"' : ''
+        }>
     <div class="card-layout">
         <div class="card-left">
             ${titleHtml}
@@ -1280,6 +1282,18 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
 
                 const card = el.closest('[data-card-id]') as HTMLElement | null;
                 if (card) viewApplication(card.dataset.cardId ?? '');
+            });
+
+            // Keyboard activation for processing cards (skeleton title has
+            // no link): Enter/Space on a focused card acts as a click.
+            list.addEventListener('keydown', (e) => {
+                const ev = e as KeyboardEvent;
+                if (ev.key !== 'Enter' && ev.key !== ' ') return;
+                const card = (ev.target as HTMLElement).closest('[data-card-id]') as HTMLElement | null;
+                if (card) {
+                    ev.preventDefault();
+                    viewApplication(card.dataset.cardId ?? '');
+                }
             });
 
             list.addEventListener('change', (e) => {

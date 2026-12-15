@@ -101,6 +101,24 @@ def _make_test_jwt(user_id: str, email: str, auth_method: str = "local") -> str:
 
 
 # ---------------------------------------------------------------------------
+# Admin allowlist: wildcard for the suite (specific deny tests override it)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _admin_allowlist_wildcard(monkeypatch):
+    """Admin endpoints are fail-closed by default (ADMIN_EMAILS unset).
+
+    Existing tests expect the legacy any-authenticated behavior, so the
+    suite grants the wildcard; gate-specific tests monkeypatch a narrower
+    allowlist on top of this.
+    """
+    from config.settings import get_settings
+
+    monkeypatch.setattr(get_settings(), "admin_emails", ["*"])
+
+
+# ---------------------------------------------------------------------------
 # Base client fixtures
 # ---------------------------------------------------------------------------
 

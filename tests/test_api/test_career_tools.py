@@ -600,7 +600,9 @@ class TestToolsHelpers:
         from api.tools import _get_application_context
 
         mock_db = AsyncMock()
-        assert await _get_application_context(mock_db, uuid.uuid4(), "not-a-uuid") is None
+        with pytest.raises(Exception) as excinfo:
+            await _get_application_context(mock_db, uuid.uuid4(), "not-a-uuid")
+        assert excinfo.value.status_code == 422
 
 
 
@@ -971,8 +973,10 @@ class TestToolsBranchCoverage:
         from api.tools import _get_application_context
 
         uid = uuid.uuid4()
-        # Malformed application id -> None (no server error).
-        assert await _get_application_context(AsyncMock(), uid, "not-a-uuid") is None
+        # Malformed application id -> 422 validation error (not silent None).
+        with pytest.raises(Exception) as excinfo:
+            await _get_application_context(AsyncMock(), uid, "not-a-uuid")
+        assert excinfo.value.status_code == 422
         # DB failure -> None (logged, non-fatal).
         db = AsyncMock()
         db.execute = AsyncMock(side_effect=RuntimeError("db down"))

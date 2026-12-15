@@ -5,6 +5,7 @@ import {
   setJob3Visible,
 } from './state-access';
 import { postTool } from './tool-request';
+import { showAlert } from './notify';
 import type { DecisionFactor, JobComparisonJobInput } from './types';
 
 export function toggleJob3(): void {
@@ -133,7 +134,12 @@ export async function handleComparisonSubmit(event: Event): Promise<void> {
       description: getVal('job2Description') || null,
     },
   ];
-  if (getJob3Visible() && getVal('job3Title') && getVal('job3Company')) {
+  if (getJob3Visible() && (getVal('job3Title') || getVal('job3Company'))) {
+    if (!getVal('job3Title') || !getVal('job3Company')) {
+      showAlert('Job 3 is incomplete — add both its title and company, or remove it.', 'warning');
+      el(getVal('job3Title') ? 'job3Company' : 'job3Title')?.focus();
+      return;
+    }
     jobs.push({
       title: getVal('job3Title'),
       company: getVal('job3Company'),

@@ -16,11 +16,31 @@ import jwt
 
 from config.settings import get_settings
 from models.database import WorkflowSession
-from utils.auth import get_current_user
+from utils.auth import get_current_user, require_admin
+from utils.cache import check_rate_limit
 from utils.database import get_session
 from utils.logging_config import sanitize_log_value
 
 _WS_MAX_MESSAGE_BYTES = 64 * 1024  # 64 KB — reject oversized client messages
+_WS_RATELIMIT_CLOSE = 4429  # clients must not auto-retry (see websocket-patterns)
+
+
+async def _ws_handshake_allowed(websocket: WebSocket) -> bool:
+    """Per-IP WebSocket handshake-attempt limiter (60/min).
+
+    Handshakes are exempt from the HTTP global limiter, and each attempt
+    costs JWT + revocation + DB work — cap attempts per IP so unauthenticated
+    connect flooding cannot force unbounded auth work. Legit clients retry
+    with backoff (max 5), well under this budget.
+    """
+    client_ip = websocket.client.host if websocket.client else "unknown"
+    try:
+        allowed, _remaining = await check_rate_limit(
+            identifier=f"ws-connect:{client_ip}", limit=60, window_seconds=60
+        )
+    except Exception:
+        return True  # cache unavailable: fail open like other limiters
+    return allowed
 
 # =============================================================================
 # CONFIGURATION
@@ -401,6 +421,11 @@ async def workflow_updates(
         "timestamp": "ISO8601"
     }
     """
+    if not await _ws_handshake_allowed(websocket):
+        await websocket.accept()
+        await websocket.close(code=_WS_RATELIMIT_CLOSE)
+        return
+
     # Verify token
     payload = await verify_websocket_token(token)
     if not payload:
@@ -481,6 +506,11 @@ async def user_updates(
     Query params:
         token: JWT authentication token (required)
     """
+    if not await _ws_handshake_allowed(websocket):
+        await websocket.accept()
+        await websocket.close(code=_WS_RATELIMIT_CLOSE)
+        return
+
     # Verify token
     payload = await verify_websocket_token(token)
     if not payload:
@@ -1091,6 +1121,7 @@ async def broadcast_mock_interview_error(
 
 @router.get("/ws/stats")
 async def websocket_stats(current_user: dict = Depends(get_current_user)):
-    """Get WebSocket connection statistics. Requires authentication."""
+    """Get WebSocket connection statistics. Requires admin."""
+    require_admin(current_user)
     return manager.get_connection_count()
 

@@ -289,6 +289,10 @@ def user_facing_message_from_llm_exception(exc: BaseException) -> str:
             "The selected model is not available for this API key. "
             "Pick another model under Settings → AI Setup."
         )
+    if isinstance(exc, LLMError):
+        # Unmapped provider failures (400/413/422/5xx/network) embed raw
+        # upstream payloads in str(exc) — never surface those verbatim.
+        return "The AI provider request failed. Please try again."
     return str(exc)
 
 

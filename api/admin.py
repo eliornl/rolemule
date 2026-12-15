@@ -1,7 +1,8 @@
 """
 Admin API endpoints for system management.
 Provides maintenance mode control and system status.
-Protected by authentication — local accounts carry no admin role.
+Operator-gated: session users whose email is in ADMIN_EMAILS
+(see utils.auth.require_admin). PATs are never accepted.
 """
 
 import logging
@@ -14,7 +15,7 @@ from sqlalchemy import select, func, case
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.database import User, WorkflowSession, JobApplication, WorkflowStatusEnum
-from utils.auth import get_current_user
+from utils.auth import get_current_user, require_admin
 from utils.database import get_database
 from utils.error_responses import APIError, internal_error
 from utils.logging_config import mask_email, sanitize_log_value
@@ -106,6 +107,7 @@ async def set_maintenance_mode(
     Raises:
         HTTPException: 500 if operation fails
     """
+    require_admin(current_user)
     try:
         user_email = current_user.get("email", "unknown")
         
@@ -160,6 +162,7 @@ async def clear_maintenance_mode(
     Returns:
         Success message
     """
+    require_admin(current_user)
     try:
         user_email = current_user.get("email", "unknown")
         
@@ -219,6 +222,7 @@ async def get_metrics(
     Raises:
         APIError: 500 if database query fails
     """
+    require_admin(current_user)
     try:
         now = datetime.now(timezone.utc)
         thirty_days_ago = now - timedelta(days=30)

@@ -112,7 +112,7 @@ function isAuthenticated(): boolean {
 
 function validateFullName(name: string): boolean {
   const trimmed = name.trim();
-  const isValid = trimmed.length >= 2 && trimmed.length <= 100 && /^[A-Za-z\s\-'.]+$/.test(trimmed);
+  const isValid = trimmed.length >= 2 && trimmed.length <= 100 && /^[\p{L}][\p{L}\s\-'.]*$/u.test(trimmed);
   const container = document.getElementById('fullname-container');
   if (!DOM.fullNameField || !container) return isValid;
 

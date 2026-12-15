@@ -70,6 +70,7 @@ export async function handleResumeUpload(input: HTMLInputElement): Promise<void>
 
 export async function deleteStoredResume(): Promise<void> {
   const showConfirm = window.showConfirm;
+  if (!showConfirm) return; // fail closed: never delete without confirmation
   if (showConfirm) {
     const confirmed = await showConfirm({
       title: 'Delete Stored Resume',

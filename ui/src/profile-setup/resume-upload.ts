@@ -28,8 +28,11 @@ export function initializeResumeUpload() {
 
     if (!dropZone || !fileInput) return;
 
-    // Click to upload — show API key prompt first if no key is configured
-    dropZone.addEventListener("click", () => {
+    // Click to upload — show API key prompt first if no key is configured.
+    // The file input is nested inside the drop zone: ignore clicks that
+    // originate from the input itself so its click doesn't recurse.
+    dropZone.addEventListener("click", (e) => {
+        if ((e.target as HTMLElement).closest('input')) return;
         if (!getHasApiKey()) {
             showApiKeyPrompt();
             return;

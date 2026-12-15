@@ -302,9 +302,18 @@ class TestProfilePydanticModels:
             job_title="Dev",
             start_date="2020-01",
             end_date="Present",
-            is_current=False,
+            is_current=True,
         )
         assert item.end_date == "Present"
+        # "Present" without is_current is contradictory and now rejected.
+        with pytest.raises(ValidationError):
+            WorkExperienceItem(
+                company="Acme",
+                job_title="Dev",
+                start_date="2020-01",
+                end_date="Present",
+                is_current=False,
+            )
 
     def test_work_experience_end_date_bad_format(self) -> None:
         with pytest.raises(ValidationError):

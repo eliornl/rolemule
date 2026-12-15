@@ -7,19 +7,20 @@ import asyncio
 import logging
 import re
 import uuid
+from urllib.parse import urlparse
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List, Union
 from enum import Enum
 
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, field_validator, ValidationInfo, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, ValidationInfo, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, delete as sa_delete, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.attributes import flag_modified
 
-from utils.auth import get_current_user, invalidate_all_user_tokens
+from utils.auth import get_current_user, invalidate_all_user_tokens, reject_pat_auth
 from utils.database import get_database
 from config.settings import get_settings
 from utils.json_utils import isoformat_utc, serialize_object_for_json
@@ -141,11 +142,11 @@ _LEGACY_DOC_USER_MSG: str = (
 )
 
 # Location validation
-LOCATION_PATTERN = r"^[a-zA-Z0-9\s\-\.\,\']+$"
+LOCATION_PATTERN = r"^[\w\s\-\.\,']+$"
 
 # Character validation patterns
 PROFESSIONAL_NAME_PATTERN: str = r"^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+$"
-SKILL_PATTERN: str = r"^[a-zA-Z0-9\s\-\.\+\#\&\(\)\/]+$"
+SKILL_PATTERN: str = r"^[\w\s\-\.\+\#\&\(\)\/]+$"
 DESCRIPTION_PATTERN: str = r"^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+$"
 
 # =============================================================================
@@ -216,6 +217,8 @@ def _validate_profile_url_field(value: str, field_label: str) -> None:
         return
     if not t.startswith(("http://", "https://")):
         raise ValueError(f"{field_label} must start with http:// or https://")
+    if " " in t or not urlparse(t).netloc:
+        raise ValueError(f"{field_label} must be a valid URL")
     if len(t) > MAX_PROFILE_URL_LENGTH:
         raise ValueError(f"{field_label} cannot exceed {MAX_PROFILE_URL_LENGTH} characters")
 
@@ -308,10 +311,14 @@ def _validate_employment_end_date(v: Optional[str], *_: Any) -> Optional[str]:
     if end_date.lower() == "present":
         return "Present"
 
+    if not re.match(r"^\d{4}-\d{2}$", end_date):
+        raise ValueError('End date must be in YYYY-MM format or "Present"')
     try:
         parsed_end_date = datetime.strptime(end_date, "%Y-%m")
     except ValueError:
         raise ValueError('End date must be in YYYY-MM format or "Present"')
+    if not (1900 <= parsed_end_date.year <= 2100):
+        raise ValueError("End date year must be between 1900 and 2100")
 
     current_date = datetime.now(timezone.utc)
     max_future_date = datetime(current_date.year + 1, 12, 31, tzinfo=timezone.utc)
@@ -386,10 +393,14 @@ def _validate_education_end_date(
     if not v:
         return None
     end_date = v.strip()
+    if not re.match(r"^\d{4}-\d{2}$", end_date):
+        raise ValueError("End date must be in YYYY-MM format")
     try:
         parsed_end_date = datetime.strptime(end_date, "%Y-%m")
     except ValueError:
         raise ValueError("End date must be in YYYY-MM format")
+    if not (1900 <= parsed_end_date.year <= 2100):
+        raise ValueError("End date year must be between 1900 and 2100")
     current_date = datetime.now(timezone.utc)
     max_future_date = datetime(current_date.year + 1, 12, 31, tzinfo=timezone.utc)
     parsed_end_date = parsed_end_date.replace(tzinfo=timezone.utc)
@@ -404,8 +415,8 @@ def _validate_education_end_date(
         except ValueError:
             pass  # unparseable start_date; skip cross-field check
         else:
-            if parsed_end_date <= parsed_start:
-                raise ValueError("End date must be after start date")
+            if parsed_end_date < parsed_start:
+                raise ValueError("End date must not be before start date")
     return end_date
 
 
@@ -438,6 +449,9 @@ def _validate_skills_list(v: List[str]) -> List[str]:
                 f'Skill "{skill}" contains invalid characters. Only letters, numbers, spaces, and common technical characters are allowed.'
             )
 
+        if len(skill) > 100:
+            raise ValueError(f'Skill "{skill[:40]}…" exceeds 100 characters')
+
         if len(skill.replace(" ", "")) < 2:
             continue
 
@@ -451,6 +465,8 @@ def _validate_skills_list(v: List[str]) -> List[str]:
         validated_skills.append(skill)
         seen_skills.add(skill_lower)
 
+    if v and not validated_skills:
+        raise ValueError("At least one valid skill is required")
     return validated_skills
 
 
@@ -531,6 +547,12 @@ def _transform_career_preference_enums(v: Any, info: ValidationInfo) -> Any:
 def _validate_desired_salary_range(v: Optional[Dict[str, int]]) -> Optional[Dict[str, int]]:
     if not v:
         return None
+
+    unknown_keys = set(v) - {"min", "max"}
+    if unknown_keys:
+        raise ValueError(
+            f"desired_salary_range only supports 'min' and 'max' (got: {', '.join(sorted(unknown_keys))})"
+        )
 
     normalized: Dict[str, int] = {}
     for key in ("min", "max"):
@@ -667,7 +689,6 @@ class WorkExperienceItem(BaseModel):
     )
     end_date: Optional[str] = Field(
         None,
-        min_length=7,
         max_length=7,
         description="Employment end date in YYYY-MM format or 'Present' for current position",
     )
@@ -691,6 +712,30 @@ class WorkExperienceItem(BaseModel):
         lambda v: _validate_text_field(v, "Job description", 2000)
     )
     validate_is_current = field_validator("is_current")(_validate_employment_is_current)
+
+    @model_validator(mode="after")
+    def validate_end_after_start(self) -> "WorkExperienceItem":
+        """End must not precede start; "Present" requires is_current."""
+        end = self.end_date
+        if end and end.strip().lower() == "present":
+            if not self.is_current:
+                raise ValueError(
+                    'End date "Present" requires marking this as your current position'
+                )
+            return self
+        if end and self.start_date:
+            try:
+                parsed_end = datetime.strptime(end.strip(), "%Y-%m").replace(
+                    tzinfo=timezone.utc
+                )
+                parsed_start = datetime.strptime(
+                    self.start_date.strip(), "%Y-%m"
+                ).replace(tzinfo=timezone.utc)
+            except ValueError:
+                return self  # format errors already reported by field validators
+            if parsed_end < parsed_start:
+                raise ValueError("End date must not be before start date")
+        return self
 
 
 class WorkExperienceRequest(BaseModel):
@@ -1621,16 +1666,8 @@ class ApiKeyRequest(BaseModel):
     )
     provider: Optional[str] = Field(
         None,
+        max_length=32,
         description="LLM provider: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface (defaults to gemini)",
-    )
-
-
-class ApiKeyDeleteRequest(BaseModel):
-    """Optional body for DELETE /api-key."""
-
-    provider: Optional[str] = Field(
-        None,
-        description="Provider whose key to delete (defaults to gemini)",
     )
 
 
@@ -1791,6 +1828,7 @@ async def set_api_key(
 
     The key is encrypted before storage and never logged.
     """
+    reject_pat_auth(current_user, "change API keys")
     try:
         from utils.anthropic_api_key_format import validate_anthropic_api_key
         from utils.llm.availability import encrypted_key_attr_for_provider
@@ -1904,6 +1942,7 @@ async def delete_api_key(
     """
     Delete the user's stored API key for a provider (query ``?provider=``).
     """
+    reject_pat_auth(current_user, "change API keys")
     try:
         from utils.llm.availability import encrypted_key_attr_for_provider
 
@@ -2336,6 +2375,8 @@ _VALID_RESUME_LENGTHS = {"concise", "detailed"}
 class ApplicationPreferencesRequest(BaseModel):
     """Request model for updating workflow application preferences."""
 
+    model_config = ConfigDict(extra="forbid")
+
     workflow_gate_threshold: Optional[float] = Field(
         None,
         ge=0.0,
@@ -2485,6 +2526,10 @@ async def update_application_preferences(
             if request.preferred_provider is None:
                 prefs_row.preferred_provider = None
                 prefs_row.preferred_model = None
+            elif not str(request.preferred_provider).strip():
+                raise validation_error(
+                    "preferred_provider cannot be empty; send null to clear it"
+                )
             else:
                 try:
                     provider = normalize_provider_name(request.preferred_provider)
@@ -2498,13 +2543,16 @@ async def update_application_preferences(
 
         if "preferred_model" in request.model_fields_set:
             target_provider = prefs_row.preferred_provider or "gemini"
-            if request.preferred_model is not None and not is_valid_model_for_provider(
-                target_provider, request.preferred_model
+            _model_val = request.preferred_model
+            if isinstance(_model_val, str) and not _model_val.strip():
+                _model_val = None  # "" means clear, like null
+            if _model_val is not None and not is_valid_model_for_provider(
+                target_provider, _model_val
             ):
                 raise validation_error(
                     f"preferred_model is not valid for provider {target_provider}"
                 )
-            prefs_row.preferred_model = request.preferred_model
+            prefs_row.preferred_model = _model_val
 
         await db.commit()
 
@@ -2565,6 +2613,7 @@ async def export_user_data(
     not data; re-enter them after an import). Rate-limited to 5/hour
     per user in every mode.
     """
+    reject_pat_auth(current_user, "export account data")
     import base64
     import json
 
@@ -2931,6 +2980,7 @@ async def clear_user_data(
 
     Use this to start fresh without losing your profile setup.
     """
+    reject_pat_auth(current_user, "clear account data")
 
     try:
         if not request_data.confirm:
