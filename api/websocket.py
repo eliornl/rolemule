@@ -102,6 +102,9 @@ class ConnectionManager:
         allowed, reason = self._check_connection_limits(user_id, session_id)
         if not allowed:
             logger.warning('WebSocket connection rejected for user %s...: %s', sanitize_log_value(user_id[:8]), sanitize_log_value(reason))
+            # Accept-then-close: closing before accept() surfaces as HTTP 403
+            # at the handshake, so the client never sees the 4429 code.
+            await websocket.accept()
             await websocket.close(code=4429, reason=reason)  # Custom code for rate limit
             return False
         
@@ -401,16 +404,19 @@ async def workflow_updates(
     # Verify token
     payload = await verify_websocket_token(token)
     if not payload:
+        await websocket.accept()
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     
     user_id = payload.get("sub") or payload.get("id") or payload.get("user_id")
     if not user_id:
+        await websocket.accept()
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
     # Session-scoped broadcasts must only reach the session owner.
     if not await _user_owns_session(str(user_id), session_id):
+        await websocket.accept()
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
@@ -478,11 +484,13 @@ async def user_updates(
     # Verify token
     payload = await verify_websocket_token(token)
     if not payload:
+        await websocket.accept()
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     
     user_id = payload.get("sub") or payload.get("id") or payload.get("user_id")
     if not user_id:
+        await websocket.accept()
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
