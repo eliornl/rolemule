@@ -118,10 +118,10 @@ test.describe('2. Navbar', () => {
     expect(text?.replace(/\s/g, '')).toMatch(/RoleMule/i);
   });
 
-  test('navbar has "Why RoleMule" link pointing to #problem', async ({ page }) => {
+  test('navbar has "Why" link pointing to #problem', async ({ page }) => {
     const link = page.locator('.navbar-nav a[href="#problem"]');
     await expect(link).toBeVisible();
-    await expect(link).toContainText(/Why RoleMule/i);
+    await expect(link).toContainText(/^Why$/i);
   });
 
   test('navbar has "Workflow" link pointing to #features', async ({ page }) => {
@@ -142,10 +142,10 @@ test.describe('2. Navbar', () => {
     await expect(link).toContainText(/Extension/i);
   });
 
-  test('navbar has "Career Tools" link pointing to #tools', async ({ page }) => {
+  test('navbar has "Tools" link pointing to #tools', async ({ page }) => {
     const link = page.locator('.navbar-nav a[href="#tools"]');
     await expect(link).toBeVisible();
-    await expect(link).toContainText(/Career Tools/i);
+    await expect(link).toContainText(/^Tools$/i);
   });
 
   test('navbar has "CLI" link pointing to #cli', async ({ page }) => {
@@ -164,6 +164,12 @@ test.describe('2. Navbar', () => {
     const link = page.locator('.navbar-nav a[href="#pricing"]');
     await expect(link).toBeVisible();
     await expect(link).toContainText(/Pricing/i);
+  });
+
+  test('navbar has "Run" link pointing to #install', async ({ page }) => {
+    const link = page.locator('.navbar-nav a[href="#install"]');
+    await expect(link).toBeVisible();
+    await expect(link).toContainText(/^Run$/i);
   });
 
   test('"Sign In" CTA is visible and links to /auth/login', async ({ page }) => {
@@ -863,7 +869,7 @@ test.describe('13. Anchor Navigation', () => {
     await page.waitForLoadState('domcontentloaded');
   });
 
-  test('clicking "Why RoleMule" scrolls to #problem section', async ({ page }) => {
+  test('clicking "Why" scrolls to #problem section', async ({ page }) => {
     await page.locator('a[href="#problem"]').first().click();
     // Smooth scroll animates — poll until the section arrives in view
     const section = page.locator('#problem');

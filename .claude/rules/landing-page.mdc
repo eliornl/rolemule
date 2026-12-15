@@ -8,10 +8,10 @@ alwaysApply: false
 Files: `ui/index.html` + `ui/static/css/landing.css` + `ui/src/pages/landing.ts`. Exact CSS/HTML lives there — this file keeps the structural map and the traps. ⚠️ **`site/` mirror:** `site/index.html` is a hand-tuned copy deployed to GitHub Pages (`.github/workflows/pages.yml`); `scripts/sync_marketing_site_assets.sh` syncs assets **without** overwriting it. Editing only `ui/index.html` silently desyncs Pages — mirror structural changes in `site/index.html` and run the sync for assets.
 
 ## Section map (`index.html`, in order — verify before restructuring)
-Hero (`.hero-steps` 4-step markup) → tech bar (`id="section-tech-bar"`) → **problem** (`#problem`, “Job searching is exhausting”) → workflow (5 cards) → on-demand tools (4 cards) → extension (`.popup-mockup`/`.pm-*`, mock buttons are non-focusable `<span class="pm-btn" aria-hidden="true">` illustrations) → career tools (6) → CLI (`<pre class="cli-strip-code">` — there is no `.cli-strip`) → example (`#example`, screenshot showcase 10 tabs/panels lives **inside** it) → pricing (CTA `/auth/register`) → footer (outside `</main>`). Repo link: `eliornl/rolemule`.
+Hero (`.hero-steps` 4-step markup) → tech bar (`id="section-tech-bar"`) → **problem** (`#problem`, “Job searching is exhausting”) → workflow (5 cards) → on-demand tools (4 cards) → extension (`.popup-mockup`/`.pm-*`, mock buttons are non-focusable `<span class="pm-btn" aria-hidden="true">` illustrations) → career tools (6) → CLI (`<pre class="cli-strip-code">` — there is no `.cli-strip`) → example (`#example`, screenshot showcase 10 tabs/panels lives **inside** it) → pricing (CTA `/auth/register`) → install (`#install`, self-hosted Docker/Python one-liners) → footer (outside `</main>`). Repo link: `eliornl/rolemule`.
 
 ## Section arrows
-An arrow sits between **every** pair of sections (9×). Markup: `<div class="section-arrow"><a href="#section-…" aria-label="Scroll to next section">` — the wrapper is **not** `aria-hidden` (only the chevron `<i>` is); the link is labelled instead (ban on focusable content inside `aria-hidden`: `accessibility.mdc`). Anchor ids: only `#section-tech-bar` carries the `section-` prefix — the rest are `#problem/#features/#after-apply/#extension/#tools/#cli/#example/#pricing`. First arrow also carries an extra `section-arrow--hero` class. Exact arrow CSS (bounce on `a`, pulse via `a::after`, `text-align:center`): `landing.css` — older rule snippets of it were wrong; read the file.
+An arrow sits between **every** pair of sections (10×). Markup: `<div class="section-arrow"><a href="#section-…" aria-label="Scroll to next section">` — the wrapper is **not** `aria-hidden` (only the chevron `<i>` is); the link is labelled instead (ban on focusable content inside `aria-hidden`: `accessibility.mdc`). Anchor ids: only `#section-tech-bar` carries the `section-` prefix — the rest are `#problem/#features/#after-apply/#extension/#tools/#cli/#example/#pricing/#install`. First arrow also carries an extra `section-arrow--hero` class. Exact arrow CSS (bounce on `a`, pulse via `a::after`, `text-align:center`): `landing.css` — older rule snippets of it were wrong; read the file.
 
 ## Screenshot showcase
 - 10 tabs (`.ss-tabs`/`.ss-panel`, `.ss-tab{flex:1}`), `ssActivateTab(tabId)` (`landing.ts` — queries DOM inside the function; no free `ssTabs/ssPanels` variables). Labels are `<span>`s that hide on mobile.
@@ -23,7 +23,7 @@ An arrow sits between **every** pair of sections (9×). Markup: `<div class="sec
 `animate-fade-up` + `delay-1..6` used in markup (CSS defines 1–8) revealed by `IntersectionObserver{threshold:.1}`; `navbar-scrolled` class at `scrollY>50`. Landing is the **only** page loading the `app` bundle (entry `ui/src/pages/app.ts`, provides `window.app`) — dashboard pages must not assume it (`frontend-js-strict.mdc`).
 
 ## Navbar
-8 links + 2 CTAs (`partials/navbar_landing.html`), `navbar-expand-xl` only (`mobile-responsive.mdc`).
+9 links + 2 CTAs (`partials/navbar_landing.html`), `navbar-expand-xl` only (`mobile-responsive.mdc`).
 
 ## SEO / discoverability (canonical home for this)
 Public face = GitHub Pages (`site/`, canonical `https://eliornl.github.io/rolemule/`) + GitHub repo; the app is self-hosted. Keep in sync across **three** layers:

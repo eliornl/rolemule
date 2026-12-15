@@ -1019,6 +1019,29 @@ section {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     white-space: pre;
 }
+.section-install {
+    padding: 8rem 0;
+    background: var(--bg-secondary);
+}
+.install-code {
+    display: block;
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 1.25rem 1.5rem;
+    background: var(--bg-card);
+    border: 2px solid var(--border-accent);
+    border-radius: var(--radius-xl);
+    color: var(--text-primary);
+    font-family: var(--font-primary);
+    font-size: 1rem;
+    line-height: 1.6;
+    text-align: center;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.install-code code {
+    font-family: inherit;
+}
 @media (max-width: 768px) {.after-apply-grid {
         grid-template-columns: 1fr;
     }}
