@@ -51,9 +51,42 @@ VALID_CAREER_PREFERENCES = {
     "work_arrangements": ["Remote"],
     "willing_to_relocate": False,
     "requires_visa_sponsorship": False,
+    "work_authorization": "has_work_authorization",
     "has_security_clearance": False,
     "max_travel_preference": "25",
 }
+
+
+# =============================================================================
+# HELPERS
+# =============================================================================
+
+
+def _complete_profile(client, token) -> None:
+    """Run every profile-setup step + flip the DB profile_completed flag.
+
+    The education step and the final POST /complete are both required:
+    without them the computed status stays <100% and applications/
+    workflow endpoints return 403 AUTH_1006 (the flag is distinct from
+    the computed /profile/status percentage).
+    """
+    headers = {"Authorization": f"Bearer {token}"}
+    client.put("/api/v1/profile/basic-info", headers=headers, json=VALID_BASIC_INFO)
+    client.put(
+        "/api/v1/profile/work-experience",
+        headers=headers,
+        json={"work_experience": []},
+    )
+    client.put("/api/v1/profile/education", headers=headers, json={"education": []})
+    client.put(
+        "/api/v1/profile/skills-qualifications", headers=headers, json=VALID_SKILLS
+    )
+    client.put(
+        "/api/v1/profile/career-preferences",
+        headers=headers,
+        json=VALID_CAREER_PREFERENCES,
+    )
+    client.post("/api/v1/profile/complete", headers=headers)
 
 
 # =============================================================================
@@ -114,38 +147,8 @@ class AuthenticatedUser(HttpUser):
     
     def _complete_profile(self):
         """Complete user profile setup."""
-        if not self.token:
-            return
-        
-        headers = {"Authorization": f"Bearer {self.token}"}
-        
-        # Basic info
-        self.client.put(
-            "/api/v1/profile/basic-info",
-            headers=headers,
-            json=VALID_BASIC_INFO,
-        )
-        
-        # Work experience
-        self.client.put(
-            "/api/v1/profile/work-experience",
-            headers=headers,
-            json={"work_experience": []},
-        )
-        
-        # Skills
-        self.client.put(
-            "/api/v1/profile/skills-qualifications",
-            headers=headers,
-            json=VALID_SKILLS,
-        )
-        
-        # Career preferences
-        self.client.put(
-            "/api/v1/profile/career-preferences",
-            headers=headers,
-            json=VALID_CAREER_PREFERENCES,
-        )
+        if self.token:
+            _complete_profile(self.client, self.token)
     
     def _get_headers(self):
         """Get auth headers."""
@@ -247,9 +250,13 @@ class UnauthenticatedUser(HttpUser):
         self.client.get("/health")
     
     @task(2)
-    def check_oauth_status(self):
-        """Check OAuth status (public endpoint)."""
-        self.client.get("/api/v1/auth/oauth/status")
+    def check_extension_status(self):
+        """Check extension auth status (401 unauthenticated is expected).
+
+        Replaces the removed /auth/oauth/status endpoint (OAuth was
+        dropped in the local-accounts-only model, schema v4).
+        """
+        self.client.get("/api/v1/auth/extension-status")
     
     @task(1)
     def attempt_protected_endpoint(self):
@@ -284,9 +291,12 @@ class APIStressUser(HttpUser):
         
         if response.status_code == 200:
             self.token = response.json().get("access_token")
+            # Complete the profile too — otherwise every application/
+            # workflow task 403s (AUTH_1006) and stresses only the gate.
+            _complete_profile(self.client, self.token)
         else:
             self.token = None
-    
+
     def _get_headers(self):
         if self.token:
             return {"Authorization": f"Bearer {self.token}"}

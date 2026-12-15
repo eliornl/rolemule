@@ -244,8 +244,13 @@ test.describe('Journey 3 — Settings AI Setup', () => {
   test('selecting a provider PATCHes only preferred_provider (debounced autosave)', async ({ page }) => {
     let patchBody: unknown = null;
     await page.route('**/api/v1/profile/preferences', async (route) => {
-      if (route.request().method() === 'PATCH') {
-        patchBody = route.request().postDataJSON();
+      // Other autosave timers (model/preferences) PATCH this endpoint too;
+      // capture only the provider-save payload (and only the first one).
+      if (route.request().method() === 'PATCH' && patchBody === null) {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        if ('preferred_provider' in body) {
+          patchBody = body;
+        }
       }
       await route.fulfill({
         status: 200,
