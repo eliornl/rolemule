@@ -97,10 +97,25 @@ export class DashboardPage extends BasePage {
   }
   
   /**
+   * Resolve a visible match for a nav locator, opening the mobile
+   * hamburger menu first when the link lives inside the collapsed
+   * navbar (mobile viewports hide it until the toggler is clicked).
+   */
+  async visibleNavLink(locator: Locator): Promise<Locator> {
+    const visible = locator.filter({ visible: true }).first();
+    if (await visible.isVisible().catch(() => false)) return visible;
+    const toggler = this.page.locator('.navbar-toggler');
+    if (await toggler.isVisible().catch(() => false)) {
+      await toggler.click();
+    }
+    return locator.filter({ visible: true }).first();
+  }
+
+  /**
    * Go to settings page
    */
   async goToSettings() {
-    await this.settingsLink.click();
+    await (await this.visibleNavLink(this.settingsLink)).click();
     await this.waitForURL(/settings/);
   }
   
@@ -108,7 +123,7 @@ export class DashboardPage extends BasePage {
    * Go to help page
    */
   async goToHelp() {
-    await this.helpLink.click();
+    await (await this.visibleNavLink(this.helpLink)).click();
     await this.waitForURL(/help/);
   }
   
@@ -116,7 +131,7 @@ export class DashboardPage extends BasePage {
    * Go to career tools page
    */
   async goToTools() {
-    await this.toolsLink.click();
+    await (await this.visibleNavLink(this.toolsLink)).click();
     await this.waitForURL(/tools/);
   }
   
