@@ -15,6 +15,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from utils.auth import get_current_user
 from utils.database import get_database, get_session
+from utils.llm import user_facing_message_from_llm_exception
 from utils.llm_context import get_user_uuid
 from utils.cache import (
     get_cached_hiring_outreach,
@@ -506,7 +507,7 @@ async def _generate_hiring_outreach_background(
         try:
             if user_id:
                 await broadcast_hiring_outreach_error(
-                    user_id, session_id, "Hiring outreach generation failed"
+                    user_id, session_id, user_facing_message_from_llm_exception(e)
                 )
         except Exception as broadcast_err:
             logger.debug(

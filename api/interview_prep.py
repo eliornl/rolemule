@@ -15,6 +15,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from utils.auth import get_current_user
 from utils.database import get_database, get_session
+from utils.llm import user_facing_message_from_llm_exception
 from utils.llm_context import get_user_uuid
 from utils.cache import (
     get_cached_interview_prep,
@@ -491,7 +492,7 @@ async def _generate_interview_prep_background(
         # No error state to persist: interview_prep stays empty, so the client can retry.
         try:
             if user_id:
-                await broadcast_interview_prep_error(user_id, session_id, "Interview prep generation failed")
+                await broadcast_interview_prep_error(user_id, session_id, user_facing_message_from_llm_exception(e))
         except Exception as broadcast_err:
             logger.debug('Failed to broadcast interview prep error (WebSocket may be closed): %s', sanitize_log_value(broadcast_err), exc_info=True)
     finally:

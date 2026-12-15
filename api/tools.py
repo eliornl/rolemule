@@ -17,6 +17,8 @@ from sqlalchemy import select, and_
 
 from utils.auth import get_current_user
 from utils.database import get_database
+from utils.llm import user_facing_message_from_llm_exception
+from utils.llm.errors import LLMError
 from utils.llm_context import get_user_uuid
 from utils.cache import (
     check_rate_limit_with_headers,
@@ -46,6 +48,17 @@ router: APIRouter = APIRouter()
 # Rate limiting: 10 uses per tool per hour
 RATE_LIMIT = 10
 RATE_LIMIT_WINDOW_SECONDS = 3600  # 1 hour
+
+
+def _tool_error_message(exc: Exception, fallback: str) -> str:
+    """Friendly text for LLM failures; generic fallback for everything else.
+
+    Only ``LLMError`` is mapped through the shared user-facing mapper so
+    unrelated infra errors (DB/cache) never leak their raw text to clients.
+    """
+    if isinstance(exc, LLMError):
+        return user_facing_message_from_llm_exception(exc)
+    return fallback
 
 
 # =============================================================================
@@ -408,7 +421,7 @@ async def generate_thank_you_note(
         raise
     except Exception as e:
         logger.error('Failed to generate thank you note: %s', sanitize_log_value(e), exc_info=True)
-        raise internal_error("Failed to generate thank you note")
+        raise internal_error(_tool_error_message(e, "Failed to generate thank you note"))
 
 
 # =============================================================================
@@ -524,7 +537,7 @@ async def analyze_rejection(
         raise
     except Exception as e:
         logger.error('Failed to analyze rejection: %s', sanitize_log_value(e), exc_info=True)
-        raise internal_error("Failed to analyze rejection")
+        raise internal_error(_tool_error_message(e, "Failed to analyze rejection"))
 
 
 # =============================================================================
@@ -623,7 +636,7 @@ async def generate_reference_request(
         raise
     except Exception as e:
         logger.error('Failed to generate reference request: %s', sanitize_log_value(e), exc_info=True)
-        raise internal_error("Failed to generate reference request")
+        raise internal_error(_tool_error_message(e, "Failed to generate reference request"))
 
 
 # =============================================================================
@@ -1004,7 +1017,7 @@ async def compare_jobs(
         raise validation_error("Invalid job comparison request. Please check the job details and try again.")
     except Exception as e:
         logger.error('Failed to compare jobs: %s', sanitize_log_value(e), exc_info=True)
-        raise internal_error("Failed to compare jobs")
+        raise internal_error(_tool_error_message(e, "Failed to compare jobs"))
 
 
 # =============================================================================
@@ -1125,7 +1138,7 @@ async def generate_followup(
         raise validation_error("Invalid follow-up request. Please check the details and try again.")
     except Exception as e:
         logger.error('Failed to generate follow-up: %s', sanitize_log_value(e), exc_info=True)
-        raise internal_error("Failed to generate follow-up email")
+        raise internal_error(_tool_error_message(e, "Failed to generate follow-up email"))
 
 
 # =============================================================================
@@ -1299,4 +1312,4 @@ async def get_salary_coaching(
         raise
     except Exception as e:
         logger.error('Failed to generate salary coaching: %s', sanitize_log_value(e), exc_info=True)
-        raise internal_error("Failed to generate salary negotiation strategy")
+        raise internal_error(_tool_error_message(e, "Failed to generate salary negotiation strategy"))

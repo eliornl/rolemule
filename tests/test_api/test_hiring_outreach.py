@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, patch, MagicMock
 from models.database import WorkflowSession
 from config.settings import get_security_settings
 from tests.test_api.conftest import _NullSessionLocal
+from utils.llm.errors import LLMError
 
 BASE = "/api/v1/hiring-outreach"
 SESSION_ID = str(uuid.uuid4())
@@ -571,7 +572,9 @@ class TestHiringOutreachBackgroundTask:
             await db.commit()
 
         mock_agent = MagicMock()
-        mock_agent.generate = AsyncMock(side_effect=RuntimeError("LLM failed"))
+        mock_agent.generate = AsyncMock(
+            side_effect=LLMError("API_KEY_INVALID", status_code=400, provider="gemini")
+        )
 
         @asynccontextmanager
         async def _null_get_session():
@@ -588,6 +591,10 @@ class TestHiringOutreachBackgroundTask:
             await _generate_hiring_outreach_background(sid, user_id=str(uid))
 
         err_broadcast.assert_awaited_once()
+        assert (
+            err_broadcast.await_args.args[2]
+            == "The Gemini API key was rejected. Check the key under Settings → AI Setup."
+        )
 
 
 class TestHiringOutreachHelpers:

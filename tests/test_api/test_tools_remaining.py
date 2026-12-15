@@ -19,6 +19,7 @@ from api.tools import (
     ThankYouNoteRequest,
     _check_api_key_available,
     _resolve_llm,
+    _tool_error_message,
     analyze_rejection,
     compare_jobs,
     generate_followup,
@@ -39,6 +40,7 @@ from tests.test_api.test_career_tools import (
 )
 from utils.error_responses import APIError
 from utils.llm.availability import UserLLMContext
+from utils.llm.errors import LLMError
 
 
 def _ready_llm_ctx():
@@ -89,6 +91,19 @@ async def _delete_user(uid: uuid.UUID) -> None:
 
 
 class TestToolsHelpersDirect:
+    def test_tool_error_message_maps_llm_errors_to_friendly_text(self) -> None:
+        exc = LLMError("API_KEY_INVALID", status_code=400, provider="gemini")
+        assert (
+            _tool_error_message(exc, "Failed to generate thank you note")
+            == "The Gemini API key was rejected. Check the key under Settings → AI Setup."
+        )
+
+    def test_tool_error_message_keeps_generic_fallback_for_non_llm_errors(self) -> None:
+        assert (
+            _tool_error_message(RuntimeError("db down"), "Failed to generate thank you note")
+            == "Failed to generate thank you note"
+        )
+
     @pytest.mark.asyncio
     async def test_resolve_llm_with_ollama_user(self) -> None:
         uid, _email = await _seed_ollama_user()
@@ -483,7 +498,11 @@ class TestToolsDirectHandlers:
                 patch("api.tools.get_cached_tool_result", AsyncMock(return_value=None)),
                 patch(
                     "agents.thank_you_writer.ThankYouWriterAgent.generate",
-                    AsyncMock(side_effect=RuntimeError("agent fail")),
+                    AsyncMock(
+                        side_effect=LLMError(
+                            "API_KEY_INVALID", status_code=400, provider="gemini"
+                        )
+                    ),
                 ),
             ):
                 with pytest.raises(APIError) as exc:
@@ -499,6 +518,10 @@ class TestToolsDirectHandlers:
                         db=mock_db,
                     )
             assert exc.value.status_code == 500
+            assert (
+                exc.value.message
+                == "The Gemini API key was rejected. Check the key under Settings → AI Setup."
+            )
         finally:
             await _delete_user(uid)
 
