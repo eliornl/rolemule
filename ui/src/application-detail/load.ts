@@ -218,7 +218,7 @@ function renderFailedBanner(data: WorkflowResults): void {
       <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
       <div class="flex-grow-1">
         <strong>Analysis failed.</strong>
-        ${detail ? `<span>${escapeHtml(detail)}</span>` : ''}
+        ${detail ? `<span>${escapeHtml(detail)}</span> ` : ''}
         ${
           expired
             ? `<span>This failure is too old to resume (checkpoints are kept for 7 days). Start a new application instead.</span>`

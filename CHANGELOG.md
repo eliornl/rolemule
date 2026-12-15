@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On-demand LLM failures (Hiring Outreach and Interview Prep background broadcasts, all six Career Tools) now surface the shared friendly provider message (e.g. rejected-key guidance pointing at Settings → AI Setup) instead of generic "generation failed" text; non-LLM infra errors keep the generic fallback without leaking raw exception text.
 - Workflow start: supplied job text/file now wins over `job_url` (previously a request carrying both silently discarded the text and failed as URL-only input); the URL remains dedupe/link metadata. Mock Session failures no longer show the same error toast twice (WS broadcast + HTTP catch deduped).
 - Extension popup extraction: when no `activeTab` grant covers the posting host, the popup now requests the optional host permission (bounded wait) and retries extraction once instead of dead-ending on the browser's permission error. Verified against a real Meta Careers posting (extraction → workflow start → friendly failure surfacing).
+- Application-detail failure banner: separator space between the failure detail and the resume hint (sentences ran together).
 
 ## [3.0.0] - 2026-12-14
 
