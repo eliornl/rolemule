@@ -44,6 +44,19 @@ import {
 import { speakText, startListening, stopListening, stopSpeaking } from './voice';
 import { isMockInterviewMessageForSession } from './ws-guard';
 
+/**
+ * Mock error toasts fire from both the WS error broadcast and the HTTP
+ * error catch (the server broadcasts, then raises) — dedupe identical
+ * messages arriving together so one failure shows one toast.
+ */
+let lastMockErrorToast: { message: string; at: number } = { message: '', at: 0 };
+function notifyMockError(message: string): void {
+  const now = Date.now();
+  if (message === lastMockErrorToast.message && now - lastMockErrorToast.at < 4000) return;
+  lastMockErrorToast = { message, at: now };
+  notify(message, 'error');
+}
+
 let autoFinishTriggered = false;
 /** Timer hit zero while a turn was still in flight — finish after busy clears. */
 let pendingTimeUp = false;
@@ -234,7 +247,7 @@ async function handleStart(): Promise<void> {
     if (e.error_code === 'CFG_6001') {
       notify('Add your API key in Settings → AI Setup to start practice.', 'warning');
     } else {
-      notify(e.message || 'Could not start practice interview', 'error');
+      notifyMockError(e.message || 'Could not start practice interview');
     }
   } finally {
     setStartBtnLoading(false);
@@ -300,7 +313,7 @@ async function handleSubmit(source: 'typed' | 'stt'): Promise<boolean> {
     if (last) setInterviewerSpeak(last);
     else setInterviewerSpeak('');
     const e = err as Error;
-    notify(e.message || 'Could not submit answer', 'error');
+    notifyMockError(e.message || 'Could not submit answer');
     return false;
   } finally {
     setIsBusy(false);
@@ -457,7 +470,7 @@ async function handleFinish(opts?: { skipConfirm?: boolean }): Promise<void> {
     clearWrappingUpUi();
     setThinking(false);
     const e = err as Error;
-    notify(e.message || 'Could not finish', 'error');
+    notifyMockError(e.message || 'Could not finish');
   } finally {
     setIsBusy(false);
   }
@@ -656,6 +669,6 @@ export function handleWsMessage(msg: Record<string, unknown>): void {
     setThinking(false);
     clearWrappingUpUi();
     const data = msg['data'] as Record<string, unknown> | undefined;
-    notify(String(data?.['error'] || 'Practice interview failed'), 'error');
+    notifyMockError(String(data?.['error'] || 'Practice interview failed'));
   }
 }

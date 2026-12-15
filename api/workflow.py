@@ -861,21 +861,30 @@ async def start_workflow(
 
         # Resolve input method and job text before duplicate check so we can fingerprint
         # pasted job descriptions (manual / file / extension) even without a URL.
-        if resolved_url:
-            input_method = InputMethod.URL.value
-            job_input = resolved_url
-            content_fingerprint: Optional[str] = None
-        elif file_content:
+        # Actual content (file/text) wins over job_url: the URL is metadata
+        # (dedupe + View-posting link), never a fetch source, so a request
+        # carrying both must analyze the supplied text instead of failing
+        # with "Unknown job input method: url". URL is the method only when
+        # it is the sole input.
+        if file_content:
             input_method = InputMethod.FILE.value
             job_input = await asyncio.to_thread(
                 _job_text_from_uploaded_file_with_ext, file_content, matched_ext
             )
             content_fingerprint = _fingerprint_job_content(job_input)
-        elif source == "extension":
+        elif resolved_text and source == "extension":
             input_method = InputMethod.EXTENSION.value
             job_input = resolved_text
             content_fingerprint = _fingerprint_job_content(resolved_text)
-        else:
+        elif resolved_text:
+            input_method = InputMethod.MANUAL.value
+            job_input = resolved_text
+            content_fingerprint = _fingerprint_job_content(resolved_text)
+        elif resolved_url:
+            input_method = InputMethod.URL.value
+            job_input = resolved_url
+            content_fingerprint = None
+        else:  # pragma: no cover - guarded by the at-least-one-input check above
             input_method = InputMethod.MANUAL.value
             job_input = resolved_text
             content_fingerprint = _fingerprint_job_content(resolved_text)

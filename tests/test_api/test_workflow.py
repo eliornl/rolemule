@@ -79,6 +79,93 @@ class TestWorkflowStart:
         assert resp.status_code in (200, 202, 400, 422, 500), resp.text
 
     @pytest.mark.asyncio
+    async def test_start_with_text_and_url_prefers_text_content(self, authed_client_with_user):
+        """Regression: job_text + job_url must analyze the text (manual method),
+        keeping job_url as metadata — not fail as URL-only input."""
+        from sqlalchemy import select
+
+        from main import app
+        from models.database import WorkflowSession
+        from utils.auth import get_current_user, get_current_user_with_complete_profile
+
+        token = uuid.uuid4().hex
+        auth = authed_client_with_user.headers["Authorization"].split(" ", 1)[1]
+        sec = get_security_settings()
+        payload = jwt.decode(
+            auth,
+            sec.jwt_config["secret_key"],
+            algorithms=[sec.jwt_config["algorithm"]],
+        )
+        uid = uuid.UUID(payload["sub"])
+
+        job_text = (
+            f"We are looking for a Senior Python Engineer with 5+ years experience "
+            f"(ref {token}). Must have strong knowledge of FastAPI and PostgreSQL. "
+            "Full remote, competitive salary, great team."
+        )
+        job_url = f"https://example.com/jobs/{token}"
+
+        async with _NullSessionLocal() as session:
+            await session.execute(
+                update(User).where(User.id == uid).values(profile_completed=True)
+            )
+            session.add(
+                UserProfile(
+                    user_id=uid,
+                    professional_title="Engineer",
+                    years_experience=5,
+                    summary="Summary text for testing start input precedence.",
+                    city="City",
+                    state="ST",
+                    country="US",
+                )
+            )
+            await session.commit()
+
+        async def _mock_complete_user():
+            return {
+                "id": str(uid),
+                "_id": str(uid),
+                "email": payload.get("email", "u@example.com"),
+                "full_name": "Test User",
+                "auth_method": "local",
+                "is_admin": False,
+                "profile_completed": True,
+                "profile_completion_percentage": 100,
+                "has_google_linked": False,
+                "has_password": True,
+            }
+
+        app.dependency_overrides[get_current_user] = _mock_complete_user
+        app.dependency_overrides[get_current_user_with_complete_profile] = _mock_complete_user
+        try:
+            with patch("utils.local_kv.get_redis_client", AsyncMock(return_value=None)):
+                resp = await authed_client_with_user.post(
+                    f"{BASE}/start",
+                    data={"job_text": job_text, "job_url": job_url},
+                )
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+            app.dependency_overrides.pop(get_current_user_with_complete_profile, None)
+
+        assert resp.status_code == 200, resp.text
+        session_id = resp.json()["session_id"]
+        async with _NullSessionLocal() as db:
+            row = (
+                await db.execute(
+                    select(WorkflowSession).where(WorkflowSession.session_id == session_id)
+                )
+            ).scalar_one()
+            app_row = (
+                await db.execute(
+                    select(JobApplication).where(JobApplication.session_id == session_id)
+                )
+            ).scalar_one()
+        assert row.job_input_data["input_method"] == "manual"
+        assert row.job_input_data["job_input"] == job_text
+        assert app_row.job_url == job_url
+
+    @pytest.mark.asyncio
     async def test_rate_limited_returns_429(self, authed_client):
         from utils.cache import RateLimitResult
         blocked = RateLimitResult(allowed=False, limit=30, remaining=0, reset_seconds=3600)
