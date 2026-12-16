@@ -19,6 +19,6 @@ RETRY_MAX_WAIT: int = 10  # seconds
 
 # Supported provider names (settings allowlist)
 VALID_LLM_PROVIDERS: frozenset[str] = frozenset(
-    {"gemini", "openai", "anthropic", "ollama", "deepseek", "glm", "meta", "kimi", "huggingface"}
+    {"gemini", "openai", "anthropic", "ollama", "deepseek", "glm", "meta", "kimi", "huggingface","custom"}
 )
 DEFAULT_LLM_PROVIDER: str = "gemini"
