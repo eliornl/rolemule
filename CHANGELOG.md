@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [3.0.1] - 2026-12-15
+
 ### Fixed (security & contract hardening from parallel audits + live user journeys)
 
 - Admin endpoints (maintenance toggle, metrics, cache/LLM stats) now fail closed behind an `ADMIN_EMAILS` operator allowlist (session users only; PATs never qualify) — any registered account could previously toggle maintenance instance-wide. Set `ADMIN_EMAILS=you@example.com` (comma-separated) to re-enable; `*` restores the legacy any-authenticated behavior.

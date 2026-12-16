@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     # Application Configuration
     app_name: str = "RoleMule"
-    app_version: str = "3.0.0"
+    app_version: str = "3.0.1"
     app_description: str = "One mule for every role."
     debug: bool = False
     testing: bool = False
