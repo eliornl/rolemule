@@ -512,3 +512,24 @@ class HuggingFaceProvider(_OpenAICompatibleProvider):
     _key_attr = "huggingface_api_key"
     _model_attr = "huggingface_model"
     _fallback_model = "deepseek-ai/DeepSeek-V4.1-Flash"
+
+
+class CustomProvider(_OpenAICompatibleProvider):
+    """Custom OpenAI-compatible API wrappers and self-hosted AI gateways."""
+
+    name = "custom"
+    _label = "Custom AI"
+    _key_attr = "custom_api_key"
+    _model_attr = "custom_model"
+    _fallback_model = ""
+
+    def __init__(self) -> None:
+        """Load custom API base URL and default model from settings."""
+        super().__init__()
+
+        settings = get_settings()
+        base_url = (settings.custom_api_base_url or "").rstrip("/")
+
+        # Derive OpenAI-compatible endpoints from the configured base URL.
+        self._chat_url = f"{base_url}/chat/completions"
+        self._models_url = f"{base_url}/models"
