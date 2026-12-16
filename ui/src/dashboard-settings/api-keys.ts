@@ -81,6 +81,11 @@ export async function loadLlmUsage(): Promise<void> {
       headers: { Authorization: `Bearer ${getAuthToken()}` },
     });
     redirectIfUnauthorized(response);
+    if (response.status === 403) {
+      // Endpoint is operator-gated (ADMIN_EMAILS): non-admin users never
+      // see the card instead of an error state.
+      return;
+    }
     if (!response.ok) {
       card.classList.remove('is-hidden');
       body.innerHTML =

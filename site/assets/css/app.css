@@ -193,16 +193,21 @@
     color: var(--info);
 }
 .btn-outline-danger {
-    border: 1px solid var(--danger);
+    border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent);
     color: var(--danger);
-    background: transparent;
+    background: color-mix(in srgb, var(--danger) 8%, transparent);
     font-weight: 500;
 }
 .btn-outline-danger:hover,
 .btn-outline-danger:focus {
-    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    background: color-mix(in srgb, var(--danger) 16%, transparent);
     border-color: var(--danger);
     color: var(--danger);
+}
+code {
+    color: var(--accent-primary);
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
 }
 .btn-outline-secondary {
     border: 1px solid var(--border-color);
