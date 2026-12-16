@@ -13,6 +13,7 @@ from utils.llm.providers.gemini import GeminiProvider
 from utils.llm.providers.ollama import OllamaProvider
 from utils.llm.providers.openai import OpenAIProvider
 from utils.llm.providers.openai_compatible import (
+    CustomProvider,
     DeepSeekProvider,
     GlmProvider,
     HuggingFaceProvider,
@@ -33,6 +34,7 @@ _PROVIDER_FACTORIES: Dict[str, Callable[[], LLMProvider]] = {
     "meta": MetaProvider,
     "kimi": KimiProvider,
     "huggingface": HuggingFaceProvider,
+    "custom": CustomProvider,
 }
 
 
