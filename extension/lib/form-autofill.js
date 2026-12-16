@@ -703,7 +703,17 @@
   }
 
   function normalizeBtnText(el) {
-    return (el.innerText || el.textContent || el.getAttribute('aria-label') || '')
+    // Callers pass either an element or pre-extracted text (labelTextFor /
+    // radio value fallback in the Yes/No scanners). Handle both — treating
+    // a string as an element crashes the whole serialize on radio forms.
+    if (!el) return '';
+    if (typeof el === 'string') return el.replace(/\s+/g, ' ').trim();
+    return (
+      el.innerText ||
+      el.textContent ||
+      (typeof el.getAttribute === 'function' ? el.getAttribute('aria-label') : '') ||
+      ''
+    )
       .replace(/\s+/g, ' ')
       .trim();
   }

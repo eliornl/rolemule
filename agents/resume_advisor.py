@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 LLM_TEMPERATURE: float = 0.7
 LLM_MAX_TOKENS: int = 8192
-LLM_TIMEOUT: float = 120.0  # seconds; must be >= provider timeout (utils/llm/constants.py DEFAULT_TIMEOUT) — a shorter agent-layer budget converts slow successes into workflow failures
+LLM_TIMEOUT: float = 480.0  # seconds; must cover the provider budget (utils/llm/constants.py DEFAULT_TIMEOUT=120 per attempt ×3 tenacity attempts) plus the client primary→lite fallback — a shorter agent-layer budget converts slow successes into workflow failures; kept under the 600s graph ceiling
 
 # =============================================================================
 # PROMPTS

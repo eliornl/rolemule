@@ -296,7 +296,7 @@ export function renderMainContent(
     const successProb = strField(appStrategy['success_probability']).toUpperCase();
 
     // Deal breaker data
-    const dealBreakersPass = dealBreakers['all_passed'];
+    const dealBreakersPass = dealBreakers['all_passed'] ?? dealBreakers['overall_passed'];
     const visaStatus = asResumeRecord(dealBreakers['visa_sponsorship']);
     const locationReqs = asResumeRecord(dealBreakers['location_requirements']);
     const securityClearance = asResumeRecord(dealBreakers['security_clearance']);

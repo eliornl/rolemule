@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 from time import perf_counter
@@ -277,17 +278,57 @@ class LLMClient:
                 )
 
         api_start = perf_counter()
-        result = await self._generate_with_retry(
-            prompt=prompt,
-            model=effective_model,
-            system=system,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            user_api_key=user_api_key,
-            use_google_search_grounding=use_google_search_grounding,
-            provider=provider,
-            json_mode=json_mode,
-        )
+        try:
+            result = await self._generate_with_retry(
+                prompt=prompt,
+                model=effective_model,
+                system=system,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                user_api_key=user_api_key,
+                use_google_search_grounding=use_google_search_grounding,
+                provider=provider,
+                json_mode=json_mode,
+            )
+        except Exception as primary_error:
+            # Primary→lite fallback: when the caller's model fails retryable
+            # (503 demand spike, timeout, ...) after tenacity retries, one
+            # attempt on the provider's lite model beats failing the feature
+            # outright (mirrors the lite→quality validation cascade below).
+            # Non-retryable errors (bad key/model) and cancellations surface
+            # unchanged; a failed lite attempt re-raises the primary error.
+            lite_model = lite_model_for_provider(provider or resolved_provider)
+            if (
+                lite_enabled
+                or not lite_model
+                or lite_model == effective_model
+                or not _is_retryable(primary_error)
+            ):
+                raise
+            logger.warning(
+                "LLM primary model failed (provider=%s model=%s); retrying once on lite model %s: %s",
+                sanitize_log_value(str(resolved_provider)),
+                sanitize_log_value(str(effective_model)),
+                sanitize_log_value(str(lite_model)),
+                sanitize_log_value(str(primary_error)),
+                exc_info=True,
+            )
+            try:
+                result = await self._generate_with_retry(
+                    prompt=prompt,
+                    model=lite_model,
+                    system=system,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    user_api_key=user_api_key,
+                    use_google_search_grounding=use_google_search_grounding,
+                    provider=provider,
+                    json_mode=json_mode,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                raise primary_error
         first_result = result
         first_model = (
             first_result.get("model") if isinstance(first_result, dict) else None

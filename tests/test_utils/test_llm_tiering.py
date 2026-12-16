@@ -12,6 +12,7 @@ failure, per-model usage counters, ``_retry_wait``), ``utils.llm.models``
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -486,6 +487,90 @@ class TestCascade:
         assert [c["model"] for c in fake.calls] == [LITE_MODEL, QUALITY_MODEL]
         # Only the first (successful) call is counted.
         assert client.get_usage_stats()["total_calls"] == 1
+
+
+class TestPrimaryLiteFallback:
+    """Primary→lite fallback: a retryable failure on the caller's model
+    (after tenacity retries) retries once on the provider lite model
+    instead of failing the feature (e.g. Gemini 503 demand spikes)."""
+
+    @pytest.fixture(autouse=True)
+    def _fast_retry(self, monkeypatch):
+        async def _no_sleep(*_args: Any, **_kwargs: Any) -> None:
+            return None
+
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+    @pytest.mark.asyncio
+    async def test_retryable_primary_failure_falls_back_to_lite(self, monkeypatch):
+        responses: List[Any] = [
+            LLMError("demand spike", status_code=503, provider="gemini"),
+            LLMError("demand spike", status_code=503, provider="gemini"),
+            LLMError("demand spike", status_code=503, provider="gemini"),
+            {"response": "lite ok", "done": True, "model": LITE_MODEL},
+        ]
+        fake = FakeProvider(responses=responses)
+        client, _s = _make_client(fake, monkeypatch, mode="cheap")
+        result = await client.generate(
+            prompt="p", model=QUALITY_MODEL, provider="gemini"
+        )
+        assert result["response"] == "lite ok"
+        assert [c["model"] for c in fake.calls] == [
+            QUALITY_MODEL,
+            QUALITY_MODEL,
+            QUALITY_MODEL,
+            LITE_MODEL,
+        ]
+        stats = client.get_usage_stats()
+        assert stats["total_calls"] == 1
+        assert stats["by_model"][f"gemini:{LITE_MODEL}"]["calls"] == 1
+
+    @pytest.mark.asyncio
+    async def test_non_retryable_primary_failure_does_not_fall_back(self, monkeypatch):
+        fake = FakeProvider(
+            responses=[LLMError("bad key", status_code=401, provider="gemini")]
+        )
+        client, _s = _make_client(fake, monkeypatch, mode="cheap")
+        with pytest.raises(LLMError) as excinfo:
+            await client.generate(
+                prompt="p", model=QUALITY_MODEL, provider="gemini"
+            )
+        assert excinfo.value.status_code == 401
+        assert [c["model"] for c in fake.calls] == [QUALITY_MODEL]
+
+    @pytest.mark.asyncio
+    async def test_lite_tier_failure_has_no_further_fallback(self, monkeypatch):
+        responses: List[Any] = [
+            LLMError("demand spike", status_code=503, provider="gemini"),
+            LLMError("demand spike", status_code=503, provider="gemini"),
+            LLMError("demand spike", status_code=503, provider="gemini"),
+        ]
+        fake = FakeProvider(responses=responses)
+        client, _s = _make_client(fake, monkeypatch, mode="cheap")
+        with pytest.raises(LLMError) as excinfo:
+            await client.generate(
+                prompt="p", model=QUALITY_MODEL, provider="gemini", tier="lite"
+            )
+        assert excinfo.value.status_code == 503
+        assert [c["model"] for c in fake.calls] == [LITE_MODEL] * 3
+
+    @pytest.mark.asyncio
+    async def test_fallback_failure_reraises_primary_error(self, monkeypatch):
+        responses: List[Any] = [
+            LLMError("primary down", status_code=503, provider="gemini"),
+            LLMError("primary down", status_code=503, provider="gemini"),
+            LLMError("primary down", status_code=503, provider="gemini"),
+            LLMError("lite down", status_code=500, provider="gemini"),
+            LLMError("lite down", status_code=500, provider="gemini"),
+            LLMError("lite down", status_code=500, provider="gemini"),
+        ]
+        fake = FakeProvider(responses=responses)
+        client, _s = _make_client(fake, monkeypatch, mode="cheap")
+        with pytest.raises(LLMError, match="primary down"):
+            await client.generate(
+                prompt="p", model=QUALITY_MODEL, provider="gemini"
+            )
+        assert len(fake.calls) == 6
 
 
 # ---------------------------------------------------------------------------

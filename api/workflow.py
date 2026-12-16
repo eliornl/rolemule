@@ -1309,8 +1309,15 @@ async def regenerate_cover_letter(
         gemini_client = await get_gemini_client()
         agent = CoverLetterWriterAgent(gemini_client)
 
+        profile_dict = user_profile.to_dict() if hasattr(user_profile, "to_dict") else {}
+        # UserProfile.to_dict() carries no identity fields; agents format the
+        # candidate name/email from them (missing → "Candidate" sign-off).
+        if user_record is not None:
+            profile_dict.setdefault("full_name", user_record.full_name)
+            profile_dict.setdefault("email", user_record.email)
+
         state = {
-            "user_profile": user_profile.to_dict() if hasattr(user_profile, 'to_dict') else {},
+            "user_profile": profile_dict,
             "job_analysis": workflow_session.job_analysis or {},
             "profile_matching": workflow_session.profile_matching,
             "company_research": workflow_session.company_research,
@@ -1432,8 +1439,15 @@ async def regenerate_resume(
         gemini_client = await get_gemini_client()
         agent = ResumeAdvisorAgent(gemini_client)
 
+        profile_dict = user_profile.to_dict() if hasattr(user_profile, "to_dict") else {}
+        # UserProfile.to_dict() carries no identity fields; agents format the
+        # candidate name/email from them (missing → "N/A" header).
+        if user_record is not None:
+            profile_dict.setdefault("full_name", user_record.full_name)
+            profile_dict.setdefault("email", user_record.email)
+
         state = {
-            "user_profile": user_profile.to_dict() if hasattr(user_profile, 'to_dict') else {},
+            "user_profile": profile_dict,
             "job_analysis": workflow_session.job_analysis or {},
             "profile_matching": workflow_session.profile_matching,
             "company_research": workflow_session.company_research,
