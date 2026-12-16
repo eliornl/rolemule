@@ -23,7 +23,7 @@ body {
                 align-items: center;
                 justify-content: center;
                 color: white;
-                font-size: 1rem;
+                font-size: var(--fs-base);
                 overflow: hidden;
                 padding: 0;
             }
@@ -34,7 +34,7 @@ body {
                 object-fit: cover;
             }
 .brand-text {
-                font-size: 1.2rem;
+                font-size: var(--fs-xl);
                 font-weight: 700;
                 color: var(--text-primary);
             }
@@ -73,7 +73,7 @@ body {
             }
 .company-name {
                 color: var(--accent-primary);
-                font-size: 1.2rem;
+                font-size: var(--fs-lg);
                 margin: 0.5rem 0;
             }
 .section-card {
@@ -101,14 +101,14 @@ body {
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                font-size: 1.2rem;
+                font-size: var(--fs-xl);
                 color: white;
             }
 .icon-questions { background: var(--accent-gradient); }
-.icon-concerns { background: linear-gradient(135deg, var(--accent-secondary), #f5576c); }
-.icon-ask { background: linear-gradient(135deg, var(--accent-primary), #00f2fe); }
-.icon-logistics { background: linear-gradient(135deg, #43e97b, #38f9d7); }
-.icon-process { background: linear-gradient(135deg, #a8edea, var(--accent-primary)); }
+.icon-concerns { background: var(--gradient-icon-concerns); }
+.icon-ask { background: var(--gradient-icon-ask); }
+.icon-logistics { background: var(--gradient-icon-logistics); }
+.icon-process { background: var(--gradient-icon-process); }
 .question-card {
                 background: var(--bg-secondary);
                 border: 1px solid var(--border-color);
@@ -123,7 +123,7 @@ body {
                 margin-bottom: 0.75rem;
             }
 .question-meta {
-                font-size: 0.85rem;
+                font-size: var(--fs-sm);
                 color: var(--text-muted);
                 margin-bottom: 0.75rem;
             }
@@ -140,15 +140,15 @@ body {
 .star-label {
                 font-weight: 600;
                 color: var(--accent-primary);
-                font-size: 0.8rem;
+                font-size: var(--fs-sm);
                 text-transform: uppercase;
                 margin-bottom: 0.25rem;
             }
 .concern-card {
-                background: rgba(245, 158, 11, 0.1);
-                border: 1px solid rgba(245, 158, 11, 0.2);
+                background: color-mix(in srgb, var(--warning) 10%, transparent);
+                border: 1px solid color-mix(in srgb, var(--warning) 20%, transparent);
                 border-radius: var(--radius-lg);
-                padding: 1.25rem;
+                padding: 1rem;
                 margin-bottom: 1rem;
                 border-left: 4px solid var(--warning);
             }
@@ -169,8 +169,8 @@ body {
                 color: var(--text-secondary);
             }
 .ask-question-card {
-                background: rgba(0, 212, 255, 0.1);
-                border: 1px solid rgba(0, 212, 255, 0.2);
+                background: color-mix(in srgb, var(--accent-primary) 10%, transparent);
+                border: 1px solid color-mix(in srgb, var(--accent-primary) 20%, transparent);
                 border-radius: var(--radius-lg);
                 padding: 1.25rem;
                 margin-bottom: 1rem;
@@ -220,7 +220,7 @@ body {
                 margin-bottom: 1rem;
             }
 .reference-label {
-                font-size: 0.75rem;
+                font-size: var(--fs-xs);
                 text-transform: uppercase;
                 opacity: 0.8;
                 margin-bottom: 0.25rem;
@@ -240,7 +240,7 @@ body {
                 color: var(--accent-primary);
             }
 .confidence-booster {
-                background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+                background: var(--gradient-icon-logistics);
                 color: white;
                 border-radius: var(--radius-md);
                 padding: 1rem;
@@ -294,17 +294,17 @@ body {
                 color: var(--text-muted);
             }
 .danger-zone {
-                background: rgba(239, 68, 68, 0.1);
-                border: 1px solid rgba(239, 68, 68, 0.2);
+                background: color-mix(in srgb, var(--danger) 10%, transparent);
+                border: 1px solid color-mix(in srgb, var(--danger) 20%, transparent);
                 border-radius: var(--radius-md);
-                padding: 0.75rem;
+                padding: 1.25rem;
                 margin-top: 0.75rem;
                 border-left: 3px solid var(--danger);
             }
 .danger-zone-label {
                 font-weight: 600;
                 color: var(--danger);
-                font-size: 0.8rem;
+                font-size: var(--fs-sm);
                 margin-bottom: 0.25rem;
             }
 .danger-zone p {
@@ -333,16 +333,16 @@ body {
             }
 .empty-state {
                 text-align: center;
-                padding: 3rem;
+                padding: 3rem 2rem;
                 color: var(--text-muted);
             }
 .empty-state i {
-                font-size: 4rem;
+                font-size: var(--fs-icon-lg);
                 margin-bottom: 1rem;
                 opacity: 0.5;
             }
 .badge-category {
-                font-size: 0.7rem;
+                font-size: var(--fs-micro);
                 padding: 0.35rem 0.65rem;
                 border-radius: var(--radius-full);
                 margin-right: 0.5rem;
@@ -371,7 +371,7 @@ body {
 .section-card {
                     break-inside: avoid;
                     box-shadow: none;
-                    border: 1px solid #ddd;
+                    border: 1px solid var(--border-color);
                 }
 body {
                     background: white;
@@ -396,10 +396,10 @@ body {
 .nav-pills .nav-link {
                     white-space: nowrap;
                     padding: 0.5rem 0.75rem;
-                    font-size: 0.82rem;
+                    font-size: var(--fs-sm);
                 }}
 @media (max-width: 480px) {.nav-pills .nav-link {
                     padding: 0.45rem 0.6rem;
-                    font-size: 0.75rem;
+                    font-size: var(--fs-xs);
                 }}
 .section-icon--gradient { background: var(--accent-gradient); }

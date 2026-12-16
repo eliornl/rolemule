@@ -3,7 +3,7 @@
 {% block description %}The page you're looking for doesn't exist.{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{{ asset_url('css/landing.css') }}">
-<link rel="stylesheet" href="{{ asset_url('css/error-page.css') }}">
+<link rel="stylesheet" href="{{ asset_url('css/error.css') }}">
 {% endblock %}
 {% block body_attrs %} class="landing-page"{% endblock %}
 {% block content %}
@@ -11,7 +11,7 @@
     <div class="error-page" id="main-content" tabindex="-1" role="main" aria-label="Error">
         <div class="error-content">
             <div class="error-illustration">
-                🔍
+                <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
             </div>
             <div class="error-code">404</div>
             <h1 class="error-title">Page Not Found</h1>

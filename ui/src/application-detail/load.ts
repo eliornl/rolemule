@@ -214,7 +214,7 @@ function renderFailedBanner(data: WorkflowResults): void {
     : null;
   const expired = resumableUntil !== null && Date.now() > resumableUntil.getTime();
   banner.innerHTML = `
-    <div class="alert alert-danger d-flex flex-wrap align-items-center gap-3" role="alert">
+    <div class="failed-banner d-flex flex-wrap align-items-center gap-3" role="alert">
       <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
       <div class="flex-grow-1">
         <strong>Analysis failed.</strong>

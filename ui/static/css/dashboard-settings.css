@@ -23,7 +23,7 @@ body {
             align-items: center;
             justify-content: center;
             color: white;
-            font-size: 1rem;
+            font-size: var(--fs-base);
             overflow: hidden;
             padding: 0;
         }
@@ -34,7 +34,7 @@ body {
             object-fit: cover;
         }
 .brand-text {
-            font-size: 1.2rem;
+            font-size: var(--fs-xl);
             font-weight: 700;
             color: var(--text-primary);
         }
@@ -81,7 +81,7 @@ body {
         }
 .settings-nav .nav-link {
             color: var(--text-secondary);
-            border-radius: 8px;
+            border-radius: var(--radius-sm);
             margin: 0 0.25rem;
             padding: 0.6rem 1rem;
             transition: all 0.2s ease;
@@ -102,7 +102,7 @@ body {
 .settings-nav .nav-link:focus-visible {
             outline: 2px solid var(--accent-primary) !important;
             outline-offset: 2px;
-            box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25) !important;
+            box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-primary) 25%, transparent) !important;
         }
 .settings-nav .nav-link.active {
             background: var(--accent-gradient);
@@ -136,14 +136,14 @@ body {
         }
 .account-card {
             background: var(--bg-tertiary);
-            border-radius: 10px;
+            border-radius: var(--radius-md);
             padding: 1rem;
             border: 1px solid var(--border-color);
         }
 .account-icon {
             width: 40px;
             height: 40px;
-            border-radius: 8px;
+            border-radius: var(--radius-sm);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -151,11 +151,11 @@ body {
 .account-title {
             color: var(--text-primary);
             font-weight: 500;
-            font-size: 0.95rem;
+            font-size: var(--fs-md);
         }
 .account-subtitle {
             color: var(--text-muted);
-            font-size: 0.8rem;
+            font-size: var(--fs-sm);
         }
 .account-card:hover {
             border-color: var(--border-accent);
@@ -180,7 +180,7 @@ a.account-card:hover .account-title {
 .form-control:focus, .form-select:focus {
             background-color: var(--bg-secondary);
             border-color: var(--accent-primary);
-            box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
             color: var(--text-primary);
         }
 .form-control::placeholder {
@@ -196,8 +196,8 @@ a.account-card:hover .account-title {
 #currentPassword,
         #newPassword,
         #confirmPassword {
-            background: #0a0a0f !important;
-            background-color: #0a0a0f !important;
+            background: var(--bg-primary) !important;
+            background-color: var(--bg-primary) !important;
             border: 2px solid var(--border-color) !important;
             border-radius: var(--radius-md);
             color: var(--text-primary) !important;
@@ -208,9 +208,9 @@ a.account-card:hover .account-title {
         #newPassword:focus,
         #confirmPassword:focus {
             border-color: var(--accent-primary) !important;
-            box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15) !important;
-            background: #0a0a0f !important;
-            background-color: #0a0a0f !important;
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent) !important;
+            background: var(--bg-primary) !important;
+            background-color: var(--bg-primary) !important;
         }
 #currentPassword:-webkit-autofill,
         #currentPassword:-webkit-autofill:hover,
@@ -221,10 +221,10 @@ a.account-card:hover .account-title {
         #confirmPassword:-webkit-autofill,
         #confirmPassword:-webkit-autofill:hover,
         #confirmPassword:-webkit-autofill:focus {
-            -webkit-box-shadow: 0 0 0 30px #0a0a0f inset !important;
-            -webkit-text-fill-color: #e8e6e3 !important;
-            caret-color: #e8e6e3 !important;
-            background-color: #0a0a0f !important;
+            -webkit-box-shadow: 0 0 0 30px var(--bg-primary) inset !important;
+            -webkit-text-fill-color: var(--text-primary) !important;
+            caret-color: var(--text-primary) !important;
+            background-color: var(--bg-primary) !important;
         }
 .password-form-content .form-floating > label {
             color: var(--text-muted);
@@ -313,17 +313,17 @@ a.account-card:hover .account-title {
             z-index: 5;
         }
 .password-validation-container .validation-icon.valid i {
-            color: #10b981;
-            font-size: 1rem;
+            color: var(--success);
+            font-size: var(--fs-base);
         }
 .password-validation-container.is-valid .validation-icon.valid {
             display: block;
         }
 .password-validation-container.is-valid .form-control {
-            border-color: #10b981;
+            border-color: var(--success);
         }
 .password-validation-container.is-invalid .form-control {
-            border-color: #ef4444;
+            border-color: var(--danger);
         }
 .password-requirements {
             background: var(--bg-tertiary);
@@ -331,7 +331,7 @@ a.account-card:hover .account-title {
             padding: 0.75rem 1rem;
         }
 .password-requirements small {
-            font-size: 0.8rem;
+            font-size: var(--fs-sm);
         }
 .password-requirements ul {
             margin: 0.5rem 0 0 0;
@@ -342,21 +342,21 @@ a.account-card:hover .account-title {
             gap: 0.25rem;
         }
 .password-requirements li {
-            font-size: 0.75rem;
+            font-size: var(--fs-xs);
             color: var(--text-muted);
             display: flex;
             align-items: center;
         }
 .password-requirements li i {
-            font-size: 0.4rem;
+            font-size: var(--fs-micro);
             margin-right: 0.5rem;
         }
 .password-requirements li.valid {
-            color: #10b981;
+            color: var(--success);
         }
 .password-requirements li.valid i::before {
             content: "\f00c";
-            font-size: 0.7rem;
+            font-size: var(--fs-micro);
         }
 .btn-primary {
             background: var(--accent-gradient);
@@ -381,24 +381,38 @@ a.account-card:hover .account-title {
         }
 .btn-outline-danger {
             border-radius: var(--radius-md);
-            padding: 0.75rem 2rem;
-            font-weight: 600;
+            padding: 0.375rem 0.75rem;
+            font-size: var(--fs-sm);
+            font-weight: 500;
+        }
+.account-subtitle code {
+            background: color-mix(in srgb, var(--accent-primary) 15%, transparent);
+            padding: 2px 6px;
+            border-radius: var(--radius-xs);
+            color: var(--accent-primary);
+            font-family: var(--font-mono);
+        }
+#llmUsageBody {
+            font-size: var(--fs-sm);
+            color: var(--text-secondary);
+        }
+#llmUsageBody strong {
+            color: var(--text-primary);
         }
 .alert {
             border-radius: var(--radius-md);
             border: none;
-            padding: 1rem 1.5rem;
         }
 .alert-success {
-            background: rgba(16, 185, 129, 0.1);
+            background: color-mix(in srgb, var(--success) 10%, transparent);
             color: var(--success);
         }
 .alert-danger {
-            background: rgba(239, 68, 68, 0.1);
+            background: color-mix(in srgb, var(--danger) 10%, transparent);
             color: var(--danger);
         }
 .alert-warning {
-            background: rgba(245, 158, 11, 0.1);
+            background: color-mix(in srgb, var(--warning) 10%, transparent);
             color: var(--warning);
         }
 .alert-info {
@@ -413,7 +427,7 @@ a.account-card:hover .account-title {
             text-align: center;
         }
 .stat-number {
-            font-size: 2rem;
+            font-size: var(--fs-3xl);
             font-weight: bold;
             color: var(--accent-primary);
             margin-bottom: 0.5rem;
@@ -421,13 +435,13 @@ a.account-card:hover .account-title {
         }
 .stat-label {
             color: var(--text-muted);
-            font-size: 0.9rem;
+            font-size: var(--fs-sm);
         }
 .danger-zone {
-            background: rgba(239, 68, 68, 0.05);
-            border: 1px solid rgba(239, 68, 68, 0.2);
+            background: color-mix(in srgb, var(--danger) 5%, transparent);
+            border: 1px solid color-mix(in srgb, var(--danger) 20%, transparent);
             border-radius: var(--radius-lg);
-            padding: 1.5rem;
+            padding: 1.25rem;
             margin-top: 2rem;
         }
 .danger-zone h6 {
@@ -457,7 +471,7 @@ a.account-card:hover .account-title {
             bottom: 0;
             background-color: var(--bg-tertiary);
             transition: var(--transition-base);
-            border-radius: 34px;
+            border-radius: var(--radius-full);
         }
 .slider:before {
             position: absolute;
@@ -498,18 +512,18 @@ input:checked + .slider:before {
                 white-space: nowrap;
                 margin: 0 0.1rem;
                 padding: 0.5rem 0.6rem;
-                font-size: 0.82rem;
+                font-size: var(--fs-sm);
             }}
 @media (max-width: 480px) {.settings-nav .nav-link {
                 padding: 0.45rem 0.5rem;
-                font-size: 0.75rem;
+                font-size: var(--fs-xs);
             }}
 .pref-range {
             -webkit-appearance: none;
             appearance: none;
             width: 100%;
             height: 6px;
-            border-radius: 3px;
+            border-radius: var(--radius-xs);
             outline: none;
             cursor: pointer;
             background: linear-gradient(
@@ -526,12 +540,12 @@ input:checked + .slider:before {
             height: 18px;
             border-radius: 50%;
             background: var(--accent-primary);
-            box-shadow: 0 0 0 3px rgba(0,212,255,0.2);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 20%, transparent);
             cursor: pointer;
             transition: box-shadow 0.15s;
         }
 .pref-range::-webkit-slider-thumb:hover {
-            box-shadow: 0 0 0 5px rgba(0,212,255,0.3);
+            box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent-primary) 30%, transparent);
         }
 .pref-range::-moz-range-thumb {
             width: 18px;
@@ -539,12 +553,12 @@ input:checked + .slider:before {
             border-radius: 50%;
             background: var(--accent-primary);
             border: none;
-            box-shadow: 0 0 0 3px rgba(0,212,255,0.2);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 20%, transparent);
             cursor: pointer;
         }
 .pref-range::-moz-range-track {
             height: 6px;
-            border-radius: 3px;
+            border-radius: var(--radius-xs);
             background: rgba(255,255,255,0.08);
         }
 .pref-toggle {
@@ -564,14 +578,14 @@ input:checked + .slider:before {
             align-items: center;
             width: 44px;
             height: 24px;
-            border-radius: 12px;
+            border-radius: var(--radius-md);
             background: rgba(255,255,255,0.12);
             border: 1px solid rgba(255,255,255,0.08);
             transition: background 0.2s, border-color 0.2s;
             position: relative;
         }
 .pref-toggle input:checked + .pref-toggle-track {
-            background: linear-gradient(135deg, #00d4ff 0%, #7c3aed 100%);
+            background: var(--accent-gradient);
             border-color: transparent;
         }
 .pref-toggle-thumb {
@@ -580,7 +594,7 @@ input:checked + .slider:before {
             width: 18px;
             height: 18px;
             border-radius: 50%;
-            background: #fff;
+            background: var(--text-primary);
             box-shadow: 0 1px 4px rgba(0,0,0,0.35);
             transition: transform 0.2s;
         }
@@ -594,11 +608,11 @@ input:checked + .slider:before {
 .pref-select {
             width: 100%;
             padding: 0.6rem 2.2rem 0.6rem 0.9rem;
-            background-color: #0a0a0f;
+            background-color: var(--bg-primary);
             border: 1px solid var(--border-color);
             border-radius: var(--radius-md);
             color: var(--text-primary);
-            font-size: 0.88rem;
+            font-size: var(--fs-sm);
             cursor: pointer;
             appearance: none;
             -webkit-appearance: none;
@@ -611,10 +625,10 @@ input:checked + .slider:before {
 .pref-select:focus {
             outline: none;
             border-color: var(--accent-primary);
-            box-shadow: 0 0 0 3px rgba(0,212,255,0.15);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
         }
 .pref-select option {
-            background-color: #0a0a0f;
+            background-color: var(--bg-primary);
             color: var(--text-primary);
         }
 .pref-select-inline {
@@ -624,23 +638,23 @@ input:checked + .slider:before {
         }
 a.account-card { text-decoration: none; display: block; }
 .account-card[role="button"] { cursor: pointer; }
-.account-card--danger { border-color: rgba(239, 68, 68, 0.2); }
-.account-card--warning { border-color: rgba(245, 158, 11, 0.3); }
-.account-icon--cyan { background: rgba(0, 212, 255, 0.12); }
+.account-card--danger { border-color: color-mix(in srgb, var(--danger) 20%, transparent); }
+.account-card--warning { border-color: color-mix(in srgb, var(--warning) 30%, transparent); }
+.account-icon--cyan { background: color-mix(in srgb, var(--accent-primary) 12%, transparent); }
 .account-icon--cyan i { color: var(--accent-primary); }
-.account-icon--green { background: rgba(16, 185, 129, 0.15); }
-.account-icon--green i { color: #10b981; }
-.account-icon--purple { background: rgba(124, 58, 237, 0.15); }
-.account-icon--purple i { color: #a78bfa; }
-.account-icon--amber { background: rgba(245, 158, 11, 0.15); }
-.account-icon--amber i { color: #f59e0b; }
-.account-icon--red { background: rgba(239, 68, 68, 0.15); }
-.account-icon--red i { color: #ef4444; }
-.account-title--green { color: #10b981; }
-.account-title--red { color: #ef4444; }
+.account-icon--green { background: color-mix(in srgb, var(--success) 15%, transparent); }
+.account-icon--green i { color: var(--success); }
+.account-icon--purple { background: color-mix(in srgb, var(--accent-secondary) 15%, transparent); }
+.account-icon--purple i { color: var(--accent-soft); }
+.account-icon--amber { background: color-mix(in srgb, var(--warning) 15%, transparent); }
+.account-icon--amber i { color: var(--warning); }
+.account-icon--red { background: color-mix(in srgb, var(--danger) 15%, transparent); }
+.account-icon--red i { color: var(--danger); }
+.account-title--green { color: var(--success); }
+.account-title--red { color: var(--danger); }
 .save-indicator {
-            font-size: 0.78rem;
-            color: #10b981;
+            font-size: var(--fs-sm);
+            color: var(--success);
             opacity: 0;
             transition: opacity 0.4s;
             display: inline-flex;
@@ -663,20 +677,20 @@ a.account-card { text-decoration: none; display: block; }
         }
 .section-divider-row .section-title { border-bottom: none; padding-bottom: 0; }
 .threshold-display {
-            font-size: 1.1rem;
+            font-size: var(--fs-lg);
             font-weight: 600;
             color: var(--accent-primary);
             min-width: 44px;
             text-align: right;
         }
-.text-muted-xs { color: var(--text-muted); font-size: 0.78rem; }
+.text-muted-xs { color: var(--text-muted); font-size: var(--fs-sm); }
 
 /* Active nav pill keeps a visible focus ring (specificity beats .active outline:none) */
 .settings-nav .nav-link.active:focus-visible,
 .tools-nav .nav-link.active:focus-visible {
     outline: 2px solid var(--accent-primary) !important;
     outline-offset: 2px;
-    box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25) !important;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-primary) 25%, transparent) !important;
 }
 .pref-range:focus-visible {
     outline: 2px solid var(--accent-primary);

@@ -98,7 +98,7 @@ export async function loadLlmUsage(): Promise<void> {
       .sort(([, a], [, b]) => (b.calls ?? 0) - (a.calls ?? 0))
       .map(
         ([model, entry]) =>
-          `<div class="d-flex justify-content-between gap-3">` +
+          `<div class="llm-usage-row d-flex justify-content-between gap-3">` +
           `<span>${escapeHtml(model)}</span>` +
           `<span class="text-muted">${fmt(entry.calls)} calls · ${fmt(entry.input_tokens)} in · ${fmt(entry.output_tokens)} out` +
           (entry.cached_tokens ? ` · ${fmt(entry.cached_tokens)} cached` : '') +
@@ -107,7 +107,7 @@ export async function loadLlmUsage(): Promise<void> {
       .join('');
     const cached = fmt(data.total_cached_tokens);
     body.innerHTML =
-      `<div class="mb-2"><strong>${fmt(data.total_calls)}</strong> calls · ` +
+      `<div class="llm-usage-stats mb-2"><strong>${fmt(data.total_calls)}</strong> calls · ` +
       `<strong>${fmt(data.total_input_tokens)}</strong> input tokens · ` +
       `<strong>${fmt(data.total_output_tokens)}</strong> output tokens` +
       (Number(data.total_cached_tokens) > 0 ? ` · <strong>${cached}</strong> cached tokens` : '') +

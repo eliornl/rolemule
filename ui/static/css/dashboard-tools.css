@@ -23,7 +23,7 @@ body {
             align-items: center;
             justify-content: center;
             color: white;
-            font-size: 1rem;
+            font-size: var(--fs-base);
             overflow: hidden;
             padding: 0;
         }
@@ -34,7 +34,7 @@ body {
             object-fit: cover;
         }
 .brand-text {
-            font-size: 1.2rem;
+            font-size: var(--fs-xl);
             font-weight: 700;
             color: var(--text-primary);
         }
@@ -81,7 +81,7 @@ body {
         }
 .tools-nav .nav-link {
             color: var(--text-secondary);
-            border-radius: 8px;
+            border-radius: var(--radius-sm);
             margin: 0 0.25rem;
             padding: 0.6rem 1rem;
             transition: all 0.2s ease;
@@ -102,7 +102,7 @@ body {
 .tools-nav .nav-link:focus-visible {
             outline: 2px solid var(--accent-primary) !important;
             outline-offset: 2px;
-            box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25) !important;
+            box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-primary) 25%, transparent) !important;
         }
 .tools-nav .nav-link.active {
             background: var(--accent-gradient);
@@ -156,7 +156,7 @@ body {
 .form-control:focus, .form-select:focus {
             background-color: var(--bg-secondary);
             border-color: var(--accent-primary);
-            box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
             color: var(--text-primary);
         }
 .form-control::placeholder {
@@ -199,18 +199,17 @@ body {
 .alert {
             border-radius: var(--radius-md);
             border: none;
-            padding: 1rem 1.5rem;
         }
 .alert-success {
-            background: rgba(16, 185, 129, 0.1);
+            background: color-mix(in srgb, var(--success) 10%, transparent);
             color: var(--success);
         }
 .alert-danger {
-            background: rgba(239, 68, 68, 0.1);
+            background: color-mix(in srgb, var(--danger) 10%, transparent);
             color: var(--danger);
         }
 .alert-warning {
-            background: rgba(245, 158, 11, 0.1);
+            background: color-mix(in srgb, var(--warning) 10%, transparent);
             color: var(--warning);
         }
 .alert-info {
@@ -232,8 +231,8 @@ body {
             align-items: center;
         }
 .copy-btn {
-            padding: 0.25rem 0.75rem;
-            font-size: 0.85rem;
+            padding: 0.375rem 0.75rem;
+            font-size: var(--fs-sm);
         }
 .loading-overlay {
             display: none;
@@ -265,12 +264,12 @@ body {
             border-width: 2.5px;
         }
 .loading-content p {
-            font-size: 0.9rem;
+            font-size: var(--fs-md);
             color: var(--text-secondary);
             margin: 0;
         }
 .encouragement-box {
-            background: linear-gradient(135deg, rgba(0, 212, 255, 0.1), rgba(139, 92, 246, 0.1));
+            background: linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 10%, transparent), rgba(139, 92, 246, 0.1));
             border: 1px solid var(--border-accent);
             border-radius: var(--radius-lg);
             padding: 1.5rem;
@@ -285,13 +284,13 @@ body {
             margin: 0;
         }
 .rejection-summary {
-            background: rgba(0, 212, 255, 0.07);
+            background: color-mix(in srgb, var(--accent-primary) 7%, transparent);
             border-left: 3px solid var(--accent-primary);
             border-radius: 0 var(--radius-md) var(--radius-md) 0;
             padding: 1rem 1.25rem;
             color: var(--text-primary);
             line-height: 1.65;
-            font-size: 0.925rem;
+            font-size: var(--fs-md);
         }
 .rejection-item {
             display: flex;
@@ -301,7 +300,7 @@ body {
             border-bottom: 1px solid var(--border-color);
             color: var(--text-secondary);
             line-height: 1.55;
-            font-size: 0.9rem;
+            font-size: var(--fs-md);
         }
 .rejection-item:last-child { border-bottom: none; }
 .rejection-item-icon {
@@ -309,44 +308,44 @@ body {
             flex-shrink: 0;
             margin-top: 2px;
             color: var(--accent-primary);
-            font-size: 0.8rem;
+            font-size: var(--fs-sm);
         }
 .rejection-positive-card {
-            background: rgba(16, 185, 129, 0.08);
-            border: 1px solid rgba(16, 185, 129, 0.2);
+            background: color-mix(in srgb, var(--success) 8%, transparent);
+            border: 1px solid color-mix(in srgb, var(--success) 20%, transparent);
             border-radius: var(--radius-md);
             padding: 0.65rem 1rem;
-            color: #6ee7b7;
+            color: var(--success);
             margin-bottom: 0.5rem;
             display: flex;
             align-items: flex-start;
             gap: 0.6rem;
-            font-size: 0.9rem;
+            font-size: var(--fs-md);
             line-height: 1.5;
         }
-.rejection-positive-card i { flex-shrink: 0; margin-top: 2px; font-size: 0.8rem; }
+.rejection-positive-card i { flex-shrink: 0; margin-top: 2px; font-size: var(--fs-sm); }
 .encouragement-header {
             color: var(--accent-primary);
             font-weight: 600;
             margin-bottom: 0.5rem;
-            font-size: 0.95rem;
+            font-size: var(--fs-md);
         }
 .encouragement-box { margin-top: 0; }
 .comp-recommendation-card {
-            background: linear-gradient(135deg, rgba(0,212,255,0.07), rgba(139,92,246,0.07));
+            background: linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 7%, transparent), rgba(139,92,246,0.07));
             border: 1px solid var(--border-accent);
             border-radius: var(--radius-lg);
             padding: 1.25rem 1.4rem;
         }
 .comp-recommendation-label {
-            font-size: 0.72rem;
+            font-size: var(--fs-xs);
             text-transform: uppercase;
             letter-spacing: 0.08em;
             color: var(--text-muted);
             margin-bottom: 0.3rem;
         }
 .comp-recommendation-value {
-            font-size: 1.15rem;
+            font-size: var(--fs-lg);
             font-weight: 700;
             color: var(--accent-primary);
             margin-bottom: 0.6rem;
@@ -360,15 +359,15 @@ body {
             align-items: center;
             padding: 0.15rem 0.55rem;
             border-radius: var(--radius-full);
-            font-size: 0.68rem;
+            font-size: var(--fs-micro);
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.05em;
         }
-.comp-confidence-badge--high { background: rgba(16,185,129,0.15); color: #6ee7b7; }
-.comp-confidence-badge--medium { background: rgba(245,158,11,0.15);  color: #fcd34d; }
-.comp-confidence-badge--low { background: rgba(239,68,68,0.15);   color: #fca5a5; }
-.comp-recommendation-text { color: var(--text-secondary); font-size: 0.9rem; line-height: 1.65; }
+.comp-confidence-badge--high { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+.comp-confidence-badge--medium { background: color-mix(in srgb, var(--warning) 15%, transparent);  color: var(--warning); }
+.comp-confidence-badge--low { background: color-mix(in srgb, var(--danger) 15%, transparent);   color: var(--danger); }
+.comp-recommendation-text { color: var(--text-secondary); font-size: var(--fs-md); line-height: 1.65; }
 .comparison-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
@@ -380,35 +379,35 @@ body {
             border-radius: var(--radius-lg);
             overflow: hidden;
         }
-.comp-job-card--recommended { border-color: var(--accent-primary); box-shadow: 0 0 0 1px rgba(0,212,255,0.15); }
-.comp-job-score-badge { background: var(--accent-gradient); color: white; font-weight: 700; font-size: 0.78rem; padding: 0.2rem 0.55rem; border-radius: var(--radius-full); white-space: nowrap; }
+.comp-job-card--recommended { border-color: var(--accent-primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-primary) 15%, transparent); }
+.comp-job-score-badge { background: var(--accent-gradient); color: white; font-weight: 700; font-size: var(--fs-sm); padding: 0.2rem 0.55rem; border-radius: var(--radius-full); white-space: nowrap; }
 .comp-job-body { padding: 1rem; }
-.comp-job-title-text { font-size: 0.95rem; font-weight: 600; color: var(--accent-primary); margin-bottom: 0.2rem; line-height: 1.3; }
-.comp-pros-header { color: #34d399; font-size: 0.78rem; font-weight: 700; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.35rem; }
-.comp-cons-header { color: #f87171; font-size: 0.78rem; font-weight: 700; margin-bottom: 0.35rem; margin-top: 0.65rem; display: flex; align-items: center; gap: 0.35rem; }
+.comp-job-title-text { font-size: var(--fs-md); font-weight: 600; color: var(--accent-primary); margin-bottom: 0.2rem; line-height: 1.3; }
+.comp-pros-header { color: var(--success); font-size: var(--fs-sm); font-weight: 700; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.35rem; }
+.comp-cons-header { color: var(--danger); font-size: var(--fs-sm); font-weight: 700; margin-bottom: 0.35rem; margin-top: 0.65rem; display: flex; align-items: center; gap: 0.35rem; }
 .comp-job-list { list-style: none; padding: 0; margin: 0; }
-.comp-job-list li { color: var(--text-secondary); font-size: 0.83rem; padding: 0.18rem 0 0.18rem 1rem; position: relative; line-height: 1.45; }
+.comp-job-list li { color: var(--text-secondary); font-size: var(--fs-sm); padding: 0.18rem 0 0.18rem 1rem; position: relative; line-height: 1.45; }
 .comp-job-list li::before { content: '•'; position: absolute; left: 0; color: var(--text-muted); }
-.comp-ideal-for { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color); font-size: 0.78rem; color: var(--text-muted); font-style: italic; line-height: 1.4; }
+.comp-ideal-for { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color); font-size: var(--fs-sm); color: var(--text-muted); font-style: italic; line-height: 1.4; }
 .decision-factor-row { display: flex; align-items: flex-start; gap: 0.85rem; padding: 0.6rem 0; border-bottom: 1px solid var(--border-color); }
 .decision-factor-row:last-child { border-bottom: none; }
 .decision-factor-left { display: flex; flex-direction: column; gap: 0.3rem; min-width: 140px; flex-shrink: 0; }
-.decision-factor-name { font-size: 0.85rem; font-weight: 600; color: var(--text-primary); }
-.decision-factor-winner { font-size: 0.78rem; color: var(--accent-primary); font-weight: 600; }
-.decision-factor-importance { font-size: 0.68rem; padding: 0.1rem 0.45rem; border-radius: var(--radius-full); font-weight: 700; text-transform: uppercase; align-self: flex-start; }
-.decision-factor-importance--high { background: rgba(239,68,68,0.15);   color: #fca5a5; }
-.decision-factor-importance--medium { background: rgba(245,158,11,0.15);  color: #fcd34d; }
+.decision-factor-name { font-size: var(--fs-sm); font-weight: 600; color: var(--text-primary); }
+.decision-factor-winner { font-size: var(--fs-sm); color: var(--accent-primary); font-weight: 600; }
+.decision-factor-importance { font-size: var(--fs-micro); padding: 0.1rem 0.45rem; border-radius: var(--radius-full); font-weight: 700; text-transform: uppercase; align-self: flex-start; }
+.decision-factor-importance--high { background: color-mix(in srgb, var(--danger) 15%, transparent);   color: var(--danger); }
+.decision-factor-importance--medium { background: color-mix(in srgb, var(--warning) 15%, transparent);  color: var(--warning); }
 .decision-factor-importance--low { background: rgba(107,114,128,0.2);  color: var(--text-muted); }
-.decision-factor-explanation { font-size: 0.85rem; color: var(--text-secondary); line-height: 1.55; }
+.decision-factor-explanation { font-size: var(--fs-sm); color: var(--text-secondary); line-height: 1.55; }
 .char-counter {
-            font-size: 0.72rem;
+            font-size: var(--fs-xs);
             color: var(--text-muted);
             text-align: right;
             margin-top: 4px;
             transition: color 0.2s;
         }
-.char-counter.char-near-limit { color: #f59e0b; }
-.char-counter.char-at-limit { color: #ef4444; font-weight: 600; }
+.char-counter.char-near-limit { color: var(--warning); }
+.char-counter.char-at-limit { color: var(--danger); font-weight: 600; }
 .salary-output-card {
             padding: 0;
             overflow: hidden;
@@ -417,14 +416,13 @@ body {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 1rem 1.5rem;
             border-bottom: 1px solid var(--border-color);
         }
 .salary-output-title {
             display: flex;
             align-items: center;
             gap: 0.5rem;
-            font-size: 1rem;
+            font-size: var(--fs-base);
             font-weight: 600;
             color: var(--text-primary);
         }
@@ -442,7 +440,7 @@ body {
             display: flex;
             align-items: center;
             gap: 0.5rem;
-            font-size: 0.8rem;
+            font-size: var(--fs-sm);
             font-weight: 700;
             color: var(--text-primary);
             margin-bottom: 1rem;
@@ -453,10 +451,10 @@ body {
         }
 .salary-section-title i {
             color: var(--accent-primary);
-            font-size: 0.8rem;
+            font-size: var(--fs-sm);
         }
-.salary-section-title.dos-title i { color: #10b981; }
-.salary-section-title.donts-title i { color: #ef4444; }
+.salary-section-title.dos-title i { color: var(--success); }
+.salary-section-title.donts-title i { color: var(--danger); }
 .salary-market-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -469,11 +467,11 @@ body {
             padding: 0.875rem 1rem;
         }
 .salary-stat-card--highlight {
-            background: linear-gradient(135deg, rgba(0, 212, 255, 0.07), rgba(124, 58, 237, 0.07));
-            border-color: rgba(0, 212, 255, 0.3);
+            background: linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 7%, transparent), color-mix(in srgb, var(--accent-secondary) 7%, transparent));
+            border-color: color-mix(in srgb, var(--accent-primary) 30%, transparent);
         }
 .salary-stat-label {
-            font-size: 0.68rem;
+            font-size: var(--fs-micro);
             text-transform: uppercase;
             letter-spacing: 0.05em;
             color: var(--text-muted);
@@ -484,15 +482,15 @@ body {
         }
 .salary-stat-label i {
             color: var(--accent-primary);
-            font-size: 0.62rem;
+            font-size: var(--fs-micro);
         }
 .salary-stat-value {
-            font-size: 0.85rem;
+            font-size: var(--fs-sm);
             color: var(--text-secondary);
             line-height: 1.5;
         }
 .salary-stat-target {
-            font-size: 1.05rem;
+            font-size: var(--fs-base);
             font-weight: 700;
             color: var(--accent-primary);
         }
@@ -503,7 +501,7 @@ body {
             padding: 1.25rem;
         }
 .salary-strategy-text {
-            font-size: 0.88rem;
+            font-size: var(--fs-sm);
             color: var(--text-secondary);
             line-height: 1.65;
             margin: 0 0 1rem 0;
@@ -514,21 +512,21 @@ body {
             gap: 0.35rem;
             padding: 0.3rem 0.85rem;
             border-radius: var(--radius-full);
-            font-size: 0.7rem;
+            font-size: var(--fs-micro);
             font-weight: 600;
             letter-spacing: 0.04em;
         }
 .salary-confidence-badge--high {
-            background: rgba(16, 185, 129, 0.15);
-            color: #10b981;
+            background: color-mix(in srgb, var(--success) 15%, transparent);
+            color: var(--success);
         }
 .salary-confidence-badge--medium {
-            background: rgba(245, 158, 11, 0.15);
-            color: #f59e0b;
+            background: color-mix(in srgb, var(--warning) 15%, transparent);
+            color: var(--warning);
         }
 .salary-confidence-badge--low {
-            background: rgba(239, 68, 68, 0.15);
-            color: #ef4444;
+            background: color-mix(in srgb, var(--danger) 15%, transparent);
+            color: var(--danger);
         }
 .salary-script-section {
             background: var(--bg-tertiary);
@@ -541,7 +539,7 @@ body {
             margin-bottom: 0;
         }
 .salary-script-label {
-            font-size: 0.72rem;
+            font-size: var(--fs-xs);
             font-weight: 700;
             color: var(--accent-primary);
             text-transform: uppercase;
@@ -552,14 +550,14 @@ body {
             gap: 0.4rem;
         }
 .salary-script-text {
-            font-size: 0.88rem;
+            font-size: var(--fs-sm);
             color: var(--text-secondary);
             line-height: 1.7;
         }
 .pushback-card {
             background: var(--bg-tertiary);
             border: 1px solid var(--border-color);
-            border-left: 3px solid #f59e0b;
+            border-left: 3px solid var(--warning);
             border-radius: var(--radius-md);
             padding: 1rem 1.25rem;
             margin-bottom: 0.75rem;
@@ -568,14 +566,14 @@ body {
             margin-bottom: 0;
         }
 .pushback-scenario {
-            font-size: 0.85rem;
+            font-size: var(--fs-sm);
             font-weight: 600;
-            color: #f59e0b;
+            color: var(--warning);
             margin-bottom: 0.5rem;
             font-style: italic;
         }
 .pushback-response {
-            font-size: 0.85rem;
+            font-size: var(--fs-sm);
             color: var(--text-secondary);
             line-height: 1.6;
         }
@@ -604,22 +602,22 @@ body {
             width: 32px;
             height: 32px;
             border-radius: var(--radius-md);
-            background: rgba(0, 212, 255, 0.1);
+            background: color-mix(in srgb, var(--accent-primary) 10%, transparent);
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
             color: var(--accent-primary);
-            font-size: 0.8rem;
+            font-size: var(--fs-sm);
         }
 .alt-ask-info { min-width: 0; }
 .alt-ask-name {
-            font-size: 0.88rem;
+            font-size: var(--fs-sm);
             font-weight: 600;
             color: var(--text-primary);
         }
 .alt-ask-value {
-            font-size: 0.76rem;
+            font-size: var(--fs-xs);
             color: var(--text-muted);
             margin-top: 0.1rem;
         }
@@ -628,14 +626,14 @@ body {
             align-items: center;
             padding: 0.25rem 0.65rem;
             border-radius: var(--radius-full);
-            font-size: 0.7rem;
+            font-size: var(--fs-micro);
             font-weight: 600;
             white-space: nowrap;
             flex-shrink: 0;
         }
-.alt-ask-likelihood--high { background: rgba(16, 185, 129, 0.15); color: #10b981; }
-.alt-ask-likelihood--medium { background: rgba(245, 158, 11, 0.15); color: #f59e0b; }
-.alt-ask-likelihood--low { background: rgba(239, 68, 68, 0.15);  color: #ef4444; }
+.alt-ask-likelihood--high { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+.alt-ask-likelihood--medium { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning); }
+.alt-ask-likelihood--low { background: color-mix(in srgb, var(--danger) 15%, transparent);  color: var(--danger); }
 .dos-donts-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -647,7 +645,7 @@ body {
             gap: 0.65rem;
             padding: 0.6rem 0;
             border-bottom: 1px solid var(--border-color);
-            font-size: 0.85rem;
+            font-size: var(--fs-sm);
             color: var(--text-secondary);
             line-height: 1.5;
         }
@@ -655,12 +653,12 @@ body {
             border-bottom: none;
             padding-bottom: 0;
         }
-.dos-item i { color: #10b981; margin-top: 0.2rem; flex-shrink: 0; }
-.dont-item i { color: #ef4444; margin-top: 0.2rem; flex-shrink: 0; }
+.dos-item i { color: var(--success); margin-top: 0.2rem; flex-shrink: 0; }
+.dont-item i { color: var(--danger); margin-top: 0.2rem; flex-shrink: 0; }
 .walk-away-card {
-            background: linear-gradient(135deg, rgba(245, 158, 11, 0.08), rgba(239, 68, 68, 0.05));
-            border: 1px solid rgba(245, 158, 11, 0.3);
-            border-left: 4px solid #f59e0b;
+            background: linear-gradient(135deg, color-mix(in srgb, var(--warning) 8%, transparent), color-mix(in srgb, var(--danger) 5%, transparent));
+            border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+            border-left: 4px solid var(--warning);
             border-radius: var(--radius-md);
             padding: 1.25rem 1.5rem;
         }
@@ -669,12 +667,12 @@ body {
             align-items: center;
             gap: 0.5rem;
             font-weight: 600;
-            color: #f59e0b;
-            font-size: 0.9rem;
+            color: var(--warning);
+            font-size: var(--fs-md);
             margin-bottom: 0.6rem;
         }
 .walk-away-text {
-            font-size: 0.88rem;
+            font-size: var(--fs-sm);
             color: var(--text-secondary);
             line-height: 1.65;
         }
@@ -688,7 +686,7 @@ body {
             border-left: 3px solid var(--accent-primary);
             border-radius: var(--radius-md);
             padding: 0.875rem 1.25rem;
-            font-size: 0.9rem;
+            font-size: var(--fs-md);
             font-weight: 600;
             color: var(--accent-primary);
         }
@@ -698,7 +696,7 @@ body {
             border-radius: var(--radius-md);
             padding: 1.5rem;
             white-space: pre-wrap;
-            font-size: 0.88rem;
+            font-size: var(--fs-sm);
             line-height: 1.85;
             color: var(--text-secondary);
         }
@@ -720,7 +718,7 @@ body {
             display: flex;
             align-items: center;
             gap: 0.4rem;
-            font-size: 0.68rem;
+            font-size: var(--fs-micro);
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.05em;
@@ -729,10 +727,10 @@ body {
         }
 .followup-meta-label i {
             color: var(--accent-primary);
-            font-size: 0.62rem;
+            font-size: var(--fs-micro);
         }
 .followup-meta-text {
-            font-size: 0.85rem;
+            font-size: var(--fs-sm);
             color: var(--text-secondary);
             line-height: 1.6;
         }
@@ -760,14 +758,14 @@ body {
                 white-space: nowrap;
                 margin: 0 0.2rem;
                 padding: 0.5rem 0.65rem;
-                font-size: 0.8rem;
+                font-size: var(--fs-sm);
             }
 .tools-nav .nav-link span {
                 display: none;
             }}
 @media (max-width: 480px) {.tools-nav .nav-link {
                 padding: 0.45rem 0.55rem;
-                font-size: 0.75rem;
+                font-size: var(--fs-xs);
             }}
 .salary-output-header--borderless {
             border: none;
@@ -780,7 +778,7 @@ body {
             margin-bottom: 0;
         }
 .followup-meta-card--highlight {
-            background: rgba(0, 212, 255, 0.07);
+            background: color-mix(in srgb, var(--accent-primary) 7%, transparent);
             border: 1px solid var(--border-accent);
             border-radius: var(--radius-md);
             padding: 0.85rem 1rem;
@@ -795,9 +793,9 @@ body {
         }
 .comp-scores-row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.5rem; }
 .comp-score-chip {
-    font-size: 0.78rem;
+    font-size: var(--fs-sm);
     padding: 0.15rem 0.5rem;
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     background: var(--bg-tertiary, rgba(255,255,255,0.06));
     color: var(--text-secondary);
 }
@@ -809,7 +807,7 @@ body {
 .tools-nav .nav-link.active:focus-visible {
     outline: 2px solid var(--accent-primary) !important;
     outline-offset: 2px;
-    box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25) !important;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-primary) 25%, transparent) !important;
 }
 .pref-range:focus-visible {
     outline: 2px solid var(--accent-primary);

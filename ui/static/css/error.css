@@ -10,7 +10,7 @@
             max-width: 600px;
         }
         .error-code {
-            font-size: 8rem;
+            font-size: var(--fs-display);
             font-weight: 800;
             background: var(--accent-gradient);
             -webkit-background-clip: text;
@@ -20,20 +20,33 @@
             margin-bottom: 1rem;
         }
         .error-title {
-            font-size: 2rem;
+            font-size: var(--fs-3xl);
             font-weight: 600;
             color: var(--text-primary);
             margin-bottom: 1rem;
         }
         .error-message {
-            font-size: 1.1rem;
+            font-size: var(--fs-lg);
             color: var(--text-secondary);
             margin-bottom: 2rem;
         }
         .error-illustration {
-            font-size: 6rem;
-            margin-bottom: 2rem;
-            opacity: 0.8;
+            width: 6rem;
+            height: 6rem;
+            margin: 0 auto 2rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--bg-card);
+            border: 1px solid var(--border-accent);
+            border-radius: var(--radius-lg);
+            color: var(--accent-primary);
+        }
+        .error-illustration i {
+            font-size: var(--fs-4xl);
+        }
+        .error-code--danger {
+            background: linear-gradient(135deg, var(--danger) 0%, var(--danger-deep) 100%);
         }
         .error-actions {
             display: flex;
@@ -48,7 +61,7 @@
         }
         .error-suggestions h4 {
             color: var(--text-primary);
-            font-size: 1rem;
+            font-size: var(--fs-base);
             margin-bottom: 1rem;
         }
         .error-suggestions ul {

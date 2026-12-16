@@ -33,9 +33,9 @@
     top: 0;
     z-index: 10000;
     background: var(--accent-primary);
-    color: #0a0a0f;
+    color: var(--bg-primary);
     padding: 0.5rem 1rem;
-    border-radius: 0 0 8px 0;
+    border-radius: 0 0 var(--radius-sm) 0;
     font-weight: 600;
 }
 .skip-link:focus {
@@ -47,16 +47,16 @@
     right: 20px;
     max-width: min(420px, calc(100vw - 2rem));
     line-height: 1.5;
-    color: #fff;
+    color: var(--text-primary);
     padding: 0.75rem 1.25rem;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     z-index: 9999;
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     animation: slideIn 0.3s ease;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
-.app-toast--success { background: #047857; }
-.app-toast--error { background: #b91c1c; }
+.app-toast--success { background: var(--success); }
+.app-toast--error { background: var(--danger-deep); }
 .mt-05 { margin-top: 0.5rem; }
 .mt-075 { margin-top: 0.75rem; }
 .mt-10 { margin-top: 1rem; }
@@ -64,17 +64,17 @@
 .iv-logistics-gap { margin: 0.75rem 0 0.35rem; }
 .impact-wrap { display: flex; align-items: center; flex-shrink: 0; }
 .accent-link { color: var(--accent-primary); }
-.text-muted-sm { color: var(--text-muted); font-size: 0.875rem; }
+.text-muted-sm { color: var(--text-muted); font-size: var(--fs-sm); }
 .comp-head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.75rem; }
 .comp-job-title-text.comp-job-title-text { margin: 0; }
-.comp-company-sub { font-weight: 400; font-size: 0.82rem; color: var(--text-muted); }
+.comp-company-sub { font-weight: 400; font-size: var(--fs-sm); color: var(--text-muted); }
 .comp-score-badge-shrink { flex-shrink: 0; }
-.iv-cat-behavioral { background: #667eea22; color: #667eea; }
-.iv-cat-technical { background: #f093fb22; color: #f093fb; }
-.iv-cat-role-specific { background: #4facfe22; color: #4facfe; }
-.iv-cat-company-specific { background: #43e97b22; color: #43e97b; }
-.iv-cat-situational { background: #fda08522; color: #fda085; }
-.iv-cat-default { background: #8b8fa822; color: #8b8fa8; }
+.iv-cat-behavioral { background: color-mix(in srgb, var(--cat-behavioral) 13%, transparent); color: var(--cat-behavioral); }
+.iv-cat-technical { background: color-mix(in srgb, var(--cat-technical) 13%, transparent); color: var(--cat-technical); }
+.iv-cat-role-specific { background: color-mix(in srgb, var(--cat-role) 13%, transparent); color: var(--cat-role); }
+.iv-cat-company-specific { background: color-mix(in srgb, var(--cat-company) 13%, transparent); color: var(--cat-company); }
+.iv-cat-situational { background: color-mix(in srgb, var(--cat-situational) 13%, transparent); color: var(--cat-situational); }
+.iv-cat-default { background: color-mix(in srgb, var(--cat-default) 13%, transparent); color: var(--cat-default); }
 .interview-regen-wrap {
     margin-top: 1.5rem;
     padding-top: 1rem;
@@ -101,7 +101,7 @@
     overflow: hidden;
 }
 .brand-text {
-    font-size: 1.2rem;
+    font-size: var(--fs-xl);
     font-weight: 700;
     color: var(--text-primary);
 }
@@ -132,7 +132,7 @@
 .form-control:focus {
     background: var(--bg-secondary);
     border-color: var(--accent-primary);
-    box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
     color: var(--text-primary);
     outline: none;
 }
@@ -173,17 +173,17 @@
     margin-bottom: 1rem;
 }
 .alert-success {
-    background: rgba(16, 185, 129, 0.1);
+    background: color-mix(in srgb, var(--success) 10%, transparent);
     border-left: 4px solid var(--success);
     color: var(--success);
 }
 .alert-danger {
-    background: rgba(239, 68, 68, 0.1);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
     border-left: 4px solid var(--danger);
     color: var(--danger);
 }
 .alert-warning {
-    background: rgba(245, 158, 11, 0.1);
+    background: color-mix(in srgb, var(--warning) 10%, transparent);
     border-left: 4px solid var(--warning);
     color: var(--warning);
 }
@@ -191,6 +191,38 @@
     background: rgba(59, 130, 246, 0.1);
     border-left: 4px solid var(--info);
     color: var(--info);
+}
+.btn-outline-danger {
+    border: 1px solid var(--danger);
+    color: var(--danger);
+    background: transparent;
+    font-weight: 500;
+}
+.btn-outline-danger:hover,
+.btn-outline-danger:focus {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    border-color: var(--danger);
+    color: var(--danger);
+}
+.btn-outline-secondary {
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    background: transparent;
+    font-weight: 500;
+}
+.btn-outline-secondary:hover,
+.btn-outline-secondary:focus {
+    background: var(--bg-card-hover);
+    border-color: var(--border-color);
+    color: var(--text-primary);
+}
+.badge.bg-success {
+    background: var(--success) !important;
+    color: var(--text-primary);
+}
+.badge.bg-secondary {
+    background: var(--bg-tertiary) !important;
+    color: var(--text-secondary);
 }
 .table {
     background: var(--bg-card);
@@ -211,7 +243,7 @@
     color: var(--text-secondary);
 }
 .table tbody tr:hover {
-    background: rgba(0, 212, 255, 0.05);
+    background: color-mix(in srgb, var(--accent-primary) 5%, transparent);
 }
 .progress {
     height: 8px;
@@ -221,7 +253,7 @@
 }
 .progress-bar {
     
-    background: linear-gradient(135deg, #7c3aed 0%, #0369a1 100%);
+    background: var(--gradient-hero-alt);
     transition: width 0.6s ease;
 }
 .sidebar {
@@ -249,10 +281,10 @@
 .file-upload-area:hover,
 .file-upload-area.drag-over {
     border-color: var(--accent-primary);
-    background: rgba(0, 212, 255, 0.05);
+    background: color-mix(in srgb, var(--accent-primary) 5%, transparent);
 }
 .file-upload-icon {
-    font-size: 3rem;
+    font-size: var(--fs-5xl);
     color: var(--text-muted);
     margin-bottom: 1rem;
 }
@@ -362,7 +394,7 @@
     opacity: 1;
 }
 .notify-ready-sub {
-    font-size: 0.82rem;
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
     margin-top: 0.1rem;
 }
@@ -394,7 +426,7 @@
 .btn-primary:focus,
 .btn-primary:active,
 .btn-primary:focus-visible {
-    background: linear-gradient(135deg, #8b5cf6 0%, #075985 100%) !important;
+    background: var(--gradient-deep);
     border: none !important;
     box-shadow: var(--glow-accent) !important;
     transform: translateY(-1px);
@@ -416,7 +448,7 @@
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     font-family: var(--font-primary);
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     font-weight: 500;
     color: var(--text-secondary);
     background: transparent;
@@ -427,11 +459,11 @@
 .nav-back-btn:hover {
     border-color: var(--accent-primary);
     color: var(--accent-primary);
-    background: rgba(0, 212, 255, 0.08);
+    background: color-mix(in srgb, var(--accent-primary) 8%, transparent);
     text-decoration: none;
 }
 .nav-back-btn i {
-    font-size: 0.875rem;
+    font-size: var(--fs-sm);
 }
 .nav-badge-dot {
     display: inline-block;
@@ -510,7 +542,7 @@
     }}
 @media (max-width: 576px) {.nav-back-btn {
         padding: 0.4rem 0.75rem;
-        font-size: 0.8rem;
+        font-size: var(--fs-sm);
     }}
 .confirm-modal .modal-content {
     background: var(--bg-card);
@@ -535,7 +567,7 @@
 .confirm-modal-input:focus {
     outline: none;
     border-color: var(--accent-primary);
-    box-shadow: 0 0 0 3px rgba(0,212,255,0.15);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
 }
 .is-hidden { display: none; }
 .flex-1 { flex: 1; }
@@ -579,7 +611,7 @@
 .dash-filter-bar .search-input:focus {
     background: var(--bg-secondary);
     border-color: var(--accent-primary);
-    box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
     color: var(--text-primary);
     outline: none;
 }
@@ -597,7 +629,7 @@
 }
 .dash-filter-bar .filter-select-auto:focus {
     border-color: var(--accent-primary);
-    box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
     outline: none;
 }
 @media print {.navbar,

@@ -9,6 +9,7 @@
     --bg-primary: #0a0a0f;
     --bg-secondary: #0a0a0f;
     --bg-tertiary: #1a1a24;
+    --bg-section: #10101a;
     --bg-card: rgba(26, 26, 36, 0.8);
     --bg-card-hover: rgba(30, 30, 42, 0.9);
     
@@ -26,6 +27,28 @@
     --warning: #f59e0b;
     --danger: #ef4444;
     --info: #3b82f6;
+    --danger-deep: #dc2626;
+    --accent-soft: #a78bfa;
+    --violet-accent: #8b5cf6;
+
+    /* Interview category accents + decorative icon gradients */
+    --violet-deep: #764ba2;
+    --cat-behavioral: #667eea;
+    --cat-default: #8b8fa8;
+    --cat-technical: #f093fb;
+    --cat-role: #4facfe;
+    --cat-company: #43e97b;
+    --cat-situational: #fda085;
+    --gradient-deep: linear-gradient(135deg, #8b5cf6 0%, #075985 100%);
+    --gradient-hero-alt: linear-gradient(135deg, #7c3aed 0%, #0369a1 100%);
+    --accent-pink: #ec4899;
+    --dot-red: #ff5f56;
+    --dot-yellow: #ffbd2e;
+    --dot-green: #28c840;
+    --gradient-icon-concerns: linear-gradient(135deg, var(--accent-secondary), #f5576c);
+    --gradient-icon-ask: linear-gradient(135deg, var(--accent-primary), #00f2fe);
+    --gradient-icon-logistics: linear-gradient(135deg, #43e97b, #38f9d7);
+    --gradient-icon-process: linear-gradient(135deg, #a8edea, var(--accent-primary));
     
     --border-color: rgba(255, 255, 255, 0.1);
     --border-accent: rgba(0, 212, 255, 0.3);
@@ -41,8 +64,26 @@
     /* Typography */
     --font-primary: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
-    
+
+    /* Font-size scale (ratified: snap one-off sizes to the nearest step) */
+    --fs-micro: 0.65rem;
+    --fs-xs: 0.75rem;
+    --fs-sm: 0.85rem;
+    --fs-md: 0.9rem;
+    --fs-base: 1rem;
+    --fs-lg: 1.125rem;
+    --fs-xl: 1.25rem;
+    --fs-2xl: 1.5rem;
+    --fs-3xl: 2rem;
+    --fs-4xl: 2.5rem;
+    --fs-icon-lg: 4rem;
+    --fs-5xl: 3rem;
+    --fs-hero: clamp(2.5rem, 5vw, 3.5rem);
+    --fs-display-sm: clamp(2rem, 4vw, 2.75rem);
+    --fs-display: clamp(4.5rem, 14vw, 8rem);
+
     /* Spacing & Sizing */
+    --radius-xs: 4px;
     --radius-sm: 8px;
     --radius-md: 12px;
     --radius-lg: 16px;

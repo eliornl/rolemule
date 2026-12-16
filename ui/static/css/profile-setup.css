@@ -35,7 +35,7 @@ body {
 .setup-header h1 {
                 margin: 0;
                 font-weight: 700;
-                font-size: 1.75rem;
+                font-size: var(--fs-3xl);
             }
 .setup-header p {
                 margin: 0.5rem 0 0 0;
@@ -65,7 +65,7 @@ body {
                 display: flex;
                 flex-direction: column;
                 align-items: center;
-                font-size: 0.8rem;
+                font-size: var(--fs-sm);
                 color: var(--text-muted);
                 transition: color var(--transition-base);
             }
@@ -84,7 +84,7 @@ body {
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                font-size: 0.75rem;
+                font-size: var(--fs-xs);
                 font-weight: 600;
                 margin-bottom: 0.5rem;
                 transition: all var(--transition-base);
@@ -141,7 +141,7 @@ body {
             }
 .form-control:focus {
                 border-color: var(--accent-primary);
-                box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+                box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
                 background: var(--bg-secondary);
                 color: var(--text-primary);
             }
@@ -164,7 +164,7 @@ body {
             .form-floating > textarea:focus {
                 background-color: var(--bg-secondary) !important;
                 border-color: var(--accent-primary) !important;
-                box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+                box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
             }
 .form-floating > label {
                 color: var(--text-muted);
@@ -279,7 +279,7 @@ body {
             }
 .profile-month-field-select:focus {
                 border-color: var(--accent-primary) !important;
-                box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+                box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
             }
 .form-floating.profile-dd-floating.profile-dd-end-present-locked .profile-dd-toggle {
                 justify-content: flex-start;
@@ -327,12 +327,12 @@ body {
             }
 .form-floating.profile-dd-floating:focus-within .profile-dd-toggle.profile-month-field-select:not(:disabled) {
                 border-color: var(--accent-primary) !important;
-                box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+                box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
                 background-color: var(--bg-secondary) !important;
             }
 .form-floating.profile-dd-floating .profile-dd-toggle.profile-month-field-select:focus-visible {
                 border-color: var(--accent-primary) !important;
-                box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+                box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
             }
 .form-floating.profile-dd-floating.has-value .profile-dd-toggle .profile-dd-toggle-text {
                 color: var(--text-primary);
@@ -348,7 +348,7 @@ body {
                 margin-left: 0.25rem;
                 transform: scale(0.85) translateY(-0.1rem);
                 opacity: 1;
-                font-size: 0.9rem;
+                font-size: var(--fs-md);
                 pointer-events: none;
                 transform-origin: left top;
                 transition: all 0.2s ease;
@@ -380,13 +380,13 @@ button.profile-dd-toggle.profile-month-field-select:disabled {
                 overflow: hidden;
                 text-overflow: ellipsis;
                 font-weight: 400;
-                font-size: 1rem;
+                font-size: var(--fs-base);
             }
 .profile-dd-chevron {
                 flex-shrink: 0;
                 margin-left: 0.5rem;
                 opacity: 0.85;
-                font-size: 0.75rem;
+                font-size: var(--fs-xs);
                 color: var(--text-muted);
             }
 .profile-dd.profile-dd-open {
@@ -415,7 +415,7 @@ button.profile-dd-toggle.profile-month-field-select:disabled {
                 background: transparent;
                 color: var(--text-primary);
                 cursor: pointer;
-                font-size: 0.95rem;
+                font-size: var(--fs-md);
             }
 .profile-dd-option-inner {
                 display: flex;
@@ -437,7 +437,7 @@ button.profile-dd-toggle.profile-month-field-select:disabled {
                 flex-shrink: 0;
                 text-align: center;
                 color: var(--accent-primary);
-                font-size: 0.75rem;
+                font-size: var(--fs-xs);
             }
 .profile-dd-option[aria-selected="true"] .profile-dd-check {
                 visibility: visible;
@@ -466,7 +466,7 @@ button.profile-dd-toggle.profile-month-field-select:disabled {
                 margin-left: 0.25rem;
                 transform: scale(0.85) translateY(-0.1rem);
                 opacity: 1;
-                font-size: 0.9rem;
+                font-size: var(--fs-md);
             }
 .form-floating.profile-exp-job-desc-float.profile-exp-job-desc-scrolled > label {
                 opacity: 0 !important;
@@ -476,9 +476,9 @@ button.profile-dd-toggle.profile-month-field-select:disabled {
             .form-control:-webkit-autofill:hover,
             .form-control:-webkit-autofill:focus,
             .form-control:-webkit-autofill:active {
-                -webkit-box-shadow: 0 0 0 30px #0a0a0f inset !important;
-                -webkit-text-fill-color: #e8e6e3 !important;
-                caret-color: #e8e6e3 !important;
+                -webkit-box-shadow: 0 0 0 30px var(--bg-primary) inset !important;
+                -webkit-text-fill-color: var(--text-primary) !important;
+                caret-color: var(--text-primary) !important;
             }
 .form-control::placeholder {
                 color: transparent;
@@ -499,7 +499,7 @@ button.profile-dd-toggle.profile-month-field-select:disabled {
                 border-color: var(--accent-primary);
             }
 .form-check-input:focus {
-                box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+                box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
                 border-color: var(--accent-primary);
             }
 .form-check-label {
@@ -560,12 +560,12 @@ button.profile-dd-toggle.profile-month-field-select:disabled {
                 color: var(--danger);
                 background: none;
                 border: none;
-                font-size: 1.2rem;
+                font-size: var(--fs-xl);
                 cursor: pointer;
                 transition: var(--transition-base);
             }
 .remove-experience:hover {
-                color: #ff6b6b;
+                color: var(--danger);
             }
 button.remove-experience.profile-exp-trash-slot-placeholder {
                 visibility: hidden;
@@ -589,7 +589,7 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
             }
 .add-experience:hover {
                 border-color: var(--accent-primary);
-                background: rgba(0, 212, 255, 0.05);
+                background: color-mix(in srgb, var(--accent-primary) 5%, transparent);
             }
 .add-experience .text-muted {
                 color: var(--text-muted) !important;
@@ -601,11 +601,11 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
                 margin-top: 1rem;
             }
 .skill-tag {
-                background: rgba(0, 212, 255, 0.1);
-                border: 1px solid rgba(0, 212, 255, 0.2);
+                background: color-mix(in srgb, var(--accent-primary) 10%, transparent);
+                border: 1px solid color-mix(in srgb, var(--accent-primary) 20%, transparent);
                 border-radius: var(--radius-full);
-                padding: 0.4rem 1rem;
-                font-size: 0.875rem;
+                padding: 0.35rem 0.75rem;
+                font-size: var(--fs-xs);
                 display: flex;
                 align-items: center;
                 gap: 0.5rem;
@@ -616,7 +616,7 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
                 border: none;
                 color: var(--text-muted);
                 cursor: pointer;
-                font-size: 0.8rem;
+                font-size: var(--fs-sm);
                 transition: var(--transition-base);
             }
 .skill-remove:hover {
@@ -627,11 +627,11 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
                 border: none;
             }
 .alert-danger {
-                background: rgba(239, 68, 68, 0.1);
+                background: color-mix(in srgb, var(--danger) 10%, transparent);
                 color: var(--danger);
             }
 .alert-success {
-                background: rgba(16, 185, 129, 0.1);
+                background: color-mix(in srgb, var(--success) 10%, transparent);
                 color: var(--success);
             }
 @keyframes api-key-slide-in {
@@ -663,20 +663,20 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
                 width: 32px;
                 height: 32px;
                 border-radius: var(--radius-md);
-                background: rgba(0, 212, 255, 0.1);
+                background: color-mix(in srgb, var(--accent-primary) 10%, transparent);
                 color: var(--accent-primary);
                 flex-shrink: 0;
-                font-size: 0.85rem;
+                font-size: var(--fs-sm);
             }
 .api-key-prompt-title {
-                font-size: 0.9rem;
+                font-size: var(--fs-md);
                 font-weight: 600;
                 color: var(--text-primary);
                 margin: 0;
                 line-height: 1.3;
             }
 .api-key-prompt-subtitle {
-                font-size: 0.8rem;
+                font-size: var(--fs-sm);
                 color: var(--text-muted);
                 margin: 0;
                 line-height: 1.5;
@@ -696,7 +696,7 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
 .api-key-input-row .form-control {
                 flex: 1;
                 font-family: var(--font-mono);
-                font-size: 0.85rem;
+                font-size: var(--fs-sm);
                 letter-spacing: 0.02em;
                 
                 border: 1px solid var(--border-color);
@@ -704,20 +704,20 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
             }
 .api-key-input-row .form-control:focus {
                 border-color: var(--accent-primary);
-                box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.15);
+                box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
                 outline: none;
             }
 .api-key-prompt-success {
                 display: flex;
                 align-items: center;
                 gap: 0.5rem;
-                font-size: 0.85rem;
+                font-size: var(--fs-sm);
                 font-weight: 500;
                 color: var(--success);
             }
 .api-key-prompt-success.is-hidden { display: none; }
 .api-key-prompt-error {
-                font-size: 0.8rem;
+                font-size: var(--fs-sm);
                 color: var(--danger);
                 margin: 0;
             }
@@ -725,7 +725,7 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
 .file-upload-area {
                 border: 2px dashed var(--border-color);
                 border-radius: var(--radius-lg);
-                padding: 2rem;
+                padding: 3rem 2rem;
                 text-align: center;
                 cursor: pointer;
                 transition: all var(--transition-base);
@@ -733,18 +733,18 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
             }
 .file-upload-area:hover {
                 border-color: var(--accent-primary);
-                background: rgba(0, 212, 255, 0.05);
+                background: color-mix(in srgb, var(--accent-primary) 5%, transparent);
             }
 .file-upload-area.dragover {
                 border-color: var(--accent-primary);
-                background: rgba(0, 212, 255, 0.1);
+                background: color-mix(in srgb, var(--accent-primary) 10%, transparent);
             }
 .file-upload-area.uploading {
                 pointer-events: none;
                 opacity: 0.7;
             }
 .file-upload-area i {
-                font-size: 2.5rem;
+                font-size: var(--fs-4xl);
                 color: var(--text-muted);
                 margin-bottom: 1rem;
             }
@@ -753,7 +753,7 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
                 color: var(--text-secondary);
             }
 .file-upload-area .upload-hint {
-                font-size: 0.85rem;
+                font-size: var(--fs-sm);
                 color: var(--text-muted);
                 margin-top: 0.5rem;
             }
@@ -801,7 +801,7 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
                 align-items: center;
                 gap: 0.5rem;
                 margin-top: 0.5rem;
-                font-size: 0.9rem;
+                font-size: var(--fs-md);
             }
 .upload-status.success {
                 color: var(--success);
@@ -880,7 +880,7 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
                     flex-shrink: 0;
                     min-width: 56px;
                 }
-.step-label { font-size: 0.7rem; }}
+.step-label { font-size: var(--fs-micro); }}
 @media (max-width: 480px) {.step-content {
                     padding: 1rem;
                 }
@@ -892,7 +892,7 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
 
 /* Dropdown option focus (was invisible) */
 .profile-dd-option:focus-visible {
-    background: rgba(0, 212, 255, 0.18);
+    background: color-mix(in srgb, var(--accent-primary) 18%, transparent);
     outline: 2px solid var(--accent-primary);
     outline-offset: -2px;
 }

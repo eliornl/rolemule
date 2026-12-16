@@ -3,7 +3,7 @@
 {% block description %}Something went wrong on our end.{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{{ asset_url('css/landing.css') }}">
-<link rel="stylesheet" href="{{ asset_url('css/error-500.css') }}">
+<link rel="stylesheet" href="{{ asset_url('css/error.css') }}">
 {% endblock %}
 {% block body_attrs %} class="landing-page"{% endblock %}
 {% block content %}
@@ -11,9 +11,9 @@
     <div class="error-page" id="main-content" tabindex="-1" role="main" aria-label="Error">
         <div class="error-content">
             <div class="error-illustration">
-                ⚠️
+                <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
             </div>
-            <div class="error-code">500</div>
+            <div class="error-code error-code--danger">500</div>
             <h1 class="error-title">Something Went Wrong</h1>
             <p class="error-message">
                 Something went wrong. Please try again in a few moments. If the problem
