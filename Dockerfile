@@ -60,7 +60,11 @@ ENV PATH=/home/appuser/.local/bin:$PATH
 
 COPY --chown=appuser:appuser . .
 COPY --from=frontend-builder --chown=appuser:appuser /app/ui/static/dist ./ui/static/dist
-RUN chmod +x /app/docker-entrypoint.sh
+# Strip CR too: a Windows checkout (or a zip download, which ignores
+# .gitattributes) can ship CRLF, and `#!/bin/sh\r` fails to exec.
+RUN tr -d '\r' < /app/docker-entrypoint.sh > /tmp/docker-entrypoint.sh \
+    && mv /tmp/docker-entrypoint.sh /app/docker-entrypoint.sh \
+    && chmod +x /app/docker-entrypoint.sh
 
 USER appuser
 

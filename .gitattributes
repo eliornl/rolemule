@@ -1,0 +1,5 @@
+# Shell scripts run on Linux (Docker entrypoint, CI helpers): always LF,
+# even on a Windows checkout with core.autocrlf=true. CRLF in the shebang
+# (`#!/bin/sh\r`) makes the kernel look for a missing interpreter and the
+# container dies with "exec /app/docker-entrypoint.sh: no such file or directory".
+*.sh text eol=lf

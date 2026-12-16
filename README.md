@@ -158,7 +158,7 @@ make build-frontend    # rebuilds dist/ and updates manifest.json
 # Then Cmd+Shift+R in the browser (no server restart needed in dev mode)
 ```
 
-**Windows** — use `just setup && just start-local` instead of `make`.
+**Windows** — use `just setup && just start-local` instead of `make`. For Docker from a clone, `just start` works in a stock PowerShell session (no Git Bash needed); the `test`/`db-reset` recipes still need Git Bash or WSL2.
 
 ### Common make commands
 

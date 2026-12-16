@@ -174,6 +174,7 @@ Same zero-config behaviour; all data lands in `./data`.
 |---|---|
 | Port already in use | Stop the other process, or map a different host port: `-p 127.0.0.1:8080:8000`. |
 | Container exits immediately | `docker logs rolemule` — usually a read-only or wrongly-owned data volume (see below). |
+| `exec /app/docker-entrypoint.sh: no such file or directory` (Windows clone) | CRLF line endings in the script broke its shebang. Fixed in current builds (`.gitattributes` pins `*.sh` to LF; the Dockerfile strips CR) — rebuild with `docker compose build --no-cache app`, or convert the file to LF and rebuild. `just start` in PowerShell needs no Git Bash. |
 | Bind-mount permission errors on Linux | Use the named volume (default), or `mkdir -p data && sudo chown 1000:1000 data` for a `./data` bind mount. |
 | "Database schema version X is newer than this build" | Your data was written by a newer RoleMule. Update the image (`docker compose pull`) instead of downgrading. |
 | Lost `secrets.json` | Restore it from backup, or accept re-entering AI keys in Settings (logins also reset). |
