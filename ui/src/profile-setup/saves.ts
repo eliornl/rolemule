@@ -420,7 +420,10 @@ export async function saveCareerPreferences() {
         const response = await makeAuthenticatedApiCall("/profile/career-preferences", "PUT", data);
 
 
-        if (response && response.message === "Career preferences updated successfully") {
+        // makeAuthenticatedApiCall already throws on non-2xx; any 2xx
+        // response carrying a message counts as saved — don't brittle-match
+        // the backend's exact wording.
+        if (response && typeof response.message === "string") {
             return true;
         } else {
             console.error("Career preferences API returned unexpected response", response);

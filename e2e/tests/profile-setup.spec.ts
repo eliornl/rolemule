@@ -84,7 +84,8 @@ async function setupAuth(page: Page) {
     status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Saved' }),
   }));
   await page.route('**/api/v1/profile/career-preferences', (route) => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Saved' }),
+    // Mirror the real backend success message (api/profile.py).
+    status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Career preferences updated successfully' }),
   }));
   await page.route('**/api/v1/profile/complete', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Profile completed' }),
