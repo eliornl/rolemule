@@ -1,9 +1,10 @@
 """
-Resume Parser Utility - Extracts structured profile data from resumes using Gemini LLM.
+Resume Parser Utility - Extracts structured profile data from resumes using an LLM.
 
 This module provides functionality to:
 1. Extract text from PDF, DOCX, and TXT resume files
-2. Parse the extracted text using Gemini to get structured profile data
+2. Parse the extracted text using the user's configured LLM provider
+   (``llm_provider`` + BYOK ``user_api_key`` forwarded by the caller)
 3. Return data compatible with the UserProfile schema
 """
 
@@ -319,13 +320,13 @@ async def parse_resume(
     start_time = datetime.now(timezone.utc)
 
     try:
-        gemini_client = await get_llm_client()
+        llm_client = await get_llm_client()
 
         prompt = RESUME_PARSE_PROMPT.format(
             resume_text=resume_text[:15000]
         )
 
-        response = await gemini_client.generate(
+        response = await llm_client.generate(
             prompt=prompt,
             system=SYSTEM_CONTEXT,
             temperature=LLM_TEMPERATURE,
@@ -350,7 +351,8 @@ async def parse_resume(
 
         processing_time = (datetime.now(timezone.utc) - start_time).total_seconds()
         parsed_data["processing_time"] = processing_time
-        parsed_data["parse_method"] = "GEMINI_LLM"
+        provider_label = (llm_provider or "").strip()
+        parsed_data["parse_method"] = f"{provider_label.upper()}_LLM" if provider_label else "LLM"
 
         cleaned_data = _clean_parsed_data(parsed_data)
 
@@ -484,7 +486,7 @@ def _clean_parsed_data(data: Dict[str, Any]) -> Dict[str, Any]:
 
     # Preserve metadata
     cleaned["processing_time"] = data.get("processing_time", 0)
-    cleaned["parse_method"] = data.get("parse_method", "GEMINI_LLM")
+    cleaned["parse_method"] = data.get("parse_method", "LLM")
 
     return cleaned
 

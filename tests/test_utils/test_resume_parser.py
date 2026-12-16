@@ -107,6 +107,22 @@ async def test_parse_resume_success(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_parse_resume_forwards_provider_and_labels_parse_method(monkeypatch) -> None:
+    mock_client = AsyncMock()
+    mock_client.generate = AsyncMock(
+        return_value={
+            "response": '{"full_name": "Jane Doe", "skills": ["Python"], "work_experience": [], "education": []}',
+        }
+    )
+    monkeypatch.setattr("utils.resume_parser.get_llm_client", AsyncMock(return_value=mock_client))
+    result = await parse_resume("x" * 80, user_api_key="sk-test", llm_provider="openai")
+    _, kwargs = mock_client.generate.call_args
+    assert kwargs["provider"] == "openai"
+    assert kwargs["user_api_key"] == "sk-test"
+    assert result["parse_method"] == "OPENAI_LLM"
+
+
+@pytest.mark.asyncio
 async def test_parse_resume_filtered(monkeypatch) -> None:
     mock_client = AsyncMock()
     mock_client.generate = AsyncMock(return_value={"filtered": True, "response": "blocked"})
