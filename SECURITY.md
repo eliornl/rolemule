@@ -2,7 +2,7 @@
 
 RoleMule is a self-hosted app handling authentication, profiles, resume
 uploads, and encrypted BYOK API keys. Security fixes land on the latest
-release (3.0.0) on `main`; older tags and forks are not supported —
+release (3.0.1) on `main`; older tags and forks are not supported —
 upgrade to `main` before reporting.
 
 ## Reporting a vulnerability
