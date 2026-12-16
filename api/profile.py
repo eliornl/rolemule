@@ -2111,7 +2111,9 @@ async def validate_api_key_endpoint(
             "glm": "https://api.z.ai/api/paas/v4/models",
             "meta": "https://api.meta.ai/v1/models",
             "kimi": "https://api.moonshot.ai/v1/models",
-            "huggingface": "https://router.huggingface.co/v1/models",
+            # HF's models list is public (200 with any/no key), so it cannot
+            # prove key validity; whoami-v2 requires a real token.
+            "huggingface": "https://huggingface.co/api/whoami-v2",
         }
         if provider in _compat_models_urls:
             if provider in ("deepseek", "kimi") and not validate_openai_api_key(key):
