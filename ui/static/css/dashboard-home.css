@@ -193,7 +193,6 @@ body {
             flex-wrap: nowrap;
             min-width: 0;
         }
-.bulk-actions-bar.is-hidden { display: none; }
 .results-count {
             font-size: var(--fs-sm);
             color: var(--text-muted);
@@ -231,22 +230,6 @@ body {
             color: var(--text-primary);
         }
 .search-input::placeholder { color: var(--text-muted); }
-.bulk-actions-bar {
-            background: color-mix(in srgb, var(--accent-primary) 6%, transparent);
-            border: 1px solid color-mix(in srgb, var(--accent-primary) 20%, transparent);
-            border-radius: var(--radius-md);
-            padding: 0.6rem 1rem;
-            margin-bottom: 0.75rem;
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-            flex-wrap: wrap;
-        }
-.selected-count {
-            font-size: var(--fs-sm);
-            font-weight: 600;
-            color: var(--accent-primary);
-        }
 .application-card {
             background: var(--bg-secondary);
             border: 1px solid var(--border-color);
@@ -606,3 +589,9 @@ body {
 .dash-filter-bar .search-wrapper { flex: 1 1 180px; min-width: 0; }
 .dash-filter-bar .search-input { width: 100%; }
 .dash-filter-bar .filter-select-auto { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+/* Stack filters under the heading instead of squeezing the selects
+   (which truncates option text) on tablet/phone widths. */
+@media (max-width: 991px) {
+    .dash-section-header { flex-wrap: wrap; }
+    .dash-filter-bar { flex: 1 1 100%; margin-left: 0; }
+}

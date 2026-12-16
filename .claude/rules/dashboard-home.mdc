@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Dashboard Home (`/dashboard`)
 
-Files: `ui/dashboard/index.html` + ES module `ui/src/pages/dashboard-home.ts` (no IIFE). `/dashboard/history` was permanently removed — specs assert its 404; never re-add. CSS is split and partly duplicated — read both, don't restate: active header/filter-bar markup (`.dash-section-header`/`.dash-filter-bar`) is styled in `ui/static/css/app.css` (incl. scoped search/filter-select), while cards/skeleton/bulk styles live in `ui/static/css/dashboard-home.css` (linked via `asset_url('css/dashboard-home.css')`), which also carries global `.search-input`/`.filter-select-auto` rules alongside the `app.css` ones. The `.section-header`/`.filter-bar` classes in `dashboard-home.css` are unused by current markup — don't style against them.
+Files: `ui/dashboard/index.html` + ES module `ui/src/pages/dashboard-home.ts` (no IIFE). `/dashboard/history` was permanently removed — specs assert its 404; never re-add. CSS is split and partly duplicated — read both, don't restate: active header/filter-bar markup (`.dash-section-header`/`.dash-filter-bar`) is styled in `ui/static/css/app.css` (incl. scoped search/filter-select), while cards/skeleton styles live in `ui/static/css/dashboard-home.css` (linked via `asset_url('css/dashboard-home.css')`), which also carries global `.search-input`/`.filter-select-auto` rules alongside the `app.css` ones. The `.section-header`/`.filter-bar` classes in `dashboard-home.css` are unused by current markup — don't style against them.
 
 ## List API & visibility (canonical: `api/applications.py`)
 - Page size is **10** everywhere (`DEFAULT_PAGE_SIZE` backend = `PER_PAGE` frontend; old "20" figures were wrong).
@@ -15,7 +15,7 @@ Files: `ui/dashboard/index.html` + ES module `ui/src/pages/dashboard-home.ts` (n
 
 ## Loading & state (`dashboard-home.ts` — function map, read signatures there)
 - **Single-flight:** `loadApplications` + `_pendingLoadApplicationsReset` — concurrent calls coalesce; preserve both. `renderApplications(reset, pageChunk?)` append semantics for Load More (dedupe by id).
-- `_firstLoad` / `.list-refreshing` behavior on refresh. `toggleSelectAll`, `updateResultsCount` (`.results-count` is permanently `is-hidden` — `updateResultsCount` only ever adds the class; don't build show-logic for it).
+- `_firstLoad` / `.list-refreshing` behavior on refresh. `updateResultsCount` (`.results-count` is permanently `is-hidden` — `updateResultsCount` only ever adds the class; don't build show-logic for it). No bulk selection: cards render no checkbox and there is no bulk-actions bar — per-card delete only.
 - Processing cards: skeleton (not placeholder text), gated also by `isPlaceholderJobTitle`; AI badge copy is `Analyzing` (no ellipsis). `viewApplication` has a processing-card guard.
 - Escape clears search.
 

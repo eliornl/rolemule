@@ -46,7 +46,6 @@ let _nextPage = 1;
 let _isLoading = false;
 let _pendingLoadApplicationsReset = false;
 let _loadApplicationsInFlight: Promise<void> | null = null;
-const _selected = new Set<string>();
 let _search = '';
 let _status = '';
 let _days = '';
@@ -278,7 +277,6 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
         </div>
         <div class="card-right">
             <div class="card-right-top">
-                <input type="checkbox" class="app-checkbox" data-action="toggle-select" data-id="${safeAppId}" aria-label="Select this application for bulk actions" ${_selected.has(appId) ? 'checked' : ''}>
                 ${followUpIcon}
                 ${aiStatusBadge(status)}
             </div>
@@ -429,24 +427,6 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
         if (btn) btn.textContent = `Load more (${_totalCount - _loadedApps.length} remaining)`;
     }
 
-    function updateBulkBar() {
-        const bar    = document.getElementById('bulkActionsBar');
-        const count  = document.getElementById('selectedCount');
-        const selAll = document.getElementById('selectAllCheckbox') as HTMLInputElement | null;
-        if (!bar) return;
-
-        const n = _selected.size;
-        bar.classList.toggle('is-hidden', n === 0);
-        if (count) count.textContent = `${n} selected`;
-
-        if (selAll) {
-            const visibleIds = _loadedApps.map((a) => String(a.id ?? ''));
-            const allVisible = visibleIds.length > 0 && visibleIds.every(id => _selected.has(id));
-            selAll.checked = allVisible;
-            selAll.indeterminate = n > 0 && !allVisible;
-        }
-    }
-
     // =============================================================================
     // DATA LOADING
     // =============================================================================
@@ -493,8 +473,6 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
         if (reset) {
             _nextPage   = 1;
             _loadedApps = [];
-            _selected.clear();
-            updateBulkBar();
             if (_firstLoad) {
                 // skeleton is already in the template HTML; leave it as-is
             } else {
@@ -899,29 +877,6 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
     }
 
     // =============================================================================
-    // SELECTION
-    // =============================================================================
-
-    function toggleSelectAll() {
-        const selAll = document.getElementById('selectAllCheckbox') as HTMLInputElement | null;
-        const visibleIds = _loadedApps.map((a) => String(a.id ?? ''));
-
-        if (selAll?.checked) {
-            visibleIds.forEach(id => _selected.add(id));
-        } else {
-            visibleIds.forEach(id => _selected.delete(id));
-        }
-
-        // Sync checkboxes in the DOM
-        document.querySelectorAll('.app-checkbox').forEach((cb) => {
-            const checkbox = cb as HTMLInputElement;
-            checkbox.checked = _selected.has(checkbox.dataset.id ?? '');
-        });
-
-        updateBulkBar();
-    }
-
-    // =============================================================================
     // APPLICATION ACTIONS
     // =============================================================================
 
@@ -996,12 +951,10 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
             if (response.ok) {
                 _loadedApps = _loadedApps.filter((a) => String(a.id) !== applicationId);
                 _totalCount = Math.max(0, _totalCount - 1);
-                _selected.delete(applicationId);
                 renderApplications(true);
                 updateResultsCount();
                 updateFilterIndicator();
                 updateLoadMoreButton();
-                updateBulkBar();
                 loadStats();
                 notify('Application deleted.', 'success');
             } else {
@@ -1013,43 +966,6 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
             console.error('Error deleting application:', err);
             notify(err.message || 'Failed to delete application. Please try again.', 'error');
         }
-    }
-
-    async function bulkDelete() {
-        const ids = Array.from(_selected);
-        if (ids.length === 0) return;
-
-        if (!window.showConfirm) return;
-        const confirmed = await window.showConfirm({
-            title: 'Delete Applications',
-            message: `Are you sure you want to delete ${ids.length} application${ids.length > 1 ? 's' : ''}? This action cannot be undone.`,
-            confirmText: `Delete ${ids.length}`,
-            type: 'danger',
-        });
-        if (!confirmed) return;
-
-        const token = getAuthToken();
-        const errors: string[] = [];
-        await Promise.all(ids.map(async id => {
-            try {
-                const r = await fetch(`${API_BASE}/applications/${encodeURIComponent(id)}`, {
-                    method: 'DELETE',
-                    headers: { Authorization: `Bearer ${token}` },
-                });
-                redirectIfUnauthorized(r);
-                if (!r.ok) errors.push(id);
-            } catch (e) { errors.push(id); }
-        }));
-
-        if (errors.length > 0) {
-            notify(`${errors.length} deletion${errors.length > 1 ? 's' : ''} failed. Please try again.`, 'error');
-        } else {
-            notify(`${ids.length} application${ids.length > 1 ? 's' : ''} deleted.`, 'success');
-        }
-
-        _selected.clear();
-        loadApplications(true);
-        loadStats();
     }
 
     // =============================================================================
@@ -1183,7 +1099,6 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                         }
                     });
                     break;
-                case 'bulk-delete':    bulkDelete();     break;
                 case 'failed-resume':  void resumeFailedAnalysis(actionEl.dataset['id'] || ''); break;
                 case 'logout':         e.preventDefault(); logout(); break;
             }
@@ -1254,11 +1169,6 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                 const el = e.target;
                 if (!(el instanceof HTMLElement)) return;
 
-                if (el.closest('input')) {
-                    e.stopPropagation();
-                    return;
-                }
-
                 const actionEl = el.closest('[data-action]') as HTMLElement | null;
                 if (actionEl) {
                     e.stopPropagation();
@@ -1295,22 +1205,7 @@ function hasSubmittedToastForSession(sessionId: string): boolean {
                     viewApplication(card.dataset.cardId ?? '');
                 }
             });
-
-            list.addEventListener('change', (e) => {
-                const el = e.target;
-                if (!(el instanceof HTMLInputElement)) return;
-                const action = el.dataset.action;
-
-                if (action === 'toggle-select') {
-                    if (el.checked) _selected.add(el.dataset.id ?? '');
-                    else _selected.delete(el.dataset.id ?? '');
-                    updateBulkBar();
-                }
-            });
         }
-
-        // ── Select all checkbox ───────────────────────────────────────────────────
-        document.getElementById('selectAllCheckbox')?.addEventListener('change', toggleSelectAll);
 
         // ── Navbar logout (app.js not loaded on dashboard pages) ─────────────────
         // (handled by the document-level click delegation above)

@@ -622,15 +622,25 @@ code {
 }
 .dash-filter-bar .search-input::placeholder { color: var(--text-muted); }
 .dash-filter-bar .filter-select-auto {
-    width: 130px;
-    padding: 0.75rem 1rem;
+    width: auto;
+    padding: 0.75rem 2.25rem 0.75rem 1rem;
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
     color: var(--text-primary);
     border-radius: var(--radius-md);
     transition: var(--transition-base);
     font-family: var(--font-primary);
-    appearance: auto;
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%239aa3b2' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.9rem center;
+    color-scheme: dark;
+    cursor: pointer;
+}
+.dash-filter-bar .filter-select-auto option {
+    background-color: var(--bg-secondary);
+    color: var(--text-primary);
 }
 .dash-filter-bar .filter-select-auto:focus {
     border-color: var(--accent-primary);
