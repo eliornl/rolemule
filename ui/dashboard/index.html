@@ -145,19 +145,6 @@
 
     </div>
 
-    <!-- Failed analyses: sessions that hit an error before finishing.
-         Completed steps are kept, so they can be resumed. Populated by
-         dashboard-home.ts from GET /workflow/history?status_filter=failed;
-         hidden entirely when there are none. -->
-    <div id="failedAnalysesSection" class="failed-analyses-section mt-4 is-hidden">
-        <div class="dash-section-header">
-            <div class="dash-section-title">
-                <h3 class="mb-0">Failed analyses</h3>
-            </div>
-        </div>
-        <p class="text-muted">These analyses hit an error before finishing. Completed steps are kept — resume when ready (if the cause was a bad API key, fix it in Settings → AI Setup first).</p>
-        <div id="failedAnalysesList" class="applications-list mt-3" role="list"></div>
-    </div>
 </div>
 {% endblock %}
 {% block page_scripts %}
