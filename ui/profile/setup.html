@@ -133,12 +133,26 @@
                                         <i class="fas fa-key"></i>
                                     </div>
                                     <div>
-                                        <p class="api-key-prompt-title">Gemini API key required</p>
+                                        <p class="api-key-prompt-title" id="setup-api-key-title">AI API key required</p>
                                         <p class="api-key-prompt-subtitle">
-                                            Resume parsing is powered by AI —
-                                            get a key at <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>
+                                            <span id="setup-provider-key-hint">Resume parsing is powered by AI — choose a provider and paste its API key. Get a key at </span><a id="setup-provider-key-link" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>
                                         </p>
                                     </div>
+                                </div>
+
+                                <div class="api-key-provider-row">
+                                    <label class="visually-hidden" for="setup-provider-select">AI provider</label>
+                                    <select class="form-control" id="setup-provider-select" aria-label="AI provider">
+                                        <option value="gemini" selected>Google Gemini</option>
+                                        <option value="openai">OpenAI</option>
+                                        <option value="anthropic">Anthropic</option>
+                                        <option value="deepseek">DeepSeek</option>
+                                        <option value="glm">GLM (Z.ai)</option>
+                                        <option value="meta">Meta</option>
+                                        <option value="kimi">Kimi (Moonshot)</option>
+                                        <option value="huggingface">Hugging Face</option>
+                                        <option value="ollama">Ollama (local)</option>
+                                    </select>
                                 </div>
 
                                 <div class="api-key-input-row" id="api-key-input-row">
@@ -150,7 +164,7 @@
                                         maxlength="128"
                                         autocomplete="off"
                                         spellcheck="false"
-                                        aria-label="Gemini API key"
+                                        aria-label="API key for the selected provider"
                                     />
                                     <button type="button" class="btn btn-primary" id="setup-save-key-btn">
                                         <span id="setup-save-key-text">Save &amp; Continue</span>
@@ -160,7 +174,7 @@
 
                                 <div class="api-key-prompt-success is-hidden" id="setup-key-success">
                                     <i class="fas fa-check-circle"></i>
-                                    Key saved — upload your resume above
+                                    Saved — upload your resume above
                                 </div>
                                 <p class="api-key-prompt-error is-hidden" id="setup-key-error"></p>
                             </div>
