@@ -8,21 +8,30 @@ import {
 } from './validation';
 import { escapeHtml } from '../shared/dom-security';
 
-export function updateCompletionSummary(): void {
+/**
+ * Renders the passive completion checklist shown on the final step.
+ * Validators run silently: arriving at step 5 must not pop the error
+ * alert (or mark fields invalid) for sections that are simply not
+ * filled in yet — errors are only shown on Next/Complete attempts.
+ * Returns whether Career Preferences is currently complete.
+ */
+export function updateCompletionSummary(): boolean {
   const container = document.getElementById('completion-items');
-  if (!container) return;
+  if (!container) return false;
 
   container.innerHTML = '';
 
+  const careerPreferencesCompleted = validateCareerPreferences({ silent: true });
+
   const items = [
-    { name: 'Basic Information', completed: validateBasicInfo() },
-    { name: 'Work Experience', completed: validateWorkExperience() },
-    { name: 'Education', completed: validateEducation() },
+    { name: 'Basic Information', completed: validateBasicInfo({ silent: true }) },
+    { name: 'Work Experience', completed: validateWorkExperience({ silent: true }) },
+    { name: 'Education', completed: validateEducation({ silent: true }) },
     {
       name: 'Skills',
       completed: getSkills().length >= VALIDATION_RULES.MIN_SKILLS,
     },
-    { name: 'Career Preferences', completed: validateCareerPreferences() },
+    { name: 'Career Preferences', completed: careerPreferencesCompleted },
   ];
 
   items.forEach((item) => {
@@ -36,4 +45,6 @@ export function updateCompletionSummary(): void {
     `;
     container.appendChild(div);
   });
+
+  return careerPreferencesCompleted;
 }

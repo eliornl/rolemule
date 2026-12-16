@@ -4,7 +4,16 @@ import { parseSalaryDigits, isValidUrl } from './utils';
 import { showError, showErrorMessage } from './alerts';
 import { checkboxEl, inputEl, textareaEl, checkedInput } from './dom-helpers';
 
-export function validateBasicInfo() {
+/**
+ * `silent` validators are passive status checks (completion summary):
+ * they return validity without showing the error alert or marking fields
+ * invalid, so merely arriving at a step never surfaces errors.
+ */
+export interface ValidateOptions {
+    silent?: boolean;
+}
+
+export function validateBasicInfo(options: ValidateOptions = {}) {
     const requiredFields = [
         { id: "full-name", name: "Full Name" },
         { id: "city", name: "City" },
@@ -32,19 +41,19 @@ export function validateBasicInfo() {
 
         const value = field.value.trim();
         if (value === "") {
-            field.classList.add("is-invalid");
+            if (!options.silent) field.classList.add("is-invalid");
             isValid = false;
             missingFields.push(fieldInfo.name);
         } else {
-            field.classList.remove("is-invalid");
+            if (!options.silent) field.classList.remove("is-invalid");
 
             // Additional validation for specific fields
             if (fieldInfo.id === "years-experience") {
                 const years = parseInt(value);
                 if (isNaN(years) || years < 0 || years > 70) {
-                    field.classList.add("is-invalid");
+                    if (!options.silent) field.classList.add("is-invalid");
                     isValid = false;
-                    showError("Years of experience must be between 0 and 70");
+                    if (!options.silent) showError("Years of experience must be between 0 and 70");
                 }
             }
         }
@@ -57,22 +66,22 @@ export function validateBasicInfo() {
 
         const value = field.value.trim();
         if (value !== "" && !isValidUrl(value)) {
-            field.classList.add("is-invalid");
+            if (!options.silent) field.classList.add("is-invalid");
             isValid = false;
-            showError(`Please enter a valid URL for ${fieldInfo.name}`);
+            if (!options.silent) showError(`Please enter a valid URL for ${fieldInfo.name}`);
         } else {
-            field.classList.remove("is-invalid");
+            if (!options.silent) field.classList.remove("is-invalid");
         }
     });
 
-    if (!isValid && missingFields.length > 0) {
+    if (!isValid && missingFields.length > 0 && !options.silent) {
         showError(`Please fill in the following required fields: ${missingFields.join(", ")}`);
     }
 
     return isValid;
 }
 
-export function validateWorkExperience() {
+export function validateWorkExperience(options: ValidateOptions = {}) {
     // Check if the "no experience" checkbox is checked
     const noExperienceCheckbox = checkboxEl("no-experience");
     if (noExperienceCheckbox && noExperienceCheckbox.checked) {
@@ -82,7 +91,7 @@ export function validateWorkExperience() {
 
     // Otherwise, require at least one work experience entry
     if (getWorkExperience().length < VALIDATION_RULES.MIN_EXPERIENCE_ENTRIES) {
-        showError(`Please add at least ${VALIDATION_RULES.MIN_EXPERIENCE_ENTRIES} work experience entry or check the "I don't have any relevant work experience yet" box`);
+        if (!options.silent) showError(`Please add at least ${VALIDATION_RULES.MIN_EXPERIENCE_ENTRIES} work experience entry or check the "I don't have any relevant work experience yet" box`);
         return false;
     }
 
@@ -90,13 +99,13 @@ export function validateWorkExperience() {
     for (let i = 0; i < getWorkExperience().length; i++) {
         const exp = getWorkExperience()[i];
         if (!exp.company?.trim() || !exp.job_title?.trim() || !exp.start_date?.trim()) {
-            showError(`Work experience entry ${i + 1}: Please fill in Company, Job Title, and Start Date`);
+            if (!options.silent) showError(`Work experience entry ${i + 1}: Please fill in Company, Job Title, and Start Date`);
             return false;
         }
 
         // Validate date logic for completed positions
         if (!exp.is_current && !exp.end_date?.trim()) {
-            showError(`Work experience entry ${i + 1}: Please provide an end date or mark as current position`);
+            if (!options.silent) showError(`Work experience entry ${i + 1}: Please provide an end date or mark as current position`);
             return false;
         }
 
@@ -105,27 +114,27 @@ export function validateWorkExperience() {
     return true;
 }
 
-export function validateEducation() {
+export function validateEducation(options: ValidateOptions = {}) {
     const noEd = checkboxEl("no-education");
     if (noEd && noEd.checked) {
         return true;
     }
     if (!getEducationHistory() || getEducationHistory().length < 1) {
-        showError('Please add at least one education entry or check "I don\'t have formal education to add".');
+        if (!options.silent) showError('Please add at least one education entry or check "I don\'t have formal education to add".');
         return false;
     }
     for (let i = 0; i < getEducationHistory().length; i++) {
         const edu = getEducationHistory()[i];
         if (!edu.institution?.trim() || !edu.degree?.trim() || !edu.field_of_study?.trim()) {
-            showError(`Education entry ${i + 1}: Please fill in Institution, Degree, and Field of study`);
+            if (!options.silent) showError(`Education entry ${i + 1}: Please fill in Institution, Degree, and Field of study`);
             return false;
         }
         if (!edu.start_date?.trim()) {
-            showError(`Education entry ${i + 1}: Please fill in Start month and year`);
+            if (!options.silent) showError(`Education entry ${i + 1}: Please fill in Start month and year`);
             return false;
         }
         if (!edu.is_current && !edu.end_date?.trim()) {
-            showError(
+            if (!options.silent) showError(
                 `Education entry ${i + 1}: Please fill in End month and year, or check Currently enrolled`,
             );
             return false;
@@ -134,7 +143,7 @@ export function validateEducation() {
     return true;
 }
 
-export function validateSkillsQualifications() {
+export function validateSkillsQualifications(options: ValidateOptions = {}) {
 
     // Check if skills array has at least one entry
     if (getSkills().length < 1) {
@@ -148,14 +157,14 @@ export function validateSkillsQualifications() {
             }
         }
 
-        showError("Please add at least one skill");
+        if (!options.silent) showError("Please add at least one skill");
         return false;
     }
 
     return true;
 }
 
-export function validateCareerPreferences() {
+export function validateCareerPreferences(options: ValidateOptions = {}) {
     let isValid = true;
     let errorMessages = [];
 
@@ -202,10 +211,9 @@ export function validateCareerPreferences() {
         errorMessages.push('Work authorization status must be selected');
     }
 
-    // Show validation errors if any
-    if (!isValid) {
+    // Show validation errors if any (never in silent/passive checks)
+    if (!isValid && !options.silent) {
         showErrorMessage('Please correct the following issues: ' + errorMessages.join(', '));
-    } else {
     }
 
     return isValid;

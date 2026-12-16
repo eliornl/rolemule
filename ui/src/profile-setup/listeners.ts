@@ -3,7 +3,9 @@ import { initializeResumeUpload } from './resume-upload';
 import { addSkill } from './skills';
 import { addWorkExperience } from './work-experience';
 import { addEducation } from './education';
-import { educationContainer, experienceContainer } from './dom';
+import { educationContainer, errorAlert, experienceContainer } from './dom';
+import { hideAlerts } from './alerts';
+import { updateCompletionSummary } from './completion-summary';
 
 export function initializeEventListeners(): void {
   // Keyboard activation for div-based "add entry" buttons (role=button):
@@ -68,6 +70,25 @@ export function initializeEventListeners(): void {
   document
     .getElementById('add-experience-btn')
     ?.addEventListener('click', addWorkExperience);
+
+  // Keep the completion summary on step 5 in sync as preferences change.
+  // Without this it only reflected the state from when the step was first
+  // shown, so selecting every required option still left Career
+  // Preferences marked Incomplete. When a previously shown
+  // career-preferences error is resolved, clear it too.
+  const careerPreferencesStep = document.getElementById('step-5');
+  const refreshCompletionSummary = () => {
+    const careerPreferencesComplete = updateCompletionSummary();
+    if (
+      careerPreferencesComplete &&
+      errorAlert &&
+      !errorAlert.classList.contains('d-none')
+    ) {
+      hideAlerts();
+    }
+  };
+  careerPreferencesStep?.addEventListener('change', refreshCompletionSummary);
+  careerPreferencesStep?.addEventListener('input', refreshCompletionSummary);
 
   const noExperienceCheckbox = document.getElementById(
     'no-experience',

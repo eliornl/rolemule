@@ -552,6 +552,40 @@ test.describe('G. Step 5 — Preferences', () => {
     await goToStep5Preferences(page);
     await expect(page.locator('#has-security-clearance')).toBeAttached();
   });
+
+  test('arriving on step 5 shows no error alert', async ({ page }) => {
+    await goToStep5Preferences(page);
+    // Passive summary checks must not surface validation errors on arrival.
+    await expect(page.locator('#error-alert')).toBeHidden();
+    const careerRow = page.locator('#completion-items .completion-item', { hasText: 'Career Preferences' });
+    await expect(careerRow).toContainText('Incomplete');
+  });
+
+  test('career preferences summary flips to Complete as options are selected', async ({ page }) => {
+    await goToStep5Preferences(page);
+    const careerRow = page.locator('#completion-items .completion-item', { hasText: 'Career Preferences' });
+    await expect(careerRow).toContainText('Incomplete');
+
+    // Submitting with nothing selected still reports the error...
+    await page.locator('#complete-btn').click();
+    await expect(page.locator('#error-alert')).toBeVisible();
+    await expect(page.locator('#error-alert')).toContainText('At least one job type must be selected');
+
+    // ...and selecting every required option flips the summary live
+    // (without leaving the step) and clears the resolved error.
+    await page.locator('#job-type-fulltime').check();
+    await page.locator('#company-size-small').check();
+    await page.locator('#work-arrangement-remote').check();
+    await page.locator('#travel-none').check();
+    await page.locator('#work-auth-none').check();
+
+    await expect(careerRow).toContainText('Complete');
+    await expect(careerRow).not.toContainText('Incomplete');
+    await expect(page.locator('#error-alert')).toBeHidden();
+
+    await page.locator('#complete-btn').click();
+    await page.waitForURL(/\/dashboard/, { timeout: 10000 });
+  });
 });
 
 // ---------------------------------------------------------------------------

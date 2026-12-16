@@ -44,6 +44,7 @@ No `style=` attributes **in templates or TS template strings** (verified zero in
 ## Profile-setup invariants (compressed; feature code canonical)
 - Validate **all steps first**, then save (interleaved validate/save looks hung on step-4 errors).
 - `changeStep()` must not clear the error alert (validation navigates to the failing step; `goToNextStep` hides alerts before navigating).
+- Completion summary (`completion-summary.ts`) is a passive status display: it runs validators with `{ silent: true }` (no error alert / no `is-invalid` marking — arriving at step 5 must never surface errors), and `listeners.ts` re-runs it on `change`/`input` within `#step-5` so ticks update ✓/✗ live; resolving career preferences also clears a visible step-5 error.
 - “No experience”/“no education” must PUT `[]` (skipping leaves NULL → `/profile/complete` fails) — `database-patterns.mdc`.
 - Required numeric fields: never truthiness-check `0` (`years_experience=0` valid) — explicit `Number.isNaN`/empty checks.
 - Real names/locations: `TOTAL_STEPS` (`profile-setup/state.ts`), `getCurrentStep/setCurrentStep` (`state-access.ts`; `navigation.ts` only imports them); `showErrorMessage` (`alerts.ts:10`) wrapped by `showError` (`alerts.ts:20`) — `complete.ts` merely imports it.
