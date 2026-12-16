@@ -33,7 +33,7 @@ Limits/magic/bounded-read: `security-python.mdc` (canonical). Here only: 5 MB ma
 `get_database()` is request-scoped — use `get_session()` (`utils/database.py`; auto-commits on clean exit, so manual `db.commit()` is usually redundant). Top-level `except`: `logger.*(..., exc_info=True)` with `%s`/`sanitize_log_value()` (`logging-patterns.mdc`).
 
 ## Routes & health
-All routes `/api/v1/{prefix}` only (legacy `/api/*` dual mounts removed after their Sunset date — never re-add). `GET /health` always 200 (status in body). `GET /api/v1/cache/stats` requires authentication only — no admin role (`caching-redis.mdc`).
+All routes `/api/v1/{prefix}` only (legacy `/api/*` dual mounts removed after their Sunset date — never re-add). `GET /health` always 200 (status in body). `GET /api/v1/cache/stats` and `GET /api/v1/profile/llm-usage` are operator endpoints: session auth **plus** `require_admin` (`ADMIN_EMAILS` allowlist in `utils/auth.py`; `"*"` = any session user, empty = deny all, fail-closed) (`caching-redis.mdc`).
 
 ## Workflow failure — no partial client data (invariant)
 Any agent failure → terminal `failed`, all five agent outputs nulled, dashboard rows hidden. Mechanism (graph nodes, `_error_handler_node`, `_save_workflow_state` nulling, `EXISTS`-based visibility filter in `api/applications.py` — **not** a LEFT JOIN): `agent-patterns.mdc` + `database-patterns.mdc`. `user_facing_message_from_llm_exception()` (defined in `utils/llm/errors.py`) for user-visible LLM errors.

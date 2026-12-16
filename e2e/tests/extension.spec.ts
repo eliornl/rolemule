@@ -208,4 +208,76 @@ test.describe('Chrome Extension', () => {
       rmSync(userDataDir, { recursive: true, force: true });
     }
   });
+
+  test('autofill serializer handles radio Yes/No groups without crashing', async () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(extensionPath, 'manifest.json'), 'utf-8'));
+    const popupPath: string = manifest.action.default_popup;
+    const userDataDir = mkdtempSync(path.join(tmpdir(), 'pw-ext-'));
+    const context = await chromium.launchPersistentContext(userDataDir, {
+      channel: 'chromium',
+      headless: true,
+      args: [
+        `--disable-extensions-except=${extensionPath}`,
+        `--load-extension=${extensionPath}`,
+      ],
+    });
+    try {
+      const serviceWorker = context.serviceWorkers()[0]
+        ?? await context.waitForEvent('serviceworker', { timeout: 15000 });
+      const extensionId = new URL(serviceWorker.url()).hostname;
+      const popup = await context.newPage();
+      await popup.goto(`chrome-extension://${extensionId}/${popupPath}`);
+
+      const posting = await context.newPage();
+      await posting.route('**/fake-autofill-form', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: `<html><head><title>Apply</title></head><body>
+            <form>
+              <label for="fn">First name</label><input id="fn" name="firstname" type="text">
+              <label for="em">Email</label><input id="em" name="email" type="email">
+              <div>
+                <p>Are you eligible to work in the country you are applying?</p>
+                <label><input type="radio" name="eligible" value="true"> YES</label>
+                <label><input type="radio" name="eligible" value="false"> NO</label>
+              </div>
+              <label for="why">Why us?</label><textarea id="why" name="why"></textarea>
+            </form></body></html>`,
+        }),
+      );
+      await posting.goto('http://localhost:8000/fake-autofill-form');
+      await posting.bringToFront();
+
+      // Regression: the serializer's Yes/No radio fallback passed label
+      // strings into normalizeBtnText, which assumed an Element and threw
+      // "el.getAttribute is not a function" — zero fields on radio forms.
+      const result = await popup.evaluate(async () => {
+        const tabs = await chrome.tabs.query({});
+        const tab = tabs.find((t) => (t.url || '').includes('/fake-autofill-form'));
+        if (!tab) return { error: 'form tab not found' };
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['lib/form-autofill.js'] });
+        const [exec] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => {
+            const fn = window.__jaaSerializeAutofillFields;
+            if (typeof fn !== 'function') return { error: 'serializer missing' };
+            const out = fn();
+            return {
+              count: (out.fields || []).length,
+              labels: (out.fields || []).map((f) => f.label_text || ''),
+            };
+          },
+        });
+        return exec.result;
+      });
+
+      expect(result.error).toBeFalsy();
+      expect(result.count).toBeGreaterThan(0);
+      expect(result.labels.join(' ')).toMatch(/First name/i);
+    } finally {
+      await context.close();
+      rmSync(userDataDir, { recursive: true, force: true });
+    }
+  });
 });

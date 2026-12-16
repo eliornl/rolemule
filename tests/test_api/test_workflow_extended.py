@@ -780,6 +780,11 @@ class TestWorkflowRegenerate:
             )
         assert resp.status_code == 200
         assert resp.json()["cover_letter"]["content"] == "New letter"
+        # Identity fields must reach the agent (UserProfile.to_dict() has no
+        # full_name/email — missing values sign letters "Candidate").
+        agent_state = mock_agent.process.call_args[0][0]
+        assert agent_state["user_profile"]["full_name"] == "Real Test User"
+        assert agent_state["user_profile"]["email"]
 
     @pytest.mark.asyncio
     async def test_regenerate_resume(self, authed_client_with_user):

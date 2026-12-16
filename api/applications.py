@@ -3,6 +3,7 @@ REST API endpoints for managing job applications with comprehensive CRUD operati
 Provides advanced filtering, pagination, search functionality, and detailed analytics.
 """
 
+import html
 import uuid
 import re
 from typing import Dict, List, Optional, Any, Tuple
@@ -908,7 +909,9 @@ async def _generate_application_report(
     lines.append("END OF REPORT")
     lines.append(REPORT_SECTION_SEPARATOR)
 
-    return "\n".join(lines)
+    # Stored LLM output is HTML-escaped at rest (sanitize_llm_output); this
+    # download is text/plain, so decode entities back to readable text.
+    return html.unescape("\n".join(lines))
 
 
 def _add_dict_section(lines: List[str], data: Dict[str, Any]) -> None:

@@ -76,7 +76,7 @@ response.headers.update(result.get_headers())       # X-RateLimit-* — do not h
 Index of limits (code is truth — verify in the endpoint file): workflow start 30/hr, generate-documents **5/hr** (`api/workflow.py`), continue 20/hr, regenerate letter/resume 5/hr ea., career tools 10/hr (salary coach 5/hr), interview prep 5/hr, hiring outreach 5/hr, CV start/download 10/hr ea., mock start/finish 10/hr, mock turn 40/hr, BYOK validate 10/hr, parse-resume 10/hr, delete-account 3/hr, clear-data **1/hr** (`api/profile.py`), extension autofill map 15/hr (200/hr in DEBUG).
 
 ## Cache stats
-`GET /api/v1/cache/stats` (auth-gated): `status, used_memory, used_memory_peak, key_counts` (only 8 prefixes — excludes cv/hiring/mock/interview-generating), `total_versioned_keys, cache_evicted_keys, cache_hit_rate, hit_miss_metrics, cache_version, llm_usage`. No `redis_*` fields exist.
+`GET /api/v1/cache/stats` (session auth + operator `require_admin` gate — see `rolemule-core.mdc`): `status, used_memory, used_memory_peak, key_counts` (only 8 prefixes — excludes cv/hiring/mock/interview-generating), `total_versioned_keys, cache_evicted_keys, cache_hit_rate, hit_miss_metrics, cache_version, llm_usage`. No `redis_*` fields exist.
 
 ## Maintenance mode
 Middleware + bypass list: `security-middleware.mdc` (canonical). Bypass is a `startswith` list in `utils/maintenance.py` — not a blanket `/api/v1/admin/` prefix.

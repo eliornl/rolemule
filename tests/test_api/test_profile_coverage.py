@@ -1172,7 +1172,7 @@ class TestApiKeyCoverage:
             assert result["valid"] is True
             assert (
                 mock_client.get.call_args[0][0]
-                == "https://router.huggingface.co/v1/models"
+                == "https://huggingface.co/api/whoami-v2"
             )
             # Bad token format is rejected before any HTTP call.
             with patch(
