@@ -1,44 +1,24 @@
-<p align="center">
-  <img src="docs/logo.svg" width="280" height="64" alt="RoleMule">
-</p>
-
 <p align="center"><em>One mule for every role.</em></p>
 
 <p align="center"><a href="https://eliornl.github.io/rolemule/">https://eliornl.github.io/rolemule/</a></p>
 
-<p align="center"><sub>AI assistants: summary at <a href="https://eliornl.github.io/rolemule/llms.txt">eliornl.github.io/rolemule/llms.txt</a></sub></p>
-
-[![Python](https://img.shields.io/badge/Python-blue.svg)](https://www.python.org/downloads/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-green.svg)](https://fastapi.tiangolo.com/)
-[![LangGraph](https://img.shields.io/badge/LangGraph-orange.svg)](https://langchain-ai.github.io/langgraph/)
-[![SQLite](https://img.shields.io/badge/SQLite-003B57.svg)](https://www.sqlite.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6.svg)](https://www.typescriptlang.org/)
-[![Chrome Extension](https://img.shields.io/badge/Chrome-Extension-4285F4.svg)](https://developer.chrome.com/docs/extensions/)
-[![Gemini](https://img.shields.io/badge/Gemini-4285F4.svg)](https://ai.google.dev/gemini-api)
-[![OpenAI](https://img.shields.io/badge/OpenAI-412991.svg)](https://platform.openai.com/)
-[![Anthropic](https://img.shields.io/badge/Anthropic-D4A27F.svg)](https://www.anthropic.com/)
-[![Ollama](https://img.shields.io/badge/Ollama-000000.svg)](https://ollama.com/)
-[![Claude](https://img.shields.io/badge/Claude-D97757.svg)](https://claude.ai/code)
-[![Cursor](https://img.shields.io/badge/Cursor-000000.svg)](https://cursor.com)
-
 <p align="center">
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/Python-blue.svg" alt="Python"></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-3178C6.svg" alt="TypeScript"></a>
+  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-green.svg" alt="FastAPI"></a>
+  <a href="https://langchain-ai.github.io/langgraph/"><img src="https://img.shields.io/badge/LangGraph-orange.svg" alt="LangGraph"></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-</p>
-
-<p align="center">
   <a href="https://github.com/eliornl/rolemule/stargazers"><img src="https://img.shields.io/github/stars/eliornl/rolemule?style=flat&logo=github" alt="GitHub Stars"></a>
   <a href="https://github.com/eliornl/rolemule/blob/main/docs/clone-stats.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Feliornl%2Frolemule%2Fmain%2Fdocs%2Fclone-stats.json&query=total_clones&label=clones&logo=github&color=blue" alt="GitHub Clones"></a>
 </p>
 
-150 applications. One offer. Each application took 5+ manual steps.
+150 applications. One offer. Each application took 5+ manual steps across separate tools and tabs, with generic output — over an hour per application.
 
-Separate tools, separate tabs, separate sites — none of them talking to each other. Generic output. Over an hour per application.
+RoleMule compresses that to under 30 seconds: paste a job description, upload a PDF / TXT / DOCX, or pull the posting from any job site with the Chrome extension, and five AI agents analyze the role, score your fit, research the company, write a targeted cover letter, and produce resume tips — each stage feeding the next.
 
-Paste a job description, upload a PDF / TXT / DOCX, or pull the posting from any job site with the Chrome extension — and five AI agents run an orchestrated pipeline in under 30 seconds: analyzing the role, scoring your fit, researching the company, writing a targeted cover letter, and producing resume tips for the role. Sequential where it needs to be, parallel where it can be, each stage's output feeding the next.
+Track every application on one dashboard, plus tools for everything around it: interview prep, timed mock sessions, hiring outreach drafts, salary negotiation, job comparison, follow-ups, thank-you notes, and references.
 
-Also includes a dashboard to track every application. And tools for everything around it: interview prep, timed mock sessions, hiring outreach drafts, salary negotiation, job comparison, follow-ups, thank you notes, and references.
-
-Runs on your machine. No subscriptions — each user picks Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama in **Settings → AI Setup** and brings their own key (Ollama needs none).
+Runs on your machine. No subscriptions — pick Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama in **Settings → AI Setup** and bring your own key (Ollama needs none). Nothing leaves your machine except calls to your AI provider.
 
 *Here's what a completed application looks like:*
 
@@ -46,7 +26,7 @@ Runs on your machine. No subscriptions — each user picks Gemini, OpenAI, Anthr
 
 ---
 
-[AI Agents](#ai-agents) · [Career Tools](#six-career-tools) · [Quick Start](#quick-start) · [CLI](#cli) · [AI Provider / API Key](#ai-provider--api-key) · [Chrome Extension](#chrome-extension) · [Highlights](#highlights) · [Developer Setup](#developer-setup) · [Environment Variables](#environment-variables) · [How It Works](#how-it-works) · [Project Structure](#project-structure) · [Contributing](#contributing) · [License](#license)
+[AI Agents](#ai-agents) · [Career Tools](#six-career-tools) · [Quick Start](#quick-start) · [CLI](#cli) · [AI Provider / API Key](#ai-provider--api-key) · [Chrome Extension](#chrome-extension) · [Password recovery](#password-recovery-operator-run) · [Developer Setup](#developer-setup) · [Environment Variables](#environment-variables) · [How It Works](#how-it-works) · [Project Structure](#project-structure) · [Contributing](#contributing) · [License](#license)
 
 ---
 
@@ -86,27 +66,20 @@ Standalone tools you can use any time — no job application needed:
 
 ## Quick Start
 
-One process. Data lives in `./data` (SQLite). No PostgreSQL or Redis.
-
-**Docker** (any OS — needs [Docker Desktop](https://www.docker.com/products/docker-desktop/)). No clone, no `.env`:
-
-```bash
-docker run -d --name rolemule -p 127.0.0.1:8000:8000 \
-  -v rolemule-data:/app/data ghcr.io/eliornl/rolemule:latest
-# …or, from a checkout: docker compose up -d
-```
-
-See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for updates, backups, and LAN access.
-
-**Python** (no Docker, no Node — needs [Python 3.11+](https://www.python.org/downloads/)):
+**Python** (needs [Python 3.11+](https://www.python.org/downloads/)):
 
 ```bash
 uvx rolemule serve        # or: pipx install rolemule && rolemule serve
 ```
 
-Same zero-config start (data in `./data`, **http://localhost:8000**). The Chrome extension still comes from the repo — clone it or download the `extension/` folder (see [Chrome Extension](#chrome-extension)).
+**Docker** (needs [Docker Desktop](https://www.docker.com/products/docker-desktop/)):
 
-**From a clone** (Python 3 + Node.js):
+```bash
+docker run -d --name rolemule -p 127.0.0.1:8000:8000 \
+  -v rolemule-data:/app/data ghcr.io/eliornl/rolemule:latest
+```
+
+**From a clone** (Python 3.11+ and Node.js):
 
 ```bash
 git clone https://github.com/eliornl/rolemule.git
@@ -114,37 +87,28 @@ cd rolemule
 make setup && make start-local    # Windows: just setup && just start-local
 ```
 
-First start auto-generates secrets into the data directory (`secrets.json`, mode `0600`), creates the SQLite database, and serves **http://localhost:8000** — no `.env` file needed.
+Open **http://localhost:8000** (secrets and database are created automatically on first start), create an account, finish profile setup, and add an AI key in **Settings → AI Setup** (see [AI Provider](#ai-provider--api-key)). The Chrome extension comes from this repo — see [Chrome Extension](#chrome-extension).
 
-Then create an account, finish profile setup, and add an AI key in **Settings → AI Setup**.
-
-```bash
-make docker-down    # stop Docker
-make docker-reset   # stop Docker and wipe ./data volume
-make db-reset       # delete local SQLite files
-```
+To stop: `make docker-down` (Docker, keeps data) · `make docker-reset` (wipes Docker data) · `make db-reset` (deletes local SQLite files). Back up anytime with `make backup` (restore via `scripts/restore_backup.py`). Updates and LAN access: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md).
 
 ---
 
 ## CLI
 
-Terminal client for the same API — scripting, AI assistants (Cursor, Claude Code, Codex), automation. With the pip package, `rolemule serve` also starts the bundled web server (see [Quick Start](#quick-start)).
-
-**Install:** `make setup` / `just setup` installs it into the project venv — activate it (`source venv/bin/activate`) or use `venv/bin/rolemule` (Windows: `venv\Scripts\rolemule.exe`). Docker-only (`make start`)? Run `make setup` once on the host for a local CLI.
+Terminal client for the same API — scripting, automation, and AI assistants (Cursor, Claude Code, Codex). Installed with the pip package or `make setup` (`venv/bin/rolemule`).
 
 ```bash
 rolemule doctor                          # check connectivity (server must be running)
 rolemule auth login                      # or: rolemule auth token set (paste a browser JWT)
-rolemule profile status
 rolemule --format json workflow analyze job.txt --wait
 rolemule apps list
-rolemule apps show APP_ID
-rolemule auth token create --name "CI" --save        # personal access token for scripts (shown once)
+rolemule profile export --out export.json        # export all account data
+rolemule workflow resume SESSION_ID               # resume a failed workflow from its last checkpoint
 rolemule workflow watch SESSION_ID                  # live WebSocket progress
 rolemule workflow results SESSION_ID --section cover-letter --out letter.md
 ```
 
-Global flags go before the subcommand. Use `--no-pager` when piping long output; destructive commands require `--confirm`. Shell completion: `rolemule --install-completion`.
+Global flags go before the subcommand. Use `--no-pager` when piping; destructive commands require `--confirm`. Completion: `rolemule --install-completion`. Personal access tokens (for scripts) cannot mint tokens, refresh into a session, change BYOK keys, export, or clear account data.
 
 Full reference: **[docs/cli-reference.md](docs/cli-reference.md)** · Tests: `make cli-test`
 
@@ -173,16 +137,6 @@ Details — self-hosted server URL override, supported sites, troubleshooting: [
 
 ---
 
-## Highlights
-
-- **Local accounts only** — email+password, usable immediately; no email verification, OAuth, or admin roles (maintenance/metrics are available to any signed-in user, so treat every account as operator-trusted).
-- **Full profile system** — work experience, education, skills, career preferences (plus work authorization / resume for extension autofill); agents use your profile in every output.
-- **Multiple local users** — each person on the machine creates their own account; JWT auth, personal access tokens for the CLI, encrypted key storage, per-user rate limiting, soft delete.
-- **No analytics** — none built in; nothing leaves your machine except calls to the AI provider you pick.
-- **Data ownership** — everything lives in `./data/` (SQLite database, checkpoint store, `secrets.json`, stored resumes). Stop the server, delete that directory, and it's gone.
-
----
-
 ## Password recovery (operator-run)
 
 No email-based reset and no Google sign-in in this build. The instance operator resets a forgotten password on the host — `python scripts/reset_password.py you@example.com` (`docker exec -it rolemule …` in Docker). See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md).
@@ -204,7 +158,7 @@ make build-frontend    # rebuilds dist/ and updates manifest.json
 # Then Cmd+Shift+R in the browser (no server restart needed in dev mode)
 ```
 
-**Linux / Windows without Docker** — `make setup` then `make migrate` then `make dev` (or `just` on Windows).
+**Windows** — use `just setup && just start-local` instead of `make`.
 
 ### Common make commands
 
@@ -234,9 +188,11 @@ No `.env` file is required: secrets are auto-generated into `<data>/secrets.json
 | `ROLEMULE_DATA_DIR` | `./data` (`/app/data` in Docker) | DB, secrets, resumes, backups |
 | `JWT_SECRET`, `ENCRYPTION_KEY` | Auto-generated | Token signing; BYOK key encryption — back up `secrets.json` with the DB |
 | `LLM_PROVIDER`, `*_API_KEY`, `*_MODEL` | `gemini`, empty | Server health/admin fallback only; users pick provider/model via **Settings → AI Setup** |
+| `LLM_EFFICIENCY_MODE` | `cheap` | Secondary steps use your provider's lite model on your key, escalating to your selected model only if needed; any other value disables this |
 | `BASE_URL` | `http://localhost:8000` | Public origin for links (e.g. security.txt) |
 | `DEBUG` | `false` | `true` only for local development |
 | `ALLOWED_HOSTS` | — | Add your LAN IP for LAN access |
+| `ADMIN_EMAILS` | — (deny all) | Operator allowlist for admin endpoints (maintenance toggle, metrics, cache/LLM stats): session accounts only, PATs never qualify; `*` restores legacy any-signed-in |
 
 **Optional decision model** (`DECISION_MODEL_*`, off by default): a self-hosted Jev-compatible decision endpoint (e.g. Kev) the server may consult alongside the LLM. `DECISION_MODEL_MODE=off|shadow|active` — off never calls it, shadow only logs agreement with the LLM, active uses its answers at/above `DECISION_MODEL_MIN_CONFIDENCE`. Server-side only (users never configure it); any failure or low confidence falls back to the LLM path. Details and defaults: [`.env.local.example`](.env.local.example).
 
@@ -256,7 +212,7 @@ Browser / Chrome Extension
 └──────────┬───────────────────┘
            │
            ├── SQLite file   users, profiles, job applications, workflow sessions, agent outputs
-           ├── In-process    caching, rate limiting, auth state, background task locks
+           ├── In-process    caching, rate limiting, auth fast-path, background task locks
            │
            └── Five-Agent Pipeline (`get_llm_client()` + LangGraph)
                   Job Analyzer
@@ -305,6 +261,8 @@ rolemule/                   # GitHub: eliornl/rolemule (local folder may still b
 │   └── test_cli_integration/  # CLI against ASGITransport
 ├── e2e/                    # Playwright end-to-end tests
 ├── docs/                   # Demo GIF, logo, CLI reference, self-hosting guide
+├── scripts/                # Backup/restore, password reset, DB init, CI helpers
+├── site/                   # GitHub Pages mirror of the landing site
 ├── docker-compose.yml      # Single app container + ./data volume (SQLite)
 ├── Dockerfile              # Multi-stage build: Node (frontend) → Python 3.13
 ├── Makefile                # Dev workflow shortcuts (macOS / Linux)
