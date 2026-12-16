@@ -17,6 +17,9 @@ export const VALIDATION_RULES = {
   MIN_JOB_TYPES: 1,
   MIN_COMPANY_SIZES: 1,
   MIN_WORK_ARRANGEMENTS: 1,
+  // Mirrors the backend cap in api/profile.py (_validate_desired_salary_range);
+  // exceeding it fails the career-preferences PUT with a 422.
+  MAX_SALARY: 2_000_000,
 } as const;
 
 export let currentStep = 0;

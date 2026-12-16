@@ -177,6 +177,17 @@ export function validateCareerPreferences(options: ValidateOptions = {}) {
         errorMessages.push('Minimum salary must be less than maximum salary');
     }
 
+    // Mirror the backend salary cap (api/profile.py rejects > MAX_SALARY with
+    // a 422) so this fails here with a clear message, not after saving.
+    if (minSalary && parseSalaryDigits(minSalary) > VALIDATION_RULES.MAX_SALARY) {
+        isValid = false;
+        errorMessages.push('Minimum salary seems unreasonably high');
+    }
+    if (maxSalary && parseSalaryDigits(maxSalary) > VALIDATION_RULES.MAX_SALARY) {
+        isValid = false;
+        errorMessages.push('Maximum salary seems unreasonably high');
+    }
+
     // Validate Job Types (at least one required)
     const jobTypeElements = document.querySelectorAll('input[id^="job-type-"]:checked');
     if (!jobTypeElements || jobTypeElements.length === 0) {

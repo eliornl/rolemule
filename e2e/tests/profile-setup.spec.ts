@@ -586,6 +586,31 @@ test.describe('G. Step 5 — Preferences', () => {
     await page.locator('#complete-btn').click();
     await page.waitForURL(/\/dashboard/, { timeout: 10000 });
   });
+
+  test('salary above the backend cap fails validation before submit', async ({ page }) => {
+    await goToStep5Preferences(page);
+    const careerRow = page.locator('#completion-items .completion-item', { hasText: 'Career Preferences' });
+
+    await page.locator('#min-salary').fill('155000');
+    await page.locator('#max-salary').fill('22222222');
+    await page.locator('#job-type-fulltime').check();
+    await page.locator('#company-size-small').check();
+    await page.locator('#work-arrangement-remote').check();
+    await page.locator('#travel-none').check();
+    await page.locator('#work-auth-none').check();
+
+    // Backend rejects salaries over $2,000,000 — summary reflects that and
+    // submitting reports the salary specifically, not a generic failure.
+    await expect(careerRow).toContainText('Incomplete');
+    await page.locator('#complete-btn').click();
+    await expect(page.locator('#error-alert')).toBeVisible();
+    await expect(page.locator('#error-alert')).toContainText('Maximum salary seems unreasonably high');
+
+    await page.locator('#max-salary').fill('222222');
+    await expect(careerRow).toContainText('Complete');
+    await expect(careerRow).not.toContainText('Incomplete');
+    await expect(page.locator('#error-alert')).toBeHidden();
+  });
 });
 
 // ---------------------------------------------------------------------------

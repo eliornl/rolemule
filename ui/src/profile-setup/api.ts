@@ -60,9 +60,23 @@ export async function makeAuthenticatedApiCall(
       window.location.href =
         (window.APP_CONFIG && window.APP_CONFIG.loginUrl) || '/auth/login';
     }
+    // FastAPI 422s carry detail as [{msg, ...}] — surface those messages
+    // instead of a bare "API error: 422".
+    const detailMessage = Array.isArray(err.detail)
+      ? err.detail
+          .map((d) =>
+            d && typeof d === 'object' && 'msg' in d
+              ? String((d as { msg: unknown }).msg)
+              : '',
+          )
+          .filter(Boolean)
+          .join('; ')
+      : typeof err.detail === 'string'
+        ? err.detail
+        : '';
     const message =
       (typeof err.message === 'string' && err.message) ||
-      (typeof err.detail === 'string' && err.detail) ||
+      detailMessage ||
       `API error: ${response.status}`;
     throw new ProfileApiError(message, err.details);
   }

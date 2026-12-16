@@ -109,6 +109,29 @@ describe('career preferences validation', () => {
     expect(validateCareerPreferences()).toBe(true);
     expect(validateCareerPreferences({ silent: true })).toBe(true);
   });
+
+  it('rejects salaries above the backend cap, silently and visibly', () => {
+    selectAllRequiredCareerPreferences();
+    const min = document.getElementById('min-salary') as HTMLInputElement;
+    const max = document.getElementById('max-salary') as HTMLInputElement;
+    min.value = '155000';
+    max.value = '22222222';
+
+    // Passive/summary check: invalid, but no banner.
+    expect(validateCareerPreferences({ silent: true })).toBe(false);
+    expect(
+      document.getElementById('error-alert')?.classList.contains('d-none'),
+    ).toBe(true);
+
+    // Submit check: clear salary message instead of a post-save 422.
+    expect(validateCareerPreferences()).toBe(false);
+    expect(document.getElementById('error-message')?.textContent).toContain(
+      'Maximum salary seems unreasonably high',
+    );
+
+    max.value = '222222';
+    expect(validateCareerPreferences({ silent: true })).toBe(true);
+  });
 });
 
 describe('completion summary', () => {

@@ -169,7 +169,14 @@ export async function completeProfile() {
         // Step 4: Save Career Preferences
         try {
             if (validateCareerPreferences()) {
-                await saveCareerPreferences();
+                const careerPrefsResult = await saveCareerPreferences();
+                if (!careerPrefsResult) {
+                    // saveCareerPreferences already surfaced the specific
+                    // error; stop here instead of falling through to the
+                    // generic /profile/complete failure below.
+                    setLoading(false);
+                    return false;
+                }
             } else {
                 console.error("Career preferences validation failed");
                 showError("Please complete all required career preference fields before proceeding.");
