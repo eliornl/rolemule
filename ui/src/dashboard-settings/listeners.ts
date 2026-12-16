@@ -29,12 +29,7 @@ import {
   exportData,
   restartOnboarding,
 } from './privacy';
-import { deleteStoredResume, handleResumeUpload } from './resume';
-import {
-  copyRevealedPat,
-  createPersonalAccessToken,
-  loadPersonalAccessTokens,
-} from './personal-access-tokens';
+import { handleResumeUpload } from './resume';
 
 export function attachEventListeners(): void {
   el('passwordForm')?.addEventListener('submit', (e) => {
@@ -132,15 +127,6 @@ export function attachEventListeners(): void {
       case 'deleteAccount':
         void deleteAccount();
         break;
-      case 'deleteResume':
-        void deleteStoredResume();
-        break;
-      case 'createPat':
-        void createPersonalAccessToken();
-        break;
-      case 'copyPat':
-        copyRevealedPat();
-        break;
       default:
         break;
     }
@@ -200,6 +186,5 @@ export async function initSettingsPage(): Promise<void> {
   void loadApiKeyStatus();
   void loadLlmUsage();
   void loadAccountStatus();
-  void loadPersonalAccessTokens();
   void loadWorkflowPreferences();
 }

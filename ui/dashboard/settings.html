@@ -85,11 +85,6 @@
                     </div>
                 </div>
                 <input type="file" id="resumeUploadInput" accept=".pdf,.docx,.txt" class="is-hidden" aria-label="Resume file (PDF, DOCX, or TXT)">
-                <div class="mt-2">
-                    <button type="button" class="btn btn-outline-danger btn-sm" data-action="deleteResume">
-                        <i class="fas fa-trash me-1" aria-hidden="true"></i>Delete stored resume
-                    </button>
-                </div>
             </div>
 
             <!-- AI Setup Section -->
@@ -339,19 +334,6 @@
                     </div>
                 </div>
 
-                <!-- Server Backup (operator CLI — no web endpoint by design) -->
-                <div class="account-card mb-3">
-                    <div class="d-flex align-items-center gap-3">
-                        <div class="account-icon account-icon--cyan">
-                            <i class="fas fa-database"></i>
-                        </div>
-                        <div class="flex-1">
-                            <div class="account-title">Server Backup</div>
-                            <div class="account-subtitle">Full-instance backups (database + secrets) are taken from the server host, not the browser: run <code>make backup</code> or <code>python scripts/backup.py</code>. Restore with <code>python scripts/restore_backup.py &lt;archive.tar.gz&gt; --force</code> (stop the server first; Docker installs restore the data volume instead). Keep <code>secrets.json</code> with the backup — without it, stored API keys cannot be decrypted.</div>
-                        </div>
-                    </div>
-                </div>
-
                 <!-- Help & Tour -->
                 <div class="account-card">
                     <div class="d-flex align-items-center gap-3">
@@ -438,32 +420,6 @@
                             </button>
                         </form>
                     </div>
-                </div>
-
-                <!-- Personal Access Tokens (CLI / automation) -->
-                <div class="account-card mb-3" id="patCard">
-                    <div class="account-title">Personal Access Tokens</div>
-                    <div class="account-subtitle mb-3">Long-lived tokens for the CLI and automation. The full token is shown only once, when created.</div>
-                    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-                        <label class="visually-hidden" for="patName">Token name</label>
-                        <input type="text" class="form-control w-auto flex-grow-1" id="patName" placeholder="Token name (e.g. My laptop CLI)">
-                        <label class="visually-hidden" for="patExpiry">Expiry</label>
-                        <select class="form-select w-auto" id="patExpiry">
-                            <option value="90">Expires in 90 days</option>
-                            <option value="30">Expires in 30 days</option>
-                            <option value="365">Expires in 365 days</option>
-                            <option value="">No expiry</option>
-                        </select>
-                        <button type="button" class="btn btn-primary btn-sm" data-action="createPat">Create Token</button>
-                    </div>
-                    <div id="patRevealed" class="is-hidden mb-3">
-                        <div class="alert alert-warning mb-2" role="alert"><strong>Copy this token now</strong> — it will not be shown again.</div>
-                        <div class="d-flex gap-2 align-items-start">
-                            <code id="patTokenValue" class="flex-grow-1 text-break"></code>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-action="copyPat">Copy</button>
-                        </div>
-                    </div>
-                    <div id="patList" role="status" aria-live="polite"><p class="text-muted mb-0">Loading…</p></div>
                 </div>
 
                 <!-- Danger Zone -->
