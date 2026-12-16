@@ -168,9 +168,9 @@ _PROVIDER_LABELS = {
     "anthropic": "Anthropic",
     "ollama": "Ollama",
     "deepseek": "DeepSeek",
-    "glm": "GLM",
+    "glm": "Z.ai",
     "meta": "Meta",
-    "kimi": "Kimi",
+    "kimi": "Moonshot",
     "huggingface": "Hugging Face",
 }
 
@@ -269,9 +269,9 @@ def user_facing_message_from_llm_exception(exc: BaseException) -> str:
     ):
         label = {
             "deepseek": "DeepSeek",
-            "glm": "GLM",
+            "glm": "Z.ai",
             "meta": "Meta",
-            "kimi": "Kimi",
+            "kimi": "Moonshot",
             "huggingface": "Hugging Face",
         }.get(exc.provider or "", "AI")
         return (

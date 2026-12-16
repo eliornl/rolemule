@@ -179,8 +179,8 @@ Rate limit: Salary Coach 5/hour; all other tools 10/hour.
 Five tabs. Preferences auto-save (no Save button):
 
 - **Profile** — basic info, experience, skills, career preferences.
-- **AI Setup** — pick a provider (Gemini, OpenAI, Anthropic, DeepSeek, GLM,
-  Meta, Kimi, Hugging Face, or local Ollama — no key needed), paste your
+- **AI Setup** — pick a provider (Gemini, OpenAI, Anthropic, DeepSeek, Z.ai,
+  Meta, Moonshot, Hugging Face, or local Ollama — no key needed), paste your
   BYOK key, optionally pick a model. Keys are encrypted at rest and never
   exposed. Switching provider clears the saved model.
 - **Preferences** — minimum match threshold (default 50%), auto-generate
@@ -229,7 +229,7 @@ Setup); Ollama needs none. Keys are encrypted at rest with Fernet and
 never logged or returned by the API. Get keys: [Google AI Studio](https://aistudio.google.com/app/apikey) ·
 [OpenAI](https://platform.openai.com/api-keys) ·
 [Anthropic](https://console.anthropic.com/settings/keys); for DeepSeek,
-GLM, Meta, Kimi, or Hugging Face, use the **Get API Key** link in
+Z.ai, Meta, Moonshot, or Hugging Face, use the **Get API Key** link in
 Settings → AI Setup after selecting that provider. Usage is billed to
 your provider account.
 
