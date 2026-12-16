@@ -688,6 +688,27 @@ button.remove-experience.profile-exp-trash-slot-placeholder:disabled {
 .api-key-prompt-subtitle a:hover {
                 text-decoration: underline;
             }
+.api-key-provider-row {
+                display: flex;
+            }
+.api-key-provider-row .form-control {
+                flex: 1;
+                font-size: var(--fs-sm);
+                background-color: var(--bg-primary);
+                color: var(--text-primary);
+                border: 1px solid var(--border-color);
+                border-radius: var(--radius-md);
+                color-scheme: dark;
+            }
+.api-key-provider-row .form-control:focus {
+                border-color: var(--accent-primary);
+                box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 15%, transparent);
+                outline: none;
+            }
+.api-key-provider-row .form-control option {
+                background-color: var(--bg-primary);
+                color: var(--text-primary);
+            }
 .api-key-input-row {
                 display: flex;
                 gap: 0.5rem;

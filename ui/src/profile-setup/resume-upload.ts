@@ -1,6 +1,8 @@
 import type { ParsedResumeData } from './types';
 import { escapeHtml } from '../shared/dom-security';
-import { apiKeyStatusReady, fetchApiKeyStatus, redirectIfUnauthorized } from '../shared/api';import { preferredScrollBehavior } from '../shared/dom-security';
+import { apiKeyStatusReady, fetchApiKeyStatus, redirectIfUnauthorized } from '../shared/api';
+import { preferredScrollBehavior } from '../shared/dom-security';
+import { inferProviderFromKey, isKnownProvider, PROVIDER_KEY_LINKS } from '../shared/ai-providers';
 
 import { API_BASE } from './state';
 import {
@@ -86,23 +88,77 @@ export function initializeResumeUpload() {
 export async function checkApiKeyStatus() {
     if (!getAuthToken()) return;
     const data = await fetchApiKeyStatus();
-    if (data) setHasApiKey(apiKeyStatusReady(data));
+    if (data) {
+        setHasApiKey(apiKeyStatusReady(data));
+        const configured = data.preferred_provider || null;
+        if (isKnownProvider(configured)) applySetupProviderUi(configured as string);
+    }
     // null (transient failure): leave flag untouched — assume key available
     // so we never block upload incorrectly.
 }
 
-function inferProviderFromKey(key: string): string {
-    if (key.startsWith('AIzaSy')) return 'gemini';
-    if (key.startsWith('sk-ant-')) return 'anthropic';
-    if (key.startsWith('hf_')) return 'huggingface';
-    return 'gemini';
+function setupProviderSelect(): HTMLSelectElement | null {
+    return document.getElementById('setup-provider-select') as HTMLSelectElement | null;
+}
+
+/** Reflect the selected/configured provider in the prompt (title, key link, Ollama no-key mode). */
+function applySetupProviderUi(provider: string): void {
+    const select = setupProviderSelect();
+    if (select && isKnownProvider(provider)) select.value = provider;
+    const effective = select?.value || provider;
+    const label = select?.selectedOptions?.[0]?.textContent?.trim() || 'AI';
+    const title = document.getElementById('setup-api-key-title');
+    const hint = document.getElementById('setup-provider-key-hint');
+    const link = document.getElementById('setup-provider-key-link') as HTMLAnchorElement | null;
+    const input = document.getElementById('setup-api-key-input') as HTMLInputElement | null;
+    const btnText = document.getElementById('setup-save-key-text');
+    if (effective === 'ollama') {
+        if (title) title.textContent = 'Ollama (local) selected';
+        if (hint) hint.textContent = 'Resume parsing with Ollama runs locally — no API key needed.';
+        if (link) link.style.display = 'none';
+        if (input) input.style.display = 'none';
+        if (btnText) btnText.textContent = 'Use Ollama';
+        return;
+    }
+    const meta = PROVIDER_KEY_LINKS[effective];
+    if (title) title.textContent = `${label} API key required`;
+    if (hint) hint.textContent = 'Resume parsing is powered by AI — get a key at ';
+    if (link && meta) {
+        link.href = meta.href;
+        link.textContent = new URL(meta.href).hostname;
+        link.style.display = '';
+    }
+    if (input) {
+        input.style.display = '';
+        input.setAttribute('aria-label', `API key for ${label}`);
+    }
+    if (btnText) btnText.textContent = 'Save & Continue';
+}
+
+async function syncSetupProviderFromStatus(): Promise<void> {
+    const status = await fetchApiKeyStatus();
+    const configured = status?.preferred_provider || null;
+    const select = setupProviderSelect();
+    if (isKnownProvider(configured)) {
+        applySetupProviderUi(configured as string);
+    } else if (select) {
+        applySetupProviderUi(select.value);
+    }
+    // Keep focus on the now-relevant control (key input, or the picker for Ollama).
+    const prompt = document.getElementById('api-key-prompt');
+    if (prompt && prompt.style.display !== 'none') {
+        if ((select?.value || '') === 'ollama') select?.focus();
+        else document.getElementById('setup-api-key-input')?.focus();
+    }
 }
 
 export function showApiKeyPrompt() {
     const prompt = document.getElementById('api-key-prompt');
     if (!prompt) return;
     prompt.style.display = 'flex';
-    const input = (document.getElementById('setup-api-key-input'));
+    applySetupProviderUi(setupProviderSelect()?.value || 'gemini');
+    void syncSetupProviderFromStatus();
+    const input = document.getElementById('setup-api-key-input');
     if (input) input.focus();
     prompt.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'nearest' });
 }
@@ -115,13 +171,36 @@ export function setupInlineApiKey() {
     const successEl = document.getElementById('setup-key-success');
     const errorEl   = document.getElementById('setup-key-error');
     const prompt    = document.getElementById('api-key-prompt');
+    const select    = setupProviderSelect();
 
     if (!saveBtn || !input) return;
 
+    if (select) {
+        applySetupProviderUi(select.value);
+        select.addEventListener('change', function () {
+            applySetupProviderUi(select.value);
+            if (errorEl) errorEl.style.display = 'none';
+        });
+    }
+
+    // Unmistakable prefixes (AIzaSy…, sk-ant-…, hf_…) follow the pasted key;
+    // ambiguous ones (sk-…) leave the explicit picker in charge.
+    input.addEventListener('input', function () {
+        const inferred = inferProviderFromKey(input.value.trim());
+        if (inferred && select && select.value !== inferred) {
+            applySetupProviderUi(inferred);
+        }
+    });
+
     saveBtn.addEventListener('click', async function () {
+        // The picker is the source of truth (pre-seeded from the configured
+        // provider by checkApiKeyStatus/showApiKeyPrompt). Saving a cloud
+        // key also activates that provider server-side (POST /api-key).
+        const provider = select?.value || 'gemini';
+        const isOllama = provider === 'ollama';
         const key = input.value.trim();
 
-        if (!key) {
+        if (!isOllama && !key) {
             if (errorEl) { errorEl.textContent = 'Please paste your API key.'; errorEl.style.display = 'block'; }
             input.focus();
             return;
@@ -129,42 +208,36 @@ export function setupInlineApiKey() {
         if (errorEl) errorEl.style.display = 'none';
 
         (saveBtn as HTMLButtonElement).disabled = true;
+        if (select) select.disabled = true;
+        input.disabled = true;
         if (spinner) spinner.style.display = 'inline-block';
         if (btnText) btnText.textContent = 'Saving…';
 
         try {
             const token = getAuthToken();
-            // Respect an already-configured provider; otherwise infer from
-            // the pasted key's prefix (wizard prompt defaults to Gemini).
-            const status = await fetchApiKeyStatus();
-            const configuredProvider = status?.preferred_provider || null;
-            const provider = configuredProvider ?? inferProviderFromKey(key);
-            const res = await fetch(`${API_BASE}/profile/api-key`, {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ api_key: key, provider })
-            });
-            redirectIfUnauthorized(res);
-
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.message || data.detail || 'Failed to save key.');
-
-            if (!configuredProvider) {
-                const _prefRes = await fetch(`${API_BASE}/profile/preferences`, {
+            const res = isOllama
+                ? await fetch(`${API_BASE}/profile/preferences`, {
                     method: 'PATCH',
                     headers: {
                         'Authorization': `Bearer ${token}`,
                         'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({ preferred_provider: provider })
+                })
+                : await fetch(`${API_BASE}/profile/api-key`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ api_key: key, provider })
                 });
-                redirectIfUnauthorized(_prefRes);
-            }
+            redirectIfUnauthorized(res);
 
-            // Mark key as available so next interaction goes straight to upload
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.message || data.detail || 'Failed to save key.');
+
+            // Mark ready so next interaction goes straight to upload
             setHasApiKey(true);
             input.value = '';
 
@@ -186,8 +259,11 @@ export function setupInlineApiKey() {
             if (errorEl) { errorEl.textContent = e.message || 'Could not save key — please try again.'; errorEl.style.display = 'block'; }
         } finally {
             (saveBtn as HTMLButtonElement).disabled = false;
+            if (select) select.disabled = false;
+            input.disabled = false;
             if (spinner) spinner.style.display = 'none';
-            if (btnText) btnText.textContent = 'Save & Continue';
+            // Restore the provider-appropriate label (Save & Continue / Use Ollama).
+            applySetupProviderUi(provider);
         }
     });
 
@@ -280,7 +356,7 @@ export async function handleResumeUpload(file: File): Promise<void> {
             if (errorData.error_code === 'CFG_6001') {
                 setHasApiKey(false);
                 showApiKeyPrompt();
-                throw new Error('Resume parsing requires AI credentials. Configure a provider in Settings → AI Setup, or use "Fill in manually".');
+                throw new Error('Resume parsing requires an AI provider. Choose one above and save its API key (or pick Ollama), or use "Fill in manually".');
             }
             throw new Error(errorData.message || errorData.detail || "Failed to parse resume");
         }

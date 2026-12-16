@@ -105,6 +105,53 @@ test.describe('File Upload', () => {
       const dropZone = page.locator('.drop-zone, .dropzone, [class*="drop"], [class*="drag"]');
       await expect(dropZone.first()).toBeVisible({ timeout: 5000 }).catch(() => {});
     });
+
+    test('API key prompt offers every provider (not just Gemini); Ollama needs no key', async ({ page }) => {
+      let preferencesBody: unknown = null;
+      await page.route('**/api/v1/profile/api-key/status**', (route) =>
+        route.fulfill({
+          status: 200, contentType: 'application/json',
+          body: JSON.stringify({ has_user_key: false, has_api_key: false, has_credentials: false, preferred_provider: null, key_preview: null, providers: {}, models: {} }),
+        }),
+      );
+      await page.route('**/api/v1/profile/preferences', async (route) => {
+        if (route.request().method() === 'PATCH') {
+          preferencesBody = route.request().postDataJSON();
+          await route.fulfill({
+            status: 200, contentType: 'application/json',
+            body: JSON.stringify({ workflow_gate_threshold: 0.5, auto_generate_documents: false, cover_letter_tone: 'professional', resume_length: 'concise', preferred_model: null, preferred_provider: 'ollama' }),
+          });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+      });
+
+      await page.goto('/profile/setup');
+      await page.waitForLoadState('domcontentloaded');
+
+      // The first click may race the async api-key-status check; re-click until the prompt shows.
+      await expect.poll(async () => {
+        await page.locator('#resume-drop-zone').click();
+        return page.locator('#api-key-prompt').isVisible();
+      }, { timeout: 10000 }).toBe(true);
+
+      const providerSelect = page.locator('#setup-provider-select');
+      await expect(providerSelect).toBeVisible();
+      expect(await providerSelect.locator('option').count()).toBe(9);
+
+      await providerSelect.selectOption('anthropic');
+      await expect(page.locator('#setup-api-key-title')).toContainText('Anthropic API key required');
+      await expect(page.locator('#setup-provider-key-link')).toHaveAttribute('href', 'https://console.anthropic.com/settings/keys');
+      await expect(page.locator('#setup-api-key-input')).toBeVisible();
+
+      await providerSelect.selectOption('ollama');
+      await expect(page.locator('#setup-api-key-input')).toBeHidden();
+      await expect(page.locator('#setup-save-key-text')).toHaveText('Use Ollama');
+
+      await page.locator('#setup-save-key-btn').click();
+      await expect(page.locator('#setup-key-success')).toBeVisible();
+      expect(preferencesBody).toEqual({ preferred_provider: 'ollama' });
+    });
   });
   
   test.describe('Job Posting File Upload', () => {

@@ -1,53 +1,11 @@
 import { escapeHtml } from '../shared/dom-security';
 import { getApiBase, getAuthToken, getLoginUrl } from '../shared/auth';
 import { redirectIfUnauthorized } from '../shared/api';
+import { PROVIDER_KEY_LINKS } from '../shared/ai-providers';
 import { el, inputEl } from './dom';
 import { loadModelPreference, populateModelSelect } from './preferences';
 import { showAlert } from './notify';
 import type { ApiKeyStatusResponse, ApiKeyValidateResponse, LlmUsageResponse } from './types';
-
-const PROVIDER_KEY_LINKS: Record<string, { label: string; href: string; subtitle: string }> = {
-  gemini: {
-    label: 'Get API Key',
-    href: 'https://aistudio.google.com/app/apikey',
-    subtitle: 'Add your Google AI Studio / Gemini API key',
-  },
-  openai: {
-    label: 'Get API Key',
-    href: 'https://platform.openai.com/api-keys',
-    subtitle: 'Add your OpenAI API key (starts with sk-)',
-  },
-  anthropic: {
-    label: 'Get API Key',
-    href: 'https://console.anthropic.com/settings/keys',
-    subtitle: 'Add your Anthropic API key (starts with sk-ant-)',
-  },
-  deepseek: {
-    label: 'Get API Key',
-    href: 'https://platform.deepseek.com/api_keys',
-    subtitle: 'Add your DeepSeek API key (starts with sk-)',
-  },
-  glm: {
-    label: 'Get API Key',
-    href: 'https://z.ai/manage-apikey/apikey-list',
-    subtitle: 'Add your Z.ai GLM API key',
-  },
-  meta: {
-    label: 'Get API Key',
-    href: 'https://dev.meta.ai/docs/overview',
-    subtitle: 'Add your Meta Model API key',
-  },
-  kimi: {
-    label: 'Get API Key',
-    href: 'https://platform.kimi.ai/console/api-keys',
-    subtitle: 'Add your Moonshot Kimi API key (starts with sk-)',
-  },
-  huggingface: {
-    label: 'Get API Key',
-    href: 'https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained',
-    subtitle: 'Add your Hugging Face token (starts with hf_)',
-  },
-};
 
 let _providerSaveTimer: number | null = null;
 
