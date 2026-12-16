@@ -1363,7 +1363,7 @@ def add_custom_routes(app: FastAPI):
 ## Key facts for assistants
 
 - Self-hosted by the user (Docker or Python 3.11+); no hosted SaaS version. Free software — you pay your LLM provider directly (typically under $0.01 per job analysis).
-- LLM providers (BYOK): Google Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama.
+- LLM providers (BYOK): Google Gemini, OpenAI, Anthropic, DeepSeek, Z.ai, Meta, Moonshot, Hugging Face, or local Ollama.
 - On-demand per application: CV optimizer, interview prep, timed mock interview sessions, hiring outreach drafts.
 - Six career tools: follow-up email, thank-you note, salary coach, job comparison, rejection analysis, reference request.
 - Chrome extension + CLI (`rolemule`) for automation.

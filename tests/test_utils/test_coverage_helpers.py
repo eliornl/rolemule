@@ -109,9 +109,9 @@ class TestUserFacingLlmMessage:
         "provider,label",
         [
             ("deepseek", "DeepSeek"),
-            ("glm", "GLM"),
+            ("glm", "Z.ai"),
             ("meta", "Meta"),
-            ("kimi", "Kimi"),
+            ("kimi", "Moonshot"),
             ("huggingface", "Hugging Face"),
         ],
     )

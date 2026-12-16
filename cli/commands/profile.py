@@ -21,7 +21,7 @@ profile_app = typer.Typer(help="Profile, resume, API key, and account settings."
 set_app = typer.Typer(help="Update profile sections.")
 resume_app = typer.Typer(help="Resume file management.")
 api_key_app = typer.Typer(
-    help="Bring-your-own LLM API key (Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face)."
+    help="Bring-your-own LLM API key (Gemini, OpenAI, Anthropic, DeepSeek, Z.ai, Meta, Moonshot, Hugging Face)."
 )
 workflow_prefs_app = typer.Typer(help="Workflow agent preferences.")
 

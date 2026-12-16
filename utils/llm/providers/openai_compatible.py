@@ -1,6 +1,6 @@
 """OpenAI-compatible Chat Completions providers.
 
-DeepSeek, GLM (Z.ai), Meta (Muse Spark), Kimi (Moonshot), and Hugging Face
+DeepSeek, Z.ai, Meta (Muse Spark), Moonshot, and Hugging Face
 Inference Providers all expose an OpenAI-shaped ``/chat/completions``
 endpoint, so one small base class serves them; subclasses only supply URL,
 defaults, and their thinking/temperature/web-search quirks.
@@ -430,10 +430,10 @@ class DeepSeekProvider(_OpenAICompatibleProvider):
 
 
 class GlmProvider(_OpenAICompatibleProvider):
-    """GLM (Z.ai) Chat Completions with built-in web_search tool."""
+    """Z.ai Chat Completions with built-in web_search tool."""
 
     name = "glm"
-    _label = "GLM"
+    _label = "Z.ai"
     _chat_url = "https://api.z.ai/api/paas/v4/chat/completions"
     _models_url = "https://api.z.ai/api/paas/v4/models"
     _key_attr = "glm_api_key"
@@ -484,10 +484,10 @@ class MetaProvider(_OpenAICompatibleProvider):
 
 
 class KimiProvider(_OpenAICompatibleProvider):
-    """Moonshot Kimi K3 series (Chat Completions, reasoning always on)."""
+    """Moonshot K3 series (Chat Completions, reasoning always on)."""
 
     name = "kimi"
-    _label = "Kimi"
+    _label = "Moonshot"
     _chat_url = "https://api.moonshot.ai/v1/chat/completions"
     _models_url = "https://api.moonshot.ai/v1/models"
     _key_attr = "kimi_api_key"

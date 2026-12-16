@@ -1862,12 +1862,12 @@ async def set_api_key(
         elif provider == "glm":
             # Z.ai keys are dotted id.secret pairs; live validation will verify.
             if len(key) < 8:
-                raise validation_error("Invalid API key format. Please check your GLM API key.")
+                raise validation_error("Invalid API key format. Please check your Z.ai API key.")
         elif provider == "kimi":
             # Moonshot keys are sk-… like OpenAI keys.
             if not validate_openai_api_key(key):
                 raise validation_error(
-                    "Invalid API key format. Kimi keys usually start with sk-."
+                    "Invalid API key format. Moonshot keys usually start with sk-."
                 )
         elif provider == "huggingface":
             if not key.startswith("hf_"):
@@ -2120,9 +2120,9 @@ async def validate_api_key_endpoint(
                 raise validation_error("Invalid API key format")
             _labels = {
                 "deepseek": "DeepSeek",
-                "glm": "GLM",
+                "glm": "Z.ai",
                 "meta": "Meta",
-                "kimi": "Kimi",
+                "kimi": "Moonshot",
                 "huggingface": "Hugging Face",
             }
             label = _labels[provider]

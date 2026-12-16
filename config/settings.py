@@ -135,10 +135,10 @@ class Settings(BaseSettings):
         description="Default DeepSeek chat model",
     )
 
-    # GLM / Z.ai (server key; optional — used when llm_provider=glm)
+    # Z.ai (server key; optional — used when llm_provider=glm)
     glm_api_key: Optional[str] = Field(
         default=None,
-        description="Z.ai (GLM) API key for server-side GLM provider",
+        description="Z.ai API key for server-side Z.ai provider",
     )
     glm_model: str = Field(
         default="glm-5.3-flash",
@@ -155,11 +155,11 @@ class Settings(BaseSettings):
         description="Default Meta (Muse Spark) model",
     )
 
-    # Kimi / Moonshot (server key; optional — used when llm_provider=kimi)
+    # Moonshot (server key; optional — used when llm_provider=kimi)
     kimi_api_key: Optional[str] = Field(
         default=None,
         validation_alias=AliasChoices("KIMI_API_KEY", "MOONSHOT_API_KEY"),
-        description="Moonshot (Kimi) API key for server-side Kimi provider",
+        description="Moonshot API key for server-side Moonshot provider",
     )
     kimi_model: str = Field(
         default="kimi-k3.1-pro",

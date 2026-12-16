@@ -18,7 +18,7 @@ RoleMule compresses that to under 30 seconds: paste a job description, upload a 
 
 Track every application on one dashboard, plus tools for everything around it: interview prep, timed mock sessions, hiring outreach drafts, salary negotiation, job comparison, follow-ups, thank-you notes, and references.
 
-Runs on your machine. No subscriptions — pick Gemini, OpenAI, Anthropic, DeepSeek, GLM, Meta, Kimi, Hugging Face, or local Ollama in **Settings → AI Setup** and bring your own key (Ollama needs none). Nothing leaves your machine except calls to your AI provider.
+Runs on your machine. No subscriptions — pick Gemini, OpenAI, Anthropic, DeepSeek, Z.ai, Meta, Moonshot, Hugging Face, or local Ollama in **Settings → AI Setup** and bring your own key (Ollama needs none). Nothing leaves your machine except calls to your AI provider.
 
 *Here's what a completed application looks like:*
 

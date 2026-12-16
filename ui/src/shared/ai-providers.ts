@@ -34,7 +34,7 @@ export const PROVIDER_KEY_LINKS: Record<string, ProviderKeyLink> = {
   glm: {
     label: 'Get API Key',
     href: 'https://z.ai/manage-apikey/apikey-list',
-    subtitle: 'Add your Z.ai GLM API key',
+    subtitle: 'Add your Z.ai API key',
   },
   meta: {
     label: 'Get API Key',
@@ -44,7 +44,7 @@ export const PROVIDER_KEY_LINKS: Record<string, ProviderKeyLink> = {
   kimi: {
     label: 'Get API Key',
     href: 'https://platform.kimi.ai/console/api-keys',
-    subtitle: 'Add your Moonshot Kimi API key (starts with sk-)',
+    subtitle: 'Add your Moonshot API key (starts with sk-)',
   },
   huggingface: {
     label: 'Get API Key',
@@ -60,7 +60,7 @@ export function isKnownProvider(value: string | null | undefined): boolean {
 
 /**
  * Infer the provider from an unmistakable key prefix. Returns null when the
- * prefix is ambiguous (`sk-…` is shared by OpenAI/DeepSeek/Kimi) or unknown —
+ * prefix is ambiguous (`sk-…` is shared by OpenAI/DeepSeek/Moonshot) or unknown —
  * the explicit provider picker decides in those cases, never a silent
  * Gemini default.
  */

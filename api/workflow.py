@@ -2782,23 +2782,6 @@ async def list_workflow_history(
         )
         sessions = result.scalars().all()
 
-        # Failed-early sessions have no job_analysis yet; fall back to the
-        # JobApplication row created at workflow start (seeded with the
-        # user-/extension-provided title/company) so history stays useful.
-        _missing_ids = [
-            str(ws.session_id)
-            for ws in sessions
-            if not (ws.job_analysis and ws.job_analysis.get("job_title"))
-        ]
-        _app_title_by_session: dict = {}
-        if _missing_ids:
-            _apps_result = await db.execute(
-                select(JobApplication.session_id, JobApplication.job_title, JobApplication.company_name)
-                .where(JobApplication.session_id.in_(_missing_ids))
-            )
-            for _sid, _t, _c in _apps_result.all():
-                _app_title_by_session[str(_sid)] = (_t, _c)
-
         items = []
         for ws in sessions:
             job_title = None
@@ -2806,10 +2789,6 @@ async def list_workflow_history(
             if ws.job_analysis:
                 job_title = ws.job_analysis.get("job_title")
                 company_name = ws.job_analysis.get("company_name")
-            if not job_title or not company_name:
-                _fb_title, _fb_company = _app_title_by_session.get(str(ws.session_id), (None, None))
-                job_title = job_title or _fb_title
-                company_name = company_name or _fb_company
             items.append(
                 WorkflowHistoryItem(
                     session_id=ws.session_id,
