@@ -17,7 +17,7 @@ env:
   DATABASE_URL: sqlite+aiosqlite:///./data/test.db
   ROLEMULE_DATA_DIR: ./data
   TESTING: "true"
-  DEBUG: ""
+  DEBUG: "false"
   DISABLE_EMAIL_VERIFICATION: "true"
   BASE_URL: http://localhost:8000
   CORS_ORIGINS: http://localhost:8000

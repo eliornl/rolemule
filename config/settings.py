@@ -3,9 +3,9 @@ Configuration settings for the RoleMule.
 Manages environment variables, database connections, and application settings.
 """
 
-from typing import List, Optional, Union, Dict, Any, Literal
+from typing import List, Optional, Union, Dict, Any, Literal, get_args
 from pydantic_settings import BaseSettings
-from pydantic import AliasChoices, field_validator, Field
+from pydantic import AliasChoices, field_validator, Field, model_validator
 from sqlalchemy.pool import NullPool
 
 from utils import gemini_api_key_format
@@ -31,6 +31,32 @@ class Settings(BaseSettings):
     app_description: str = "One mule for every role."
     debug: bool = False
     testing: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _empty_bool_env_is_unset(cls, data: Any) -> Any:
+        """Treat an empty-string env value for a bool field as unset.
+
+        Shell/CI patterns like ``DEBUG=''`` are common; pydantic cannot
+        parse "" as bool and the app would fail to boot. Dropping the key
+        (fields with defaults) or falling back to False keeps the
+        historical "empty means off" behavior.
+        """
+        if not isinstance(data, dict):
+            return data
+        cleaned = dict(data)
+        for name, field in cls.model_fields.items():
+            value = cleaned.get(name)
+            if not (isinstance(value, str) and value.strip() == ""):
+                continue
+            ann_types = get_args(field.annotation) or (field.annotation,)
+            if bool not in ann_types:
+                continue
+            if field.default is not None or field.default_factory is not None:
+                cleaned.pop(name, None)
+            else:
+                cleaned[name] = False
+        return cleaned
     host: str = "127.0.0.1"
     port: int = 8000
 

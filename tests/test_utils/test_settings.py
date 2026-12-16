@@ -51,6 +51,21 @@ def test_database_url_empty_rejected() -> None:
         _settings(database_url="")
 
 
+def test_empty_bool_env_value_is_unset() -> None:
+    """DEBUG='' (common shell/CI pattern) must not crash boot with bool_parsing."""
+    s = _settings(debug="", testing="")
+    assert s.debug is False
+    assert s.testing is False
+
+
+def test_empty_bool_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEBUG", "")
+    monkeypatch.setenv("TESTING", "")
+    s = Settings()
+    assert s.debug is False
+    assert s.testing is False
+
+
 def test_jwt_secret_short_rejected() -> None:
     with pytest.raises(ValidationError, match="at least 32"):
         _settings(jwt_secret="short")
