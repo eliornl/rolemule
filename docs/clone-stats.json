@@ -1,10 +1,10 @@
 {
-  "total_clones": 19664,
+  "total_clones": 19725,
   "baseline_clones": 8856,
-  "tracked_clones": 10808,
-  "last_14_days_clones": 3272,
-  "last_14_days_uniques": 616,
-  "last_updated": "2026-12-17T13:02:40Z",
+  "tracked_clones": 10869,
+  "last_14_days_clones": 3130,
+  "last_14_days_uniques": 615,
+  "last_updated": "2026-12-18T12:44:47Z",
   "baseline_note": "Estimated clones for ~82 days before Traffic history (avg 108.0/day from first captured window \u00d7 82). Not exact \u2014 GitHub only retains 14 days of Traffic.",
   "history": {
     "2026-07-03": {
@@ -674,6 +674,10 @@
     "2026-12-16": {
       "count": 381,
       "uniques": 97
+    },
+    "2026-12-17": {
+      "count": 61,
+      "uniques": 34
     }
   }
 }
