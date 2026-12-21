@@ -354,7 +354,7 @@ class TestResumeExtended:
             await _delete_user_data(uid)
 
     @pytest.mark.asyncio
-    async def test_stored_resume_lifecycle(self):
+    async def test_stored_resume_lifecycle(self, tmp_path):
         uid, email = await _create_user_with_password()
         client = await _client_for(uid, email)
         try:
@@ -373,9 +373,7 @@ class TestResumeExtended:
             with patch("api.profile.resume_absolute_path") as mock_path, patch(
                 "api.profile.delete_resume_file"
             ), patch("api.profile.invalidate_user_profile", AsyncMock(return_value=None)):
-                from pathlib import Path
-
-                tmp = Path("/tmp/rolemule-test-resume.txt")
+                tmp = tmp_path / "rolemule-test-resume.txt"
                 tmp.write_text("resume content", encoding="utf-8")
                 mock_path.return_value = tmp
                 get_resp = await client.get(f"{BASE}/resume")
