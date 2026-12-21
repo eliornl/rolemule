@@ -1667,7 +1667,7 @@ class ApiKeyRequest(BaseModel):
     provider: Optional[str] = Field(
         None,
         max_length=32,
-        description="LLM provider: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface (defaults to gemini)",
+        description="LLM provider: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface | custom (defaults to gemini)",
     )
 
 
@@ -1774,6 +1774,7 @@ async def get_api_key_status(
             "meta",
             "kimi",
             "huggingface",
+            "custom",
             "ollama",
         ):
             if pname == "ollama":
@@ -1877,6 +1878,11 @@ async def set_api_key(
         elif provider == "meta":
             if len(key) < 8:
                 raise validation_error("Invalid API key format. Please check your Meta API key.")
+        elif provider == "custom":
+            if len(key) < 12:
+                raise validation_error(
+                    "Custom AI API key must contain at least 12 characters."
+                )
 
         encrypted_key = encrypt_api_key(key)
         attr = encrypted_key_attr_for_provider(provider)
@@ -2106,6 +2112,76 @@ async def validate_api_key_endpoint(
                 "provider": provider,
             }
 
+        if provider == "custom":
+            from config.settings import get_settings
+            from urllib.parse import urlsplit
+
+            if len(key) < 12:
+                raise validation_error(
+                    "Custom AI API key must contain at least 12 characters."
+                )
+            settings = get_settings()
+            base_url = (settings.custom_api_base_url or "").strip().rstrip("/")
+
+            if not base_url:
+                raise validation_error(
+                    "Custom AI provider base URL is not configured."
+                )
+
+            try:
+                parsed = urlsplit(base_url)
+                if (
+                    parsed.scheme not in ("http", "https")
+                    or not parsed.hostname
+                    or parsed.username is not None
+                    or parsed.password is not None
+                    or parsed.query
+                    or parsed.fragment
+                ):
+                    raise ValueError("Invalid base URL")
+            except ValueError:
+                raise validation_error(
+                    "Custom AI provider base URL is invalid."
+                )
+
+            try:
+                timeout = httpx.Timeout(15.0, connect=HTTP_CONNECT_TIMEOUT)
+                async with httpx.AsyncClient(
+                    timeout=timeout,
+                    follow_redirects=False,
+                ) as client:
+                    resp = await client.get(
+                        f"{base_url}/models",
+                        headers={"Authorization": f"Bearer {key}"},
+                    )
+
+                if not 200 <= resp.status_code < 300:
+                    raise validation_error(
+                        "Custom AI API key validation failed."
+                    )
+
+                payload = resp.json()
+                if not isinstance(payload, dict) or not isinstance(
+                    payload.get("data"), list
+                ):
+                    raise validation_error(
+                        "Custom AI gateway returned an invalid models response."
+                    )
+
+            except HTTPException:
+                raise
+            except Exception:
+                logger.warning("Custom AI gateway validation failed")
+                raise validation_error(
+                    "Unable to validate the custom AI API key. "
+                    "Please check the gateway configuration and credentials."
+                )
+
+            return {
+                "valid": True,
+                "message": "Custom AI gateway validation succeeded",
+                "provider": provider,
+            }
         _compat_models_urls = {
             "deepseek": "https://api.deepseek.com/models",
             "glm": "https://api.z.ai/api/paas/v4/models",
@@ -2412,7 +2488,7 @@ class ApplicationPreferencesRequest(BaseModel):
     )
     preferred_provider: Optional[str] = Field(
         None,
-        description="LLM provider: gemini | openai | anthropic | ollama | deepseek | glm | meta | kimi | huggingface. Required before AI features work.",
+        description="LLM provider: gemini | openai | anthropic | ollama | deepseek | glm | meta | kimi | huggingface | custom. Required before AI features work.",
     )
 
 

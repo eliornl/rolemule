@@ -1429,3 +1429,338 @@ class TestProfileStatusBranches:
         ):
             resp = await authed_client_with_user.get(f"{BASE}/status")
         assert resp.status_code == 422
+
+
+class TestCustomApiKeyValidation:
+    """Custom OpenAI-compatible gateway validation tests."""
+
+    @pytest.mark.asyncio
+    async def test_custom_validation_success(self):
+        from types import SimpleNamespace
+        from api.profile import ApiKeyRequest, validate_api_key_endpoint
+
+        key = "test-custom-api-key-123456"
+        settings = SimpleNamespace(
+            custom_api_base_url="http://localhost:8317/v1/"
+        )
+
+        response = MagicMock(status_code=200)
+        response.json.return_value = {
+            "data": [{"id": "test-model"}]
+        }
+
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.get.return_value = response
+
+        with (
+            patch("config.settings.get_settings", return_value=settings),
+            patch(
+                "api.profile.check_rate_limit",
+                AsyncMock(return_value=(True, 9)),
+            ),
+            patch("httpx.AsyncClient", return_value=client) as client_cls,
+        ):
+            result = await validate_api_key_endpoint(
+                ApiKeyRequest(api_key=key, provider="custom"),
+                {"id": str(uuid.uuid4())},
+            )
+
+        assert result["valid"] is True
+        assert result["provider"] == "custom"
+        assert client_cls.call_args.kwargs["follow_redirects"] is False
+        client.get.assert_awaited_once_with(
+            "http://localhost:8317/v1/models",
+            headers={"Authorization": f"Bearer {key}"},
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "base_url",
+        [
+            "",
+            "ftp://localhost/v1",
+            "http:///v1",
+            "http://user:password@localhost/v1",
+            "http://localhost/v1?token=test",
+            "http://localhost/v1#fragment",
+        ],
+    )
+    async def test_custom_validation_invalid_url(self, base_url):
+        from types import SimpleNamespace
+        from api.profile import ApiKeyRequest, validate_api_key_endpoint
+
+        settings = SimpleNamespace(custom_api_base_url=base_url)
+
+        with (
+            patch("config.settings.get_settings", return_value=settings),
+            patch(
+                "api.profile.check_rate_limit",
+                AsyncMock(return_value=(True, 9)),
+            ),
+            patch("httpx.AsyncClient") as client_cls,
+            pytest.raises(Exception) as exc,
+        ):
+            await validate_api_key_endpoint(
+                ApiKeyRequest(
+                    api_key="test-custom-api-key",
+                    provider="custom",
+                ),
+                {"id": str(uuid.uuid4())},
+            )
+
+        assert exc.value.status_code == 422
+        client_cls.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status_code", [302, 401, 403, 500])
+    async def test_custom_validation_http_failure(self, status_code):
+        from types import SimpleNamespace
+        from api.profile import ApiKeyRequest, validate_api_key_endpoint
+
+        settings = SimpleNamespace(
+            custom_api_base_url="http://localhost:8317/v1"
+        )
+
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.get.return_value = MagicMock(status_code=status_code)
+
+        with (
+            patch("config.settings.get_settings", return_value=settings),
+            patch(
+                "api.profile.check_rate_limit",
+                AsyncMock(return_value=(True, 9)),
+            ),
+            patch("httpx.AsyncClient", return_value=client),
+            pytest.raises(Exception) as exc,
+        ):
+            await validate_api_key_endpoint(
+                ApiKeyRequest(
+                    api_key="test-custom-api-key",
+                    provider="custom",
+                ),
+                {"id": str(uuid.uuid4())},
+            )
+
+        assert exc.value.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_custom_validation_invalid_response(self):
+        from types import SimpleNamespace
+        from api.profile import ApiKeyRequest, validate_api_key_endpoint
+
+        settings = SimpleNamespace(
+            custom_api_base_url="http://localhost:8317/v1"
+        )
+
+        response = MagicMock(status_code=200)
+        response.json.return_value = {"unexpected": "response"}
+
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.get.return_value = response
+
+        with (
+            patch("config.settings.get_settings", return_value=settings),
+            patch(
+                "api.profile.check_rate_limit",
+                AsyncMock(return_value=(True, 9)),
+            ),
+            patch("httpx.AsyncClient", return_value=client),
+            pytest.raises(Exception) as exc,
+        ):
+            await validate_api_key_endpoint(
+                ApiKeyRequest(
+                    api_key="test-custom-api-key",
+                    provider="custom",
+                ),
+                {"id": str(uuid.uuid4())},
+            )
+
+        assert exc.value.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_custom_validation_connection_failure(self):
+        from types import SimpleNamespace
+        from api.profile import ApiKeyRequest, validate_api_key_endpoint
+
+        settings = SimpleNamespace(
+            custom_api_base_url="http://localhost:8317/v1"
+        )
+
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.get.side_effect = RuntimeError("Gateway unavailable")
+
+        with (
+            patch("config.settings.get_settings", return_value=settings),
+            patch(
+                "api.profile.check_rate_limit",
+                AsyncMock(return_value=(True, 9)),
+            ),
+            patch("httpx.AsyncClient", return_value=client),
+            pytest.raises(Exception) as exc,
+        ):
+            await validate_api_key_endpoint(
+                ApiKeyRequest(
+                    api_key="test-custom-api-key",
+                    provider="custom",
+                ),
+                {"id": str(uuid.uuid4())},
+            )
+
+        assert exc.value.status_code == 422
+
+
+class TestCustomApiKeyManagement:
+    """Custom provider credential persistence and lifecycle tests."""
+
+    @pytest.mark.asyncio
+    async def test_custom_key_lifecycle(self):
+        from models.database import User
+        from utils.llm.availability import decrypt_user_key_for_provider
+
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+
+        key = "test-custom-api-key-123456"
+        deepseek_key = "sk-" + "d" * 32
+
+        try:
+            with (
+                patch(
+                    "api.profile.invalidate_user_profile",
+                    AsyncMock(return_value=None),
+                ),
+                patch(
+                    "api.profile.invalidate_user_llm_cache",
+                    AsyncMock(return_value=None),
+                ),
+            ):
+                resp = await client.post(
+                    f"{BASE}/api-key",
+                    json={
+                        "api_key": deepseek_key,
+                        "provider": "deepseek",
+                    },
+                )
+                assert resp.status_code == 200, resp.text
+
+                resp = await client.post(
+                    f"{BASE}/api-key",
+                    json={
+                        "api_key": key,
+                        "provider": "custom",
+                    },
+                )
+                assert resp.status_code == 200, resp.text
+                assert resp.json()["provider"] == "custom"
+                assert key not in resp.text
+
+                async with _NullSessionLocal() as session:
+                    user = (
+                        await session.execute(
+                            select(User).where(User.id == uid)
+                        )
+                    ).scalar_one()
+
+                    assert user.custom_api_key_encrypted
+                    assert user.custom_api_key_encrypted != key
+                    assert (
+                        decrypt_user_key_for_provider(user, "custom")
+                        == key
+                    )
+
+                    prefs = (
+                        await session.execute(
+                            select(UserWorkflowPreferences).where(
+                                UserWorkflowPreferences.user_id == uid
+                            )
+                        )
+                    ).scalar_one()
+
+                    assert prefs.preferred_provider == "custom"
+                    assert prefs.preferred_model is None
+
+                resp = await client.get(f"{BASE}/api-key/status")
+                assert resp.status_code == 200, resp.text
+
+                status = resp.json()
+                assert status["preferred_provider"] == "custom"
+                assert status["providers"]["custom"]["has_key"] is True
+                assert status["providers"]["deepseek"]["has_key"] is True
+                assert (
+                    status["providers"]["custom"]["key_preview"]
+                    == f"{key[:4]}...{key[-4:]}"
+                )
+                assert key not in resp.text
+
+                resp = await client.delete(
+                    f"{BASE}/api-key",
+                    params={"provider": "custom"},
+                )
+                assert resp.status_code == 200, resp.text
+                assert resp.json()["provider"] == "custom"
+
+                async with _NullSessionLocal() as session:
+                    user = (
+                        await session.execute(
+                            select(User).where(User.id == uid)
+                        )
+                    ).scalar_one()
+
+                    assert user.custom_api_key_encrypted is None
+                    assert user.deepseek_api_key_encrypted is not None
+
+                resp = await client.get(f"{BASE}/api-key/status")
+                assert resp.status_code == 200, resp.text
+
+                status = resp.json()
+                assert status["providers"]["custom"]["has_key"] is False
+                assert status["providers"]["custom"]["key_preview"] is None
+                assert status["providers"]["deepseek"]["has_key"] is True
+
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "key",
+        [" " * 16, "    short    "],
+    )
+    async def test_custom_rejects_invalid_key(self, key):
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+
+        try:
+            resp = await client.post(
+                f"{BASE}/api-key",
+                json={
+                    "api_key": key,
+                    "provider": "custom",
+                },
+            )
+            assert resp.status_code == 422, resp.text
+
+            with patch(
+                "api.profile.check_rate_limit",
+                AsyncMock(return_value=(True, 9)),
+            ), patch("httpx.AsyncClient") as mock_client:
+                resp = await client.post(
+                    f"{BASE}/api-key/validate",
+                    json={
+                        "api_key": key,
+                        "provider": "custom",
+                    },
+                )
+
+                assert resp.status_code == 422, resp.text
+                mock_client.assert_not_called()
+
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
