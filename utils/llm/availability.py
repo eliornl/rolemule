@@ -9,6 +9,7 @@ from utils.llm.constants import DEFAULT_LLM_PROVIDER
 from utils.llm.errors import LLMError
 from utils.llm.registry import normalize_provider_name
 from utils.logging_config import sanitize_log_value
+from utils.llm.custom_config import normalize_custom_base_url
 
 import logging
 
@@ -173,10 +174,17 @@ def resolve_user_llm_context(
         )
     if provider == "custom":
         cfg = _settings(settings)
-        base_url = (getattr(cfg, "custom_api_base_url", None) or "").strip()
         model = (getattr(cfg, "custom_model", None) or "").strip()
 
-        if not base_url or not model:
+        try:
+            normalize_custom_base_url(
+                getattr(cfg, "custom_api_base_url", None)
+            )
+            configured = bool(model)
+        except ValueError:
+            configured = False
+
+        if not configured:
             return UserLLMContext(
                 provider=provider,
                 user_api_key=None,

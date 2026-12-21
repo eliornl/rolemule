@@ -24,6 +24,7 @@ from utils.llm.constants import (
     DEFAULT_TIMEOUT,
     HTTP_CONNECT_TIMEOUT,
 )
+from utils.llm.custom_config import normalize_custom_base_url
 from utils.llm.errors import LLMError, parse_retry_after_header
 from utils.llm.types import as_generate_result
 from utils.logging_config import get_structured_logger, sanitize_log_value
@@ -524,12 +525,40 @@ class CustomProvider(_OpenAICompatibleProvider):
     _fallback_model = ""
 
     def __init__(self) -> None:
-        """Load custom API base URL and default model from settings."""
+        """Load custom gateway configuration."""
         super().__init__()
 
         settings = get_settings()
-        base_url = (settings.custom_api_base_url or "").rstrip("/")
+        self.default_model = self.default_model.strip()
+        self._configuration_error: Optional[str] = None
 
-        # Derive OpenAI-compatible endpoints from the configured base URL.
-        self._chat_url = f"{base_url}/chat/completions"
-        self._models_url = f"{base_url}/models"
+        try:
+            base_url = normalize_custom_base_url(
+                settings.custom_api_base_url
+            )
+            self._chat_url = f"{base_url}/chat/completions"
+            self._models_url = f"{base_url}/models"
+        except ValueError as exc:
+            self._configuration_error = str(exc)
+
+        if not self.default_model and not self._configuration_error:
+            self._configuration_error = (
+                "Custom AI provider model is not configured."
+            )
+
+    def _key(self, user_api_key: Optional[str]) -> str:
+        """Reject invalid configuration before sending requests."""
+        if self._configuration_error:
+            raise LLMError(
+                self._configuration_error,
+                provider=self.name,
+            )
+
+        return super()._key(user_api_key)
+
+    async def health_check(self) -> bool:
+        """Reject invalid configuration before checking the gateway."""
+        if self._configuration_error:
+            return False
+
+        return await super().health_check()

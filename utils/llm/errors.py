@@ -172,6 +172,7 @@ _PROVIDER_LABELS = {
     "meta": "Meta",
     "kimi": "Moonshot",
     "huggingface": "Hugging Face",
+    "custom": "Custom AI",
 }
 
 
@@ -241,6 +242,22 @@ def user_facing_message_from_llm_exception(exc: BaseException) -> str:
     Quota / rate-limit and invalid-key errors become short, actionable
     messages; everything else returns str(exc).
     """
+    if isinstance(exc, LLMError) and exc.provider == "custom":
+        if exc.status_code in (401, 403):
+            return (
+                "The Custom AI API key was rejected. "
+                "Check the key under Settings → AI Setup."
+            )
+        if exc.status_code == 402:
+            return (
+                "The Custom AI gateway reported a billing error. "
+                "Check your gateway account and balance."
+            )
+        if exc.status_code == 429:
+            return (
+                "The Custom AI quota or rate limit was reached. "
+                "Try again later or check your gateway usage."
+            )
     combined = _exception_chain_text(exc)
     # Provider-specific markers first (avoid Gemini false positives on shared "429"+"quota")
     if _text_indicates_openai_quota(combined):

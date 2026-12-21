@@ -1,5 +1,13 @@
 """Unit tests for utils.llm.errors."""
 
+import pytest
+
+from utils.llm.errors import (
+    LLMError,
+    is_llm_quota_or_rate_limit_exception,
+    user_facing_message_from_llm_exception,
+)
+
 from utils.llm.errors import (
     LLMError,
     is_llm_quota_or_rate_limit_exception,
@@ -90,3 +98,29 @@ def test_user_facing_auth_and_model_messages() -> None:
 def test_is_llm_quota_detects_insufficient_balance() -> None:
     exc = LLMError("Insufficient balance", status_code=402, provider="deepseek")
     assert is_llm_quota_or_rate_limit_exception(exc) is True
+
+
+@pytest.mark.parametrize(
+    "status_code,upstream_message,expected",
+    [
+        (401, "invalid api key", "API key was rejected"),
+        (403, "Forbidden", "API key was rejected"),
+        (402, "insufficient balance", "billing error"),
+        (429, "OpenAI insufficient_quota", "quota or rate limit"),
+        (429, "Gemini RESOURCE_EXHAUSTED", "quota or rate limit"),
+    ],
+)
+def test_custom_provider_user_facing_errors(
+    status_code, upstream_message, expected
+) -> None:
+    exc = LLMError(
+        upstream_message,
+        status_code=status_code,
+        provider="custom",
+    )
+
+    message = user_facing_message_from_llm_exception(exc)
+
+    assert "Custom AI" in message
+    assert expected in message
+    assert upstream_message not in message

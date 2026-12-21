@@ -251,3 +251,27 @@ def test_resolve_custom_with_key() -> None:
     assert ctx.provider == "custom"
     assert ctx.user_api_key == "test-custom-api-key"
 
+
+
+def test_resolve_custom_invalid_base_url() -> None:
+    user = SimpleNamespace(custom_api_key_encrypted="enc:v1:fake")
+    prefs = SimpleNamespace(
+        preferred_provider="custom",
+        preferred_model=None,
+    )
+    settings = SimpleNamespace(
+        custom_api_base_url="ftp://localhost:8317/v1",
+        custom_model="test-model",
+    )
+
+    with patch(
+        "utils.encryption.decrypt_api_key",
+        return_value="test-custom-api-key",
+    ) as mock_decrypt:
+        ctx = resolve_user_llm_context(user, prefs, settings=settings)
+
+    assert ctx.ready is False
+    assert ctx.provider == "custom"
+    assert ctx.reason == "custom_provider_not_configured"
+    assert ctx.user_api_key is None
+    mock_decrypt.assert_not_called()

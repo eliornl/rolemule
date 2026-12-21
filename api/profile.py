@@ -2114,35 +2114,20 @@ async def validate_api_key_endpoint(
 
         if provider == "custom":
             from config.settings import get_settings
-            from urllib.parse import urlsplit
+            from utils.llm.custom_config import normalize_custom_base_url
 
             if len(key) < 12:
                 raise validation_error(
                     "Custom AI API key must contain at least 12 characters."
                 )
             settings = get_settings()
-            base_url = (settings.custom_api_base_url or "").strip().rstrip("/")
-
-            if not base_url:
-                raise validation_error(
-                    "Custom AI provider base URL is not configured."
-                )
 
             try:
-                parsed = urlsplit(base_url)
-                if (
-                    parsed.scheme not in ("http", "https")
-                    or not parsed.hostname
-                    or parsed.username is not None
-                    or parsed.password is not None
-                    or parsed.query
-                    or parsed.fragment
-                ):
-                    raise ValueError("Invalid base URL")
-            except ValueError:
-                raise validation_error(
-                    "Custom AI provider base URL is invalid."
+                base_url = normalize_custom_base_url(
+                    settings.custom_api_base_url
                 )
+            except ValueError as exc:
+                raise validation_error(str(exc)) from None
 
             try:
                 timeout = httpx.Timeout(15.0, connect=HTTP_CONNECT_TIMEOUT)
