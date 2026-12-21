@@ -74,6 +74,7 @@ class LLMError(Exception):
         original_error: Optional[Exception] = None,
         provider: Optional[str] = None,
         retry_after: Optional[float] = None,
+        retryable_override: Optional[bool] = None,
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -81,13 +82,17 @@ class LLMError(Exception):
         self.original_error = original_error
         self.provider = provider
         self.retry_after = retry_after
+        self._retryable_override = retryable_override
 
     @property
     def retryable(self) -> bool:
-        """True for transient failures (408, 429, 5xx, or network-looking wrapped errors)."""
+        """True for transient failures."""
+        if self._retryable_override is not None:
+            return self._retryable_override
         if self.status_code is None:
             return _original_error_looks_transient(self.original_error)
         return self.status_code in (408, 429) or self.status_code >= 500
+
 
     def __repr__(self) -> str:
         parts = [f"LLMError({self.message!r}"]

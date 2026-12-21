@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import traceback
 from typing import Any, AsyncIterator, List
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 from utils.llm.errors import LLMError
@@ -575,3 +577,224 @@ async def test_custom_health_check_uses_configured_endpoint() -> None:
     assert client.get.call_args.kwargs["headers"]["Authorization"] == (
         "Bearer test-custom-server-key"
     )
+
+
+@pytest.mark.asyncio
+async def test_custom_generate_error_does_not_expose_credentials() -> None:
+    secret = "test-custom-sensitive-key-123456"
+    client = _mock_client()
+    client.post = AsyncMock(
+        return_value=MagicMock(
+            status_code=429,
+            text=f"Gateway rejected credential: {secret}",
+            headers={"retry-after": "30"},
+        )
+    )
+
+    with patch(f"{_MOD}.get_settings", return_value=_settings()), patch(
+        f"{_MOD}.httpx.AsyncClient", return_value=client
+    ):
+        with pytest.raises(LLMError) as excinfo:
+            await CustomProvider().generate(
+                prompt="hi",
+                user_api_key=secret,
+            )
+
+    error = excinfo.value
+    assert error.status_code == 429
+    assert error.provider == "custom"
+    assert error.retryable is True
+    assert error.retry_after == 30.0
+    assert secret not in str(error)
+    assert secret not in repr(error)
+
+
+
+@pytest.mark.asyncio
+async def test_custom_stream_error_does_not_expose_credentials() -> None:
+    secret = "test-custom-stream-secret-123456"
+
+    fake = _FakeStreamResponse([])
+    fake.status_code = 429
+    fake.headers = {"retry-after": "30"}
+    fake.aread = AsyncMock(
+        return_value=f"Gateway rejected credential: {secret}".encode()
+    )
+
+    client = AsyncMock()
+    client.stream = MagicMock(return_value=fake)
+
+    with patch(f"{_MOD}.get_settings", return_value=_settings()), patch(
+        f"{_MOD}.httpx.AsyncClient", return_value=client
+    ):
+        with pytest.raises(LLMError) as excinfo:
+            _ = [
+                chunk
+                async for chunk in CustomProvider().generate_stream(
+                    prompt="hi",
+                    user_api_key=secret,
+                )
+            ]
+
+    error = excinfo.value
+    assert error.status_code == 429
+    assert error.provider == "custom"
+    assert error.retryable is True
+    assert error.retry_after == 30.0
+    assert secret not in str(error)
+    assert secret not in repr(error)
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize(
+    "error_type, expected_retryable",
+    [
+        (httpx.ConnectError, True),
+        (httpx.ReadTimeout, True),
+        (ValueError, False),
+    ],
+)
+async def test_custom_transport_error_does_not_expose_credentials(
+    error_type, expected_retryable, streaming, caplog
+) -> None:
+    secret = "test-custom-transport-secret-123456"
+    client = _mock_client()
+    failure = error_type(f"Request failed: {secret}")
+
+    client.post = AsyncMock(side_effect=failure)
+    client.stream = MagicMock(side_effect=failure)
+
+    with patch(f"{_MOD}.get_settings", return_value=_settings()), patch(
+        f"{_MOD}.httpx.AsyncClient", return_value=client
+    ):
+        provider = CustomProvider()
+
+        with pytest.raises(LLMError) as excinfo:
+            if streaming:
+                _ = [
+                    chunk
+                    async for chunk in provider.generate_stream(
+                        prompt="hi",
+                        user_api_key=secret,
+                    )
+                ]
+            else:
+                await provider.generate(
+                    prompt="hi",
+                    user_api_key=secret,
+                )
+
+    error = excinfo.value
+    assert error.provider == "custom"
+    assert error.retryable is expected_retryable
+    assert error.original_error is None
+    assert error.__context__ is None
+    assert error.__cause__ is None
+    assert secret not in str(error)
+    assert secret not in repr(error)
+    assert secret not in caplog.text
+    assert secret not in "".join(
+        traceback.format_exception(error)
+    )
+
+
+@pytest.mark.asyncio
+async def test_custom_malformed_stream_does_not_expose_credentials(
+    caplog,
+) -> None:
+    secret = "test-custom-malformed-secret-123456"
+    caplog.set_level("DEBUG", logger=_MOD)
+
+    fake = _FakeStreamResponse(
+        [
+            f"data: invalid-json-{secret}",
+            'data: {"choices":[{"delta":{"content":"hello"}}]}',
+            "data: [DONE]",
+        ]
+    )
+
+    client = AsyncMock()
+    client.stream = MagicMock(return_value=fake)
+
+    with patch(f"{_MOD}.get_settings", return_value=_settings()), patch(
+        f"{_MOD}.httpx.AsyncClient", return_value=client
+    ):
+        chunks = [
+            chunk
+            async for chunk in CustomProvider().generate_stream(
+                prompt="hi",
+                user_api_key=secret,
+            )
+        ]
+
+    assert "".join(chunks) == "hello"
+    assert secret not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_custom_health_check_does_not_expose_credentials(
+    caplog,
+) -> None:
+    secret = "test-custom-health-secret-123456"
+    client = _mock_client()
+
+    client.get = AsyncMock(
+        side_effect=httpx.ConnectError(
+            f"Gateway connection failed: {secret}"
+        )
+    )
+
+    with patch(
+        f"{_MOD}.get_settings",
+        return_value=_settings(custom_api_key=secret),
+    ), patch(
+        f"{_MOD}.httpx.AsyncClient",
+        return_value=client,
+    ):
+        result = await CustomProvider().health_check()
+
+    assert result is False
+    assert secret not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_custom_midstream_error_does_not_expose_credentials(
+    caplog,
+) -> None:
+    secret = "test-custom-midstream-secret-123456"
+
+    async def broken_stream():
+        yield 'data: {"choices":[{"delta":{"content":"hello"}}]}'
+        raise httpx.ReadTimeout(f"Stream interrupted: {secret}")
+
+    fake = _FakeStreamResponse([])
+    fake.aiter_lines = broken_stream
+
+    client = AsyncMock()
+    client.stream = MagicMock(return_value=fake)
+    chunks = []
+
+    with patch(f"{_MOD}.get_settings", return_value=_settings()), patch(
+        f"{_MOD}.httpx.AsyncClient", return_value=client
+    ):
+        with pytest.raises(LLMError) as excinfo:
+            async for chunk in CustomProvider().generate_stream(
+                prompt="hi",
+                user_api_key=secret,
+            ):
+                chunks.append(chunk)
+
+    error = excinfo.value
+
+    assert "".join(chunks) == "hello"
+    assert error.provider == "custom"
+    assert error.retryable is True
+    assert error.original_error is None
+    assert error.__context__ is None
+    assert error.__cause__ is None
+    assert secret not in str(error)
+    assert secret not in repr(error)
+    assert secret not in caplog.text
+    assert secret not in "".join(traceback.format_exception(error))

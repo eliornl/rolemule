@@ -184,6 +184,23 @@ class _OpenAICompatibleProvider:
         }
 
     def _fail(self, operation: str, exc: Exception) -> LLMError:
+        if self.name == "custom":
+            retryable = LLMError(original_error=exc, message="").retryable
+            message = "Gateway communication failed."
+
+            structured_logger.log_external_api_call(
+                service=self.name,
+                operation=operation,
+                duration_ms=0,
+                success=False,
+                error=message,
+            )
+
+            return LLMError(
+                f"{self._label} {operation} failed: {message}",
+                provider=self.name,
+                retryable_override=retryable,
+            )
         structured_logger.log_external_api_call(
             service=self.name,
             operation=operation,
@@ -250,9 +267,14 @@ class _OpenAICompatibleProvider:
                 self._chat_url, json=payload, headers=self._headers(key)
             )
             if response.status_code >= 400:
+                detail = (
+                    "Gateway request failed."
+                    if self.name == "custom"
+                    else response.text[:500]
+                )
                 raise LLMError(
                     f"{self._label} generate failed ({response.status_code}): "
-                    f"{response.text[:500]}",
+                    f"{detail}",
                     status_code=response.status_code,
                     provider=self.name,
                     retry_after=parse_retry_after_header(
@@ -284,7 +306,11 @@ class _OpenAICompatibleProvider:
         except LLMError:
             raise
         except Exception as e:
-            raise self._fail(operation, e) from e
+            if self.name != "custom":
+                raise self._fail(operation, e) from e
+            safe_error = self._fail(operation, e)
+
+        raise safe_error from None
 
     async def generate_stream(
         self,
@@ -342,9 +368,12 @@ class _OpenAICompatibleProvider:
                 "POST", self._chat_url, json=payload, headers=self._headers(key)
             ) as response:
                 if response.status_code >= 400:
-                    body = (await response.aread()).decode(
-                        "utf-8", errors="replace"
-                    )[:500]
+                    if self.name == "custom":
+                        body = "Gateway request failed."
+                    else:
+                        body = (await response.aread()).decode(
+                            "utf-8", errors="replace"
+                        )[:500]
                     raise LLMError(
                         f"{self._label} stream failed ({response.status_code}): {body}",
                         status_code=response.status_code,
@@ -362,11 +391,17 @@ class _OpenAICompatibleProvider:
                     try:
                         data = json.loads(data_str)
                     except json.JSONDecodeError:
-                        logger.debug(
-                            "%s stream skip bad JSON: %s",
-                            sanitize_log_value(self._label),
-                            sanitize_log_value(data_str[:80]),
-                        )
+                        if self.name == "custom":
+                            logger.debug(
+                                "%s stream skipped malformed JSON",
+                                sanitize_log_value(self._label),
+                            )
+                        else:
+                            logger.debug(
+                                "%s stream skip bad JSON: %s",
+                                sanitize_log_value(self._label),
+                                sanitize_log_value(data_str[:80]),
+                            )
                         continue
                     choices = data.get("choices") or []
                     if not choices:
@@ -390,7 +425,13 @@ class _OpenAICompatibleProvider:
         except LLMError:
             raise
         except Exception as e:
-            raise self._fail("chat.completions.stream", e) from e
+            if self.name != "custom":
+                raise self._fail("chat.completions.stream", e) from e
+            safe_error = self._fail("chat.completions.stream", e)
+        else:
+            return
+
+        raise safe_error from None
 
     async def health_check(self) -> bool:
         """List models with the server key; missing key is a no-op success."""
@@ -406,11 +447,17 @@ class _OpenAICompatibleProvider:
                 return True
             return response.status_code < 500
         except Exception as e:
-            logger.warning(
-                "%s health check failed: %s",
-                sanitize_log_value(self._label),
-                sanitize_log_value(str(e)),
-            )
+            if self.name == "custom":
+                logger.warning(
+                    "%s health check failed: Gateway communication failed.",
+                    sanitize_log_value(self._label),
+                )
+            else:
+                logger.warning(
+                    "%s health check failed: %s",
+                    sanitize_log_value(self._label),
+                    sanitize_log_value(str(e)),
+                )
             return False
 
 
