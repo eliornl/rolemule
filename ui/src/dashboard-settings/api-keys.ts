@@ -145,21 +145,37 @@ export function updateApiKeyStatusUI(data: ApiKeyStatusResponse): void {
   const hasKey = Boolean(providerStatus?.has_key);
   const preview = providerStatus?.key_preview || data.key_preview;
 
-  if (hasKey || hasCredentials) {
+   if (hasKey || hasCredentials) {
     _show(userKeyNotice);
-    if (statusText) statusText.textContent = `Active (${preferred}): ${preview || '****'}`;
+    if (statusText) {
+      statusText.textContent = preferred === 'custom' && !hasCredentials
+        ? 'Custom AI key saved, but provider is not ready. Check gateway configuration.'
+        : `Active (${preferred}): ${preview || '****'}`;
+    }
     if (userKeyIcon) userKeyIcon.className = 'account-icon account-icon--cyan';
     userKeyNotice?.classList.remove('account-card--warning');
   } else {
     _show(byokNotice);
     const meta = PROVIDER_KEY_LINKS[preferred];
     const sub = el('byokSubtitle');
-    if (sub) sub.textContent = meta?.subtitle || 'Add your API key for the selected provider';
+
+    if (sub) {
+      sub.textContent = preferred === 'custom'
+        ? 'Enter the API key provided by your custom AI gateway administrator.'
+        : meta?.subtitle || 'Add your API key for the selected provider';
+    }
+
     const link = el('byokGetKeyLink') as HTMLAnchorElement | null;
-    if (link && meta) {
-      link.href = meta.href;
-      link.textContent = meta.label;
-      link.classList.remove('is-hidden');
+
+    if (link) {
+      if (meta) {
+        link.href = meta.href;
+        link.textContent = meta.label;
+        link.classList.remove('is-hidden');
+      } else {
+        link.removeAttribute('href');
+        link.classList.add('is-hidden');
+      }
     }
   }
 
