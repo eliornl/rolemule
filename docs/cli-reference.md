@@ -164,7 +164,7 @@ Password recovery is operator-run (`scripts/reset_password.py` on the host) — 
 | `profile resume show [--out FILE]` | `GET /api/v1/profile/resume` |
 | `profile resume delete --confirm` | `DELETE /api/v1/profile/resume` |
 | `profile api-key status` | `GET /api/v1/profile/api-key/status` |
-| `profile api-key set [--provider gemini\|openai\|anthropic\|deepseek\|glm\|meta\|kimi\|huggingface] [--api-key KEY]` (non-TTY) | `POST /api/v1/profile/api-key` |
+| `profile api-key set [--provider gemini\|openai\|anthropic\|deepseek\|glm\|meta\|kimi\|huggingface\|custom] [--api-key KEY]` (non-TTY) | `POST /api/v1/profile/api-key` |
 | `profile api-key delete --confirm [--provider …]` | `DELETE /api/v1/profile/api-key?provider=` |
 | `profile api-key validate [--provider …] [--api-key KEY]` (non-TTY) | `POST /api/v1/profile/api-key/validate` |
 | `profile workflow-preferences show` | `GET /api/v1/profile/preferences` |
