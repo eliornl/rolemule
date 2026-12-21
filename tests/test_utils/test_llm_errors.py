@@ -8,11 +8,6 @@ from utils.llm.errors import (
     user_facing_message_from_llm_exception,
 )
 
-from utils.llm.errors import (
-    LLMError,
-    is_llm_quota_or_rate_limit_exception,
-    user_facing_message_from_llm_exception,
-)
 
 
 def test_llm_error_repr_includes_provider_and_original() -> None:
