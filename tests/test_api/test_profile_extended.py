@@ -819,6 +819,58 @@ class TestPreferencesExtended:
 
 class TestAccountManagement:
     @pytest.mark.asyncio
+    async def test_export_excludes_custom_api_key(self):
+        from models.database import User
+
+        uid, email = await _create_user_with_password()
+        client = await _client_for(uid, email)
+        key = "test-custom-export-secret-123456"
+
+        try:
+            with (
+                patch(
+                    "api.profile.invalidate_user_profile",
+                    AsyncMock(return_value=None),
+                ),
+                patch(
+                    "api.profile.invalidate_user_llm_cache",
+                    AsyncMock(return_value=None),
+                ),
+            ):
+                saved = await client.post(
+                    f"{BASE}/api-key",
+                    json={
+                        "api_key": key,
+                        "provider": "custom",
+                    },
+                )
+
+            assert saved.status_code == 200, saved.text
+
+            async with _NullSessionLocal() as db:
+                result = await db.execute(
+                    select(User).where(User.id == uid)
+                )
+                user = result.scalar_one()
+                encrypted_key = user.custom_api_key_encrypted
+
+                assert encrypted_key
+                assert encrypted_key != key
+
+            resp = await client.get(f"{BASE}/export")
+
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["account"]["email"] == email
+
+            assert key not in resp.text
+            assert encrypted_key not in resp.text
+            assert "custom_api_key_encrypted" not in resp.text
+
+        finally:
+            await client.aclose()
+            app.dependency_overrides.clear()
+            await _delete_user_data(uid)
+
     async def test_export_returns_json_attachment(self):
         uid, email = await _create_user_with_password()
         client = await _client_for(uid, email)
