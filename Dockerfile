@@ -29,7 +29,7 @@ RUN npm run build && rm -f static/dist/js/*.map
 # -----------------------------------------------------------------------------
 # STAGE 1: Python dependency builder
 # -----------------------------------------------------------------------------
-FROM python:3.13-alpine@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d AS builder
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS builder
 
 WORKDIR /app
 RUN apk add --no-cache build-base linux-headers
@@ -45,7 +45,7 @@ RUN grep -v -e '^langgraph-checkpoint-sqlite==' -e '^sqlite-vec==' requirements.
 # -----------------------------------------------------------------------------
 # STAGE 2: Runtime
 # -----------------------------------------------------------------------------
-FROM python:3.13-alpine@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d AS runtime
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS runtime
 
 WORKDIR /app
 
