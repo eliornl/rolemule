@@ -1,6 +1,7 @@
 """Unit tests for utils.llm.models allowlists and helpers."""
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from utils.llm.models import (
     default_model_for_provider,
@@ -85,3 +86,43 @@ def test_default_model_for_provider() -> None:
     assert default_model_for_provider("kimi", bare) == "kimi-k3.1-pro"
     assert default_model_for_provider("huggingface", bare) == "deepseek-ai/DeepSeek-V4.1-Flash"
     assert default_model_for_provider("unknown", bare) == "gemini-3.8-flash"
+
+
+def test_custom_configured_model() -> None:
+    settings = SimpleNamespace(custom_model="test-model")
+
+    with patch("config.settings.get_settings", return_value=settings):
+        assert valid_models_for_provider("custom") == frozenset({"test-model"})
+        assert model_list_for_provider("custom") == ["test-model"]
+        assert is_valid_model_for_provider("custom", "test-model") is True
+        assert is_valid_model_for_provider("custom", "unknown-model") is False
+        assert models_payload()["custom"] == ["test-model"]
+        assert models_labeled_payload()["custom"] == [
+            {"id": "test-model", "label": "test-model"}
+        ]
+        assert default_model_for_provider("custom") == "test-model"
+
+
+def test_custom_unconfigured_model() -> None:
+    settings = SimpleNamespace(custom_model=None)
+
+    with patch("config.settings.get_settings", return_value=settings):
+        assert valid_models_for_provider("custom") == frozenset()
+        assert model_list_for_provider("custom") == []
+        assert models_payload()["custom"] == []
+        assert models_labeled_payload()["custom"] == []
+        assert default_model_for_provider("custom") == ""
+
+
+def test_custom_model_whitespace() -> None:
+    settings = SimpleNamespace(custom_model="  test-model  ")
+
+    with patch("config.settings.get_settings", return_value=settings):
+        assert model_list_for_provider("custom") == ["test-model"]
+        assert default_model_for_provider("custom") == "test-model"
+
+
+def test_custom_default_does_not_fall_back_to_gemini() -> None:
+    settings = SimpleNamespace(gemini_model="gemini-3.8-flash")
+
+    assert default_model_for_provider("custom", settings) == ""

@@ -39,7 +39,7 @@ from utils.logging_config import sanitize_log_value
 logger = logging.getLogger(__name__)
 
 # Bump this and add MIGRATIONS entry when the schema changes.
-CURRENT_VERSION = 6
+CURRENT_VERSION = 7
 LEGACY_BASELINE_VERSION = 1
 BACKUP_KEEP = 3
 
@@ -342,6 +342,7 @@ MIGRATIONS: dict[int, list[str]] = {
 )""",
         "CREATE INDEX IF NOT EXISTS ix_revoked_tokens_expires_at ON revoked_tokens (expires_at)",
     ],
+
     # v6: durable login-lockout counters (restart-safe auth) keyed by
     # normalized email. CREATE TABLE IF NOT EXISTS per the v5 trap above.
     6: [
@@ -354,7 +355,36 @@ MIGRATIONS: dict[int, list[str]] = {
 	PRIMARY KEY (email)
 )""",
     ],
+    # v7: BYOK key column for custom OpenAI-compatible API providers
+    # and widen the preferred provider CHECK constraint.
+    7: [
+        "ALTER TABLE users ADD COLUMN custom_api_key_encrypted TEXT",
+        """CREATE TABLE user_workflow_preferences_v7 (
+	user_id CHAR(32) NOT NULL,
+	workflow_gate_threshold FLOAT DEFAULT (0.5) NOT NULL,
+	auto_generate_documents BOOLEAN DEFAULT 0 NOT NULL,
+	cover_letter_tone VARCHAR(32) DEFAULT 'professional' NOT NULL,
+	resume_length VARCHAR(16) DEFAULT 'concise' NOT NULL,
+	preferred_model VARCHAR(64),
+	preferred_provider VARCHAR(32),
+	PRIMARY KEY (user_id),
+	CONSTRAINT ck_prefs_gate_threshold_range CHECK (workflow_gate_threshold BETWEEN 0.0 AND 1.0),
+	CONSTRAINT ck_prefs_cover_letter_tone CHECK (cover_letter_tone IN ('professional', 'conversational', 'enthusiastic')),
+	CONSTRAINT ck_prefs_resume_length CHECK (resume_length IN ('concise', 'detailed')),
+	CONSTRAINT ck_prefs_preferred_provider CHECK (preferred_provider IS NULL OR preferred_provider IN ('gemini', 'openai', 'anthropic', 'ollama', 'deepseek', 'glm', 'meta', 'kimi', 'huggingface', 'custom')),
+	FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE
+)""",
+        """INSERT INTO user_workflow_preferences_v7 (user_id, workflow_gate_threshold,
+	auto_generate_documents, cover_letter_tone, resume_length,
+	preferred_model, preferred_provider)
+	SELECT user_id, workflow_gate_threshold, auto_generate_documents,
+	cover_letter_tone, resume_length, preferred_model, preferred_provider
+	FROM user_workflow_preferences""",
+        "DROP TABLE user_workflow_preferences",
+        "ALTER TABLE user_workflow_preferences_v7 RENAME TO user_workflow_preferences",
+    ],
 }
+
 
 
 def _validate_migrations() -> None:
@@ -498,6 +528,9 @@ def _detect_shape_version(columns_by_table: dict[str, set[str]]) -> int:
     user_columns = columns_by_table.get("users", set())
     if "completed_agents" in ws_columns or "profile_completion_percentage" in user_columns:
         return LEGACY_BASELINE_VERSION
+    if "custom_api_key_encrypted" in user_columns:
+        # v7 shape built by create_all but never stamped.
+        return LEGACY_BASELINE_VERSION + 6
     if "login_lockouts" in columns_by_table:
         # v6 shape built by create_all but never stamped. Pinned to the v6
         # sentinel (not CURRENT_VERSION) so a future schema bump does not

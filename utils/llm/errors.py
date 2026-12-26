@@ -74,6 +74,7 @@ class LLMError(Exception):
         original_error: Optional[Exception] = None,
         provider: Optional[str] = None,
         retry_after: Optional[float] = None,
+        retryable_override: Optional[bool] = None,
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -81,13 +82,17 @@ class LLMError(Exception):
         self.original_error = original_error
         self.provider = provider
         self.retry_after = retry_after
+        self._retryable_override = retryable_override
 
     @property
     def retryable(self) -> bool:
-        """True for transient failures (408, 429, 5xx, or network-looking wrapped errors)."""
+        """True for transient failures."""
+        if self._retryable_override is not None:
+            return self._retryable_override
         if self.status_code is None:
             return _original_error_looks_transient(self.original_error)
         return self.status_code in (408, 429) or self.status_code >= 500
+
 
     def __repr__(self) -> str:
         parts = [f"LLMError({self.message!r}"]
@@ -172,6 +177,7 @@ _PROVIDER_LABELS = {
     "meta": "Meta",
     "kimi": "Moonshot",
     "huggingface": "Hugging Face",
+    "custom": "Custom AI",
 }
 
 
@@ -241,6 +247,22 @@ def user_facing_message_from_llm_exception(exc: BaseException) -> str:
     Quota / rate-limit and invalid-key errors become short, actionable
     messages; everything else returns str(exc).
     """
+    if isinstance(exc, LLMError) and exc.provider == "custom":
+        if exc.status_code in (401, 403):
+            return (
+                "The Custom AI API key was rejected. "
+                "Check the key under Settings → AI Setup."
+            )
+        if exc.status_code == 402:
+            return (
+                "The Custom AI gateway reported a billing error. "
+                "Check your gateway account and balance."
+            )
+        if exc.status_code == 429:
+            return (
+                "The Custom AI quota or rate limit was reached. "
+                "Try again later or check your gateway usage."
+            )
     combined = _exception_chain_text(exc)
     # Provider-specific markers first (avoid Gemini false positives on shared "429"+"quota")
     if _text_indicates_openai_quota(combined):

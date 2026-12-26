@@ -163,6 +163,9 @@ class User(Base):
     huggingface_api_key_encrypted: Mapped[Optional[str]] = mapped_column(
         Text, nullable=True, default=None
     )
+    custom_api_key_encrypted: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True, default=None
+    )
 
     # Timestamps
     last_login: Mapped[Optional[datetime]] = mapped_column(
@@ -234,6 +237,7 @@ class User(Base):
             "has_meta_api_key": self.meta_api_key_encrypted is not None,
             "has_kimi_api_key": self.kimi_api_key_encrypted is not None,
             "has_huggingface_api_key": self.huggingface_api_key_encrypted is not None,
+            "has_custom_api_key": self.custom_api_key_encrypted is not None,
             "last_login": isoformat_utc(self.last_login),
             "created_at": isoformat_utc(self.created_at),
             "updated_at": isoformat_utc(self.updated_at),
@@ -549,7 +553,7 @@ class UserWorkflowPreferences(Base):
         CheckConstraint(
             "preferred_provider IS NULL OR preferred_provider IN "
             "('gemini', 'openai', 'anthropic', 'ollama', 'deepseek', 'glm', "
-            "'meta', 'kimi', 'huggingface')",
+            "'meta', 'kimi', 'huggingface', 'custom')",
             name="ck_prefs_preferred_provider",
         ),
     )

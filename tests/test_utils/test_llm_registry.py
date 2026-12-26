@@ -19,6 +19,7 @@ from utils.llm.providers.openai_compatible import (
     KimiProvider,
     MetaProvider,
     HuggingFaceProvider,
+    CustomProvider,
 )
 from utils.llm.registry import create_provider, normalize_provider_name
 
@@ -117,3 +118,27 @@ def test_anthropic_quota_detection() -> None:
     assert is_llm_quota_or_rate_limit_exception(
         RuntimeError("429 rate_limit anthropic")
     )
+
+
+def test_normalize_custom_provider_name() -> None:
+    assert normalize_provider_name("custom") == "custom"
+    assert normalize_provider_name("Custom") == "custom"
+    assert normalize_provider_name("  CUSTOM  ") == "custom"
+
+
+def test_create_provider_custom() -> None:
+    settings = MagicMock(
+        custom_api_key=None,
+        custom_api_base_url="http://localhost:8317/v1",
+        custom_model="test-model",
+    )
+
+    with patch(
+        "utils.llm.providers.openai_compatible.get_settings",
+        return_value=settings,
+    ):
+        provider = create_provider("custom")
+
+    assert isinstance(provider, CustomProvider)
+    assert provider.name == "custom"
+    assert provider.default_model == "test-model"

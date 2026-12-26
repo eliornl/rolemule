@@ -226,11 +226,16 @@ class TestLiteModelForProvider:
         assert lite_model_for_provider(provider) == expected
         assert LITE_MODEL_FOR_PROVIDER[provider] == expected
 
-    def test_lite_map_covers_all_providers_except_ollama(self):
-        # ollama intentionally unmapped: already free/local; forcing a
-        # specific local model would break installs that pulled another.
-        assert set(LITE_MODEL_FOR_PROVIDER) == set(VALID_LLM_PROVIDERS) - {"ollama"}
-        assert lite_model_for_provider("ollama") is None
+    def test_lite_map_covers_all_providers_except_ollama_and_custom(self):
+        # Ollama and custom providers intentionally have no fixed lite model.
+        # Their available models depend on the user's deployment.
+        assert set(LITE_MODEL_FOR_PROVIDER) == set(VALID_LLM_PROVIDERS) - {
+            "ollama",
+            "custom",
+        }
+
+    def test_custom_provider_has_no_fixed_lite_model(self):
+        assert lite_model_for_provider("custom") is None
 
     def test_lite_models_are_in_each_providers_allowlist(self):
         for provider, model in _EXPECTED_LITE.items():

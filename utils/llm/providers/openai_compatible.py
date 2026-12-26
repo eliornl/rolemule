@@ -24,6 +24,7 @@ from utils.llm.constants import (
     DEFAULT_TIMEOUT,
     HTTP_CONNECT_TIMEOUT,
 )
+from utils.llm.custom_config import normalize_custom_base_url
 from utils.llm.errors import LLMError, parse_retry_after_header
 from utils.llm.types import as_generate_result
 from utils.logging_config import get_structured_logger, sanitize_log_value
@@ -183,6 +184,23 @@ class _OpenAICompatibleProvider:
         }
 
     def _fail(self, operation: str, exc: Exception) -> LLMError:
+        if self.name == "custom":
+            retryable = LLMError(original_error=exc, message="").retryable
+            message = "Gateway communication failed."
+
+            structured_logger.log_external_api_call(
+                service=self.name,
+                operation=operation,
+                duration_ms=0,
+                success=False,
+                error=message,
+            )
+
+            return LLMError(
+                f"{self._label} {operation} failed: {message}",
+                provider=self.name,
+                retryable_override=retryable,
+            )
         structured_logger.log_external_api_call(
             service=self.name,
             operation=operation,
@@ -249,9 +267,14 @@ class _OpenAICompatibleProvider:
                 self._chat_url, json=payload, headers=self._headers(key)
             )
             if response.status_code >= 400:
+                detail = (
+                    "Gateway request failed."
+                    if self.name == "custom"
+                    else response.text[:500]
+                )
                 raise LLMError(
                     f"{self._label} generate failed ({response.status_code}): "
-                    f"{response.text[:500]}",
+                    f"{detail}",
                     status_code=response.status_code,
                     provider=self.name,
                     retry_after=parse_retry_after_header(
@@ -283,7 +306,11 @@ class _OpenAICompatibleProvider:
         except LLMError:
             raise
         except Exception as e:
-            raise self._fail(operation, e) from e
+            if self.name != "custom":
+                raise self._fail(operation, e) from e
+            safe_error = self._fail(operation, e)
+
+        raise safe_error from None
 
     async def generate_stream(
         self,
@@ -341,9 +368,12 @@ class _OpenAICompatibleProvider:
                 "POST", self._chat_url, json=payload, headers=self._headers(key)
             ) as response:
                 if response.status_code >= 400:
-                    body = (await response.aread()).decode(
-                        "utf-8", errors="replace"
-                    )[:500]
+                    if self.name == "custom":
+                        body = "Gateway request failed."
+                    else:
+                        body = (await response.aread()).decode(
+                            "utf-8", errors="replace"
+                        )[:500]
                     raise LLMError(
                         f"{self._label} stream failed ({response.status_code}): {body}",
                         status_code=response.status_code,
@@ -361,11 +391,17 @@ class _OpenAICompatibleProvider:
                     try:
                         data = json.loads(data_str)
                     except json.JSONDecodeError:
-                        logger.debug(
-                            "%s stream skip bad JSON: %s",
-                            sanitize_log_value(self._label),
-                            sanitize_log_value(data_str[:80]),
-                        )
+                        if self.name == "custom":
+                            logger.debug(
+                                "%s stream skipped malformed JSON",
+                                sanitize_log_value(self._label),
+                            )
+                        else:
+                            logger.debug(
+                                "%s stream skip bad JSON: %s",
+                                sanitize_log_value(self._label),
+                                sanitize_log_value(data_str[:80]),
+                            )
                         continue
                     choices = data.get("choices") or []
                     if not choices:
@@ -389,7 +425,13 @@ class _OpenAICompatibleProvider:
         except LLMError:
             raise
         except Exception as e:
-            raise self._fail("chat.completions.stream", e) from e
+            if self.name != "custom":
+                raise self._fail("chat.completions.stream", e) from e
+            safe_error = self._fail("chat.completions.stream", e)
+        else:
+            return
+
+        raise safe_error from None
 
     async def health_check(self) -> bool:
         """List models with the server key; missing key is a no-op success."""
@@ -405,11 +447,17 @@ class _OpenAICompatibleProvider:
                 return True
             return response.status_code < 500
         except Exception as e:
-            logger.warning(
-                "%s health check failed: %s",
-                sanitize_log_value(self._label),
-                sanitize_log_value(str(e)),
-            )
+            if self.name == "custom":
+                logger.warning(
+                    "%s health check failed: Gateway communication failed.",
+                    sanitize_log_value(self._label),
+                )
+            else:
+                logger.warning(
+                    "%s health check failed: %s",
+                    sanitize_log_value(self._label),
+                    sanitize_log_value(str(e)),
+                )
             return False
 
 
@@ -512,3 +560,52 @@ class HuggingFaceProvider(_OpenAICompatibleProvider):
     _key_attr = "huggingface_api_key"
     _model_attr = "huggingface_model"
     _fallback_model = "deepseek-ai/DeepSeek-V4.1-Flash"
+
+
+class CustomProvider(_OpenAICompatibleProvider):
+    """Custom OpenAI-compatible API wrappers and self-hosted AI gateways."""
+
+    name = "custom"
+    _label = "Custom AI"
+    _key_attr = "custom_api_key"
+    _model_attr = "custom_model"
+    _fallback_model = ""
+
+    def __init__(self) -> None:
+        """Load custom gateway configuration."""
+        super().__init__()
+
+        settings = get_settings()
+        self.default_model = self.default_model.strip()
+        self._configuration_error: Optional[str] = None
+
+        try:
+            base_url = normalize_custom_base_url(
+                settings.custom_api_base_url
+            )
+            self._chat_url = f"{base_url}/chat/completions"
+            self._models_url = f"{base_url}/models"
+        except ValueError as exc:
+            self._configuration_error = str(exc)
+
+        if not self.default_model and not self._configuration_error:
+            self._configuration_error = (
+                "Custom AI provider model is not configured."
+            )
+
+    def _key(self, user_api_key: Optional[str]) -> str:
+        """Reject invalid configuration before sending requests."""
+        if self._configuration_error:
+            raise LLMError(
+                self._configuration_error,
+                provider=self.name,
+            )
+
+        return super()._key(user_api_key)
+
+    async def health_check(self) -> bool:
+        """Reject invalid configuration before checking the gateway."""
+        if self._configuration_error:
+            return False
+
+        return await super().health_check()
