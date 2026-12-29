@@ -86,6 +86,8 @@ MODEL_LABELS: Dict[str, str] = {
 # absent: it is already free/local, and forcing a specific local model would
 # break installs that pulled a different one (lite tier falls back to the
 # user's chosen model).
+# custom is also intentionally absent: available models and their costs
+# depend on the configured gateway.
 LITE_MODEL_FOR_PROVIDER: Dict[str, str] = {
     "gemini": "gemini-3.5-flash-lite",
     "openai": "gpt-6-luna",
@@ -105,13 +107,25 @@ def lite_model_for_provider(provider: Optional[str]) -> Optional[str]:
     return LITE_MODEL_FOR_PROVIDER.get(provider.strip().lower())
 
 
+def _custom_model_entries() -> List[Tuple[str, str]]:
+    """Return the administrator-configured custom model."""
+    from config.settings import get_settings
+
+    model = (get_settings().custom_model or "").strip()
+    return [(model, model)] if model else []
+
+
 def valid_models_for_provider(provider: str) -> FrozenSet[str]:
     """Return the allowlist of model ids for a provider."""
+    if provider == "custom":
+        return frozenset(m for m, _ in _custom_model_entries())
     return frozenset(m for m, _ in _MODELS.get(provider, []))
 
 
 def model_list_for_provider(provider: str) -> List[str]:
     """Ordered model ids for Settings UI dropdowns."""
+    if provider == "custom":
+        return [m for m, _ in _custom_model_entries()]
     return [m for m, _ in _MODELS.get(provider, [])]
 
 
@@ -128,7 +142,14 @@ def models_payload() -> Dict[str, List[str]]:
 def models_labeled_payload() -> Dict[str, List[Dict[str, str]]]:
     """Provider → [{id, label}] for richer Settings dropdowns."""
     return {
-        name: [{"id": m, "label": label} for m, label in _MODELS.get(name, [])]
+        name: [
+            {"id": m, "label": label}
+            for m, label in (
+                _custom_model_entries()
+                if name == "custom"
+                else _MODELS.get(name, [])
+            )
+        ]
         for name in sorted(VALID_LLM_PROVIDERS)
     }
 
@@ -144,8 +165,10 @@ def default_model_for_provider(provider: str, settings: object = None) -> str:
     """Server default model for a provider (settings env wins, else list head)."""
     if settings is None:
         from config.settings import get_settings
-
         settings = get_settings()
+    if provider == "custom":
+        return (getattr(settings, "custom_model", None) or "").strip()
+
     attr = {
         "gemini": "gemini_model",
         "openai": "openai_model",

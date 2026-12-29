@@ -153,7 +153,7 @@ def emit_workflow_error(ctx: CliContext, exc: ApiClientError) -> None:
     if exc.error_code == "CFG_6001":
         hint = (
             "Configure AI: rolemule profile api-key set --provider gemini "
-            "(or openai/anthropic/deepseek/glm/meta/kimi/huggingface), "
+            "(or openai/anthropic/deepseek/glm/meta/kimi/huggingface/custom), "
             "or set preferred_provider=ollama"
         )
         if ctx.output_format == "json":

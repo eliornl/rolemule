@@ -175,3 +175,103 @@ def test_user_has_key_for_provider() -> None:
     assert user_has_key_for_provider(user, "unknown") is False
 
 
+def test_custom_provider_key_mapping() -> None:
+    assert encrypted_key_attr_for_provider("custom") == "custom_api_key_encrypted"
+
+
+def test_resolve_custom_missing_base_url() -> None:
+    user = SimpleNamespace(custom_api_key_encrypted="enc:v1:fake")
+    prefs = SimpleNamespace(
+        preferred_provider="custom",
+        preferred_model=None,
+    )
+    settings = SimpleNamespace(
+        custom_api_base_url="",
+        custom_model="test-model",
+    )
+
+    ctx = resolve_user_llm_context(user, prefs, settings=settings)
+
+    assert ctx.ready is False
+    assert ctx.reason == "custom_provider_not_configured"
+
+
+def test_resolve_custom_missing_model() -> None:
+    user = SimpleNamespace(custom_api_key_encrypted="enc:v1:fake")
+    prefs = SimpleNamespace(
+        preferred_provider="custom",
+        preferred_model=None,
+    )
+    settings = SimpleNamespace(
+        custom_api_base_url="http://localhost:8317/v1",
+        custom_model="",
+    )
+
+    ctx = resolve_user_llm_context(user, prefs, settings=settings)
+
+    assert ctx.ready is False
+    assert ctx.reason == "custom_provider_not_configured"
+
+
+def test_resolve_custom_missing_key() -> None:
+    user = SimpleNamespace(custom_api_key_encrypted=None)
+    prefs = SimpleNamespace(
+        preferred_provider="custom",
+        preferred_model=None,
+    )
+    settings = SimpleNamespace(
+        custom_api_base_url="http://localhost:8317/v1",
+        custom_model="test-model",
+    )
+
+    ctx = resolve_user_llm_context(user, prefs, settings=settings)
+
+    assert ctx.ready is False
+    assert ctx.reason == "no_api_key"
+
+
+def test_resolve_custom_with_key() -> None:
+    user = SimpleNamespace(custom_api_key_encrypted="enc:v1:fake")
+    prefs = SimpleNamespace(
+        preferred_provider="custom",
+        preferred_model=None,
+    )
+    settings = SimpleNamespace(
+        custom_api_base_url="http://localhost:8317/v1",
+        custom_model="test-model",
+    )
+
+    with patch(
+        "utils.encryption.decrypt_api_key",
+        return_value="test-custom-api-key",
+    ):
+        ctx = resolve_user_llm_context(user, prefs, settings=settings)
+
+    assert ctx.ready is True
+    assert ctx.provider == "custom"
+    assert ctx.user_api_key == "test-custom-api-key"
+
+
+
+def test_resolve_custom_invalid_base_url() -> None:
+    user = SimpleNamespace(custom_api_key_encrypted="enc:v1:fake")
+    prefs = SimpleNamespace(
+        preferred_provider="custom",
+        preferred_model=None,
+    )
+    settings = SimpleNamespace(
+        custom_api_base_url="ftp://localhost:8317/v1",
+        custom_model="test-model",
+    )
+
+    with patch(
+        "utils.encryption.decrypt_api_key",
+        return_value="test-custom-api-key",
+    ) as mock_decrypt:
+        ctx = resolve_user_llm_context(user, prefs, settings=settings)
+
+    assert ctx.ready is False
+    assert ctx.provider == "custom"
+    assert ctx.reason == "custom_provider_not_configured"
+    assert ctx.user_api_key is None
+    mock_decrypt.assert_not_called()

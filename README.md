@@ -114,11 +114,34 @@ Full reference: **[docs/cli-reference.md](docs/cli-reference.md)** · Tests: `ma
 
 ---
 
+
 ## AI Provider / API Key
 
-Each user picks a provider in **Settings → AI Setup** (`gemini`, `openai`, `anthropic`, `deepseek`, `glm`, `meta`, `kimi`, `huggingface`, or `ollama`) and adds a BYOK API key for cloud providers; Ollama needs no key. Model choice is optional (system default, or pick from the provider's list).
+Each user picks a provider in **Settings → AI Setup** (`gemini`, `openai`, `anthropic`, `deepseek`, `glm`, `meta`, `kimi`, `huggingface`, `custom`, or `ollama`) and adds a BYOK API key for providers that require one; Ollama needs no key. Model choice is optional (system default, or pick from the provider's list).
 
 **`LLM_PROVIDER` / server API keys** are for health checks and server fallback only — never a substitute for a user's BYOK key on generate paths. Server-side defaults: [`.env.local.example`](.env.local.example).
+
+### Custom OpenAI-compatible provider
+
+Custom AI supports OpenAI-compatible API gateways and self-hosted AI services.
+
+The server operator must configure the gateway base URL and model in the environment:
+
+```env
+CUSTOM_API_BASE_URL=http://localhost:8317/v1
+CUSTOM_MODEL=your-model-id
+```
+
+- `CUSTOM_API_BASE_URL`: The gateway's OpenAI-compatible API base URL, including `/v1` where required.
+- `CUSTOM_MODEL`: A model identifier supported by the configured gateway.
+- `CUSTOM_API_KEY`: Optional server-side API key for health checks and fallback.
+
+After restarting RoleMule, users can select **Custom AI (OpenAI-compatible)** in **Settings → AI Setup**, enter their gateway API key, and save it.
+
+The gateway URL and model are managed by the server operator, while API keys are stored separately for each user. Custom AI uses the configured model for all workflow steps, including efficiency mode.
+
+Only configure trusted gateways. Use HTTPS when connecting to remote services, and never commit API keys to source control.
+
 
 ---
 

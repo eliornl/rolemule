@@ -182,3 +182,61 @@ def test_api_key_delete_requires_confirm(invoke, write_credentials) -> None:
     result = invoke("profile", "api-key", "delete")
     assert result.exit_code == int(ExitCode.ERROR)
     assert "confirm" in result.output.lower()
+
+
+
+def test_custom_api_key_set(invoke, write_credentials) -> None:
+    write_credentials()
+    mock_client = MagicMock()
+    mock_client.profile.api_key_set.return_value = {"has_user_key": True}
+
+    with patch("cli.commands.profile.require_client", return_value=mock_client):
+        result = invoke(
+            "profile", "api-key", "set",
+            "--provider", "custom",
+            "--api-key", "custom-test-key-123456",
+        )
+
+    assert result.exit_code == 0
+    mock_client.profile.api_key_set.assert_called_once_with(
+        "custom-test-key-123456", provider="custom"
+    )
+
+
+def test_custom_api_key_validate(invoke, write_credentials) -> None:
+    write_credentials()
+    mock_client = MagicMock()
+    mock_client.profile.api_key_validate.return_value = {
+        "valid": True,
+        "message": "API key is valid",
+    }
+
+    with patch("cli.commands.profile.require_client", return_value=mock_client):
+        result = invoke(
+            "profile", "api-key", "validate",
+            "--provider", "custom",
+            "--api-key", "custom-test-key-123456",
+        )
+
+    assert result.exit_code == 0
+    mock_client.profile.api_key_validate.assert_called_once_with(
+        "custom-test-key-123456", provider="custom"
+    )
+
+
+def test_custom_api_key_delete(invoke, write_credentials) -> None:
+    write_credentials()
+    mock_client = MagicMock()
+    mock_client.profile.api_key_delete.return_value = {"success": True}
+
+    with patch("cli.commands.profile.require_client", return_value=mock_client):
+        result = invoke(
+            "profile", "api-key", "delete",
+            "--provider", "custom",
+            "--confirm",
+        )
+
+    assert result.exit_code == 0
+    mock_client.profile.api_key_delete.assert_called_once_with(
+        provider="custom"
+    )

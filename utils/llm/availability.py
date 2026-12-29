@@ -9,6 +9,7 @@ from utils.llm.constants import DEFAULT_LLM_PROVIDER
 from utils.llm.errors import LLMError
 from utils.llm.registry import normalize_provider_name
 from utils.logging_config import sanitize_log_value
+from utils.llm.custom_config import normalize_custom_base_url
 
 import logging
 
@@ -51,6 +52,7 @@ def encrypted_key_attr_for_provider(provider: str) -> Optional[str]:
         "meta": "meta_api_key_encrypted",
         "kimi": "kimi_api_key_encrypted",
         "huggingface": "huggingface_api_key_encrypted",
+        "custom": "custom_api_key_encrypted",
     }.get(provider)
 
 
@@ -170,7 +172,26 @@ def resolve_user_llm_context(
             preferred_model=preferred_model,
             ready=True,
         )
+    if provider == "custom":
+        cfg = _settings(settings)
+        model = (getattr(cfg, "custom_model", None) or "").strip()
 
+        try:
+            normalize_custom_base_url(
+                getattr(cfg, "custom_api_base_url", None)
+            )
+            configured = bool(model)
+        except ValueError:
+            configured = False
+
+        if not configured:
+            return UserLLMContext(
+                provider=provider,
+                user_api_key=None,
+                preferred_model=preferred_model,
+                ready=False,
+                reason="custom_provider_not_configured",
+            )
     key = decrypt_user_key_for_provider(user, provider)
     if not key:
         return UserLLMContext(

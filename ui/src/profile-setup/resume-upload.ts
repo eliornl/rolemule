@@ -122,11 +122,22 @@ function applySetupProviderUi(provider: string): void {
     }
     const meta = PROVIDER_KEY_LINKS[effective];
     if (title) title.textContent = `${label} API key required`;
-    if (hint) hint.textContent = 'Resume parsing is powered by AI — get a key at ';
-    if (link && meta) {
-        link.href = meta.href;
-        link.textContent = new URL(meta.href).hostname;
-        link.style.display = '';
+
+    if (hint) {
+        hint.textContent = effective === 'custom'
+            ? 'Enter the API key provided by your custom AI gateway administrator.'
+            : 'Resume parsing is powered by AI — get a key at ';
+    }
+
+    if (link) {
+        if (meta) {
+            link.href = meta.href;
+            link.textContent = new URL(meta.href).hostname;
+            link.style.display = '';
+        } else {
+            link.removeAttribute('href');
+            link.style.display = 'none';
+        }
     }
     if (input) {
         input.style.display = '';
@@ -186,6 +197,8 @@ export function setupInlineApiKey() {
     // Unmistakable prefixes (AIzaSy…, sk-ant-…, hf_…) follow the pasted key;
     // ambiguous ones (sk-…) leave the explicit picker in charge.
     input.addEventListener('input', function () {
+        if (select?.value === 'custom') return;
+
         const inferred = inferProviderFromKey(input.value.trim());
         if (inferred && select && select.value !== inferred) {
             applySetupProviderUi(inferred);
@@ -237,8 +250,20 @@ export function setupInlineApiKey() {
             const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.message || data.detail || 'Failed to save key.');
 
-            // Mark ready so next interaction goes straight to upload
-            setHasApiKey(true);
+            if (provider === 'custom') {
+                const status = await fetchApiKeyStatus();
+                const ready = apiKeyStatusReady(status);
+                setHasApiKey(ready);
+
+                if (!ready) {
+                    throw new Error(
+                        'API key saved, but Custom AI is not ready. Check the gateway configuration with your administrator.'
+                    );
+                }
+            } else {
+                setHasApiKey(true);
+            }
+
             input.value = '';
 
             // Swap input row for success message

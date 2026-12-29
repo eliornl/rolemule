@@ -21,7 +21,7 @@ profile_app = typer.Typer(help="Profile, resume, API key, and account settings."
 set_app = typer.Typer(help="Update profile sections.")
 resume_app = typer.Typer(help="Resume file management.")
 api_key_app = typer.Typer(
-    help="Bring-your-own LLM API key (Gemini, OpenAI, Anthropic, DeepSeek, Z.ai, Meta, Moonshot, Hugging Face)."
+    help="Bring-your-own LLM API key (Gemini, OpenAI, Anthropic, DeepSeek, Z.ai, Meta, Moonshot, Hugging Face, Custom AI)."
 )
 workflow_prefs_app = typer.Typer(help="Workflow agent preferences.")
 
@@ -36,7 +36,7 @@ profile_app.add_typer(workflow_prefs_app, name="workflow-preferences")
 # =============================================================================
 
 
-_API_KEY_PROVIDERS = ("gemini", "openai", "anthropic", "deepseek", "glm", "meta", "kimi", "huggingface")
+_API_KEY_PROVIDERS = ("gemini", "openai", "anthropic", "deepseek", "glm", "meta", "kimi", "huggingface", "custom")
 
 
 def _require_tty_for_secret(action: str) -> None:
@@ -334,7 +334,7 @@ def api_key_set(
     provider: str = typer.Option(
         "gemini",
         "--provider",
-        help="Provider: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface",
+        help="Provider: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface | custom",
     ),
     api_key: Optional[str] = typer.Option(
         None, "--api-key", help="API key (prefer getpass prompt)"
@@ -365,7 +365,7 @@ def api_key_delete(
     provider: str = typer.Option(
         "gemini",
         "--provider",
-        help="Provider whose key to delete: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface",
+        help="Provider whose key to delete: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface | custom",
     ),
     confirm: bool = typer.Option(False, "--confirm", help="Confirm deletion"),
 ) -> None:
@@ -382,7 +382,7 @@ def api_key_validate(
     provider: str = typer.Option(
         "gemini",
         "--provider",
-        help="Provider: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface",
+        help="Provider: gemini | openai | anthropic | deepseek | glm | meta | kimi | huggingface | custom",
     ),
     api_key: Optional[str] = typer.Option(
         None, "--api-key", help="Key to validate (prefer getpass prompt)"
@@ -428,7 +428,7 @@ def workflow_preferences_set(
     preferred_provider: Optional[str] = typer.Option(
         None,
         "--preferred-provider",
-        help="LLM provider: gemini | openai | anthropic | ollama | deepseek | glm | meta | kimi | huggingface",
+        help="LLM provider: gemini | openai | anthropic | ollama | deepseek | glm | meta | kimi | huggingface | custom",
     ),
 ) -> None:
     """Update workflow preferences (partial patch)."""

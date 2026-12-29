@@ -55,7 +55,14 @@ export const PROVIDER_KEY_LINKS: Record<string, ProviderKeyLink> = {
 
 /** True when `value` is a provider the BYOK surfaces can offer (incl. Ollama). */
 export function isKnownProvider(value: string | null | undefined): boolean {
-  return Boolean(value) && (value === 'ollama' || value! in PROVIDER_KEY_LINKS);
+  return (
+    typeof value === 'string' &&
+    (
+      value === 'ollama' ||
+      value === 'custom' ||
+      Object.prototype.hasOwnProperty.call(PROVIDER_KEY_LINKS, value)
+    )
+  );
 }
 
 /**

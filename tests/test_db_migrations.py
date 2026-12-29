@@ -44,7 +44,7 @@ EXPECTED_COLUMNS = {
         "gemini_api_key_encrypted", "openai_api_key_encrypted",
         "anthropic_api_key_encrypted", "deepseek_api_key_encrypted",
         "glm_api_key_encrypted", "meta_api_key_encrypted",
-        "kimi_api_key_encrypted", "huggingface_api_key_encrypted", "last_login",
+        "kimi_api_key_encrypted", "huggingface_api_key_encrypted", "custom_api_key_encrypted", "last_login",
         "created_at", "updated_at",
     },
     "revoked_tokens": {
@@ -374,6 +374,92 @@ async def test_v5_and_v6_migrations_apply_to_real_v4_db(_isolated, monkeypatch) 
     await init_db.initialize()
     assert _user_version(db_path) == 6
     assert "login_lockouts" in _table_names(db_path)
+
+
+@pytest.mark.asyncio
+async def test_v7_custom_provider_migration(_isolated, monkeypatch) -> None:
+    """Upgrade v6 to v7 while preserving user data and preferences."""
+    db_path = _db_path(_isolated)
+    ids = _seed_v1(db_path, version=0)
+
+    monkeypatch.setattr(sv, "CURRENT_VERSION", 6)
+    await init_db.initialize()
+    assert _user_version(db_path) == 6
+
+    conn = sqlite3.connect(db_path)
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+        assert "custom_api_key_encrypted" not in cols
+
+        conn.execute(
+            "UPDATE users SET openai_api_key_encrypted=? WHERE id=?",
+            ("existing-encrypted-key", ids["user"]),
+        )
+        conn.execute(
+            "UPDATE user_workflow_preferences "
+            "SET preferred_provider=?, preferred_model=? WHERE user_id=?",
+            ("openai", "gpt-4o", ids["user"]),
+        )
+        conn.commit()
+
+        old_preferences = conn.execute(
+            "SELECT * FROM user_workflow_preferences WHERE user_id=?",
+            (ids["user"],),
+        ).fetchone()
+        assert old_preferences is not None
+    finally:
+        conn.close()
+
+    monkeypatch.setattr(sv, "CURRENT_VERSION", 7)
+    await init_db.initialize()
+    assert _user_version(db_path) == 7
+
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute(
+            "SELECT openai_api_key_encrypted, custom_api_key_encrypted "
+            "FROM users WHERE id=?",
+            (ids["user"],),
+        ).fetchone() == ("existing-encrypted-key", None)
+
+        assert conn.execute(
+            "SELECT * FROM user_workflow_preferences WHERE user_id=?",
+            (ids["user"],),
+        ).fetchone() == old_preferences
+
+        conn.execute(
+            "UPDATE users SET custom_api_key_encrypted=? WHERE id=?",
+            ("custom-encrypted-key", ids["user"]),
+        )
+
+        conn.execute(
+            "UPDATE user_workflow_preferences "
+            "SET preferred_provider=? WHERE user_id=?",
+            ("custom", ids["user"]),
+        )
+
+        assert conn.execute(
+            "SELECT preferred_provider FROM user_workflow_preferences "
+            "WHERE user_id=?",
+            (ids["user"],),
+        ).fetchone() == ("custom",)
+
+        assert conn.execute(
+            "SELECT custom_api_key_encrypted FROM users WHERE id=?",
+            (ids["user"],),
+        ).fetchone() == ("custom-encrypted-key",)
+
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "UPDATE user_workflow_preferences "
+                "SET preferred_provider=? WHERE user_id=?",
+                ("invalid-provider", ids["user"]),
+            )
+
+        conn.commit()
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        conn.close()
 
 
 @pytest.mark.asyncio

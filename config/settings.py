@@ -190,6 +190,22 @@ class Settings(BaseSettings):
         default=16384,
         description="Ollama context window size sent as the num_ctx option",
     )
+    # Custom AI provider (OpenAI-compatible).
+    # Supports custom API wrappers, self-hosted AI gateways,
+    # and third-party OpenAI-compatible endpoints.
+    custom_api_base_url: Optional[str] = Field(
+        default=None,
+        description="Custom OpenAI-compatible API base URL",
+    )
+    custom_api_key: Optional[str] = Field(
+        default=None,
+        description="Custom AI provider API key",
+    )
+    custom_model: Optional[str] = Field(
+        default=None,
+        description="Default custom AI model",
+    )
+
 
     # Self-hosted decision model (Jev-compatible /v1/systemone, e.g. Kev).
     # Advisory only and off by default: callers fall back to the LLM path

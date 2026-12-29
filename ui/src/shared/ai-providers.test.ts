@@ -56,3 +56,23 @@ describe('inferProviderFromKey', () => {
     expect(inferProviderFromKey('whatever')).toBeNull();
   });
 });
+
+describe('Custom AI provider', () => {
+  it('recognizes custom as a supported provider', () => {
+    expect(isKnownProvider('custom')).toBe(true);
+  });
+
+  it('does not require a public API key registration link', () => {
+    expect(PROVIDER_KEY_LINKS.custom).toBeUndefined();
+  });
+
+  it('does not infer custom from an arbitrary API key', () => {
+    expect(inferProviderFromKey('custom-gateway-key')).toBeNull();
+  });
+
+  it('rejects inherited object properties as providers', () => {
+    expect(isKnownProvider('constructor')).toBe(false);
+    expect(isKnownProvider('toString')).toBe(false);
+    expect(isKnownProvider('__proto__')).toBe(false);
+  });
+});
